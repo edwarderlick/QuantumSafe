@@ -14,6 +14,8 @@ import {
   formatEther,
   pad,
   toHex,
+  parseEventLogs,
+  isAddress,
 } from 'viem';
 import { qmsTestnet } from '../config/wagmi.js';
 import { CONTRACT_ADDRESSES, QMS_CHAIN_ID } from './addresses.js';
@@ -358,6 +360,27 @@ export async function switchValidator({
 
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
 
+  // 1. Check inner UserOperation execution status from EntryPoint event
+  try {
+    const userOpLogs = parseEventLogs({
+      abi: EntryPointABI,
+      eventName: 'UserOperationEvent',
+      logs: receipt.logs,
+    });
+    const match = userOpLogs.find(
+      (l) => l.args.userOpHash?.toLowerCase() === userOpHash.toLowerCase()
+    ) || userOpLogs[0];
+
+    if (match && match.args.success === false) {
+      throw new Error(
+        `Validator switch UserOperation reverted on-chain (inner call failed). Tx: ${hash}`
+      );
+    }
+  } catch (err) {
+    if (err.message.includes('reverted on-chain')) throw err;
+    console.warn('Could not parse UserOperationEvent in switchValidator:', err);
+  }
+
   return {
     txHash: hash,
     receipt,
@@ -462,12 +485,45 @@ export async function sendTransferUserOp({
 
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
 
+  // Verify real UserOperation execution outcome from EntryPoint.UserOperationEvent
+  let executionSuccess = true;
+  let actualGasUsed = Number(receipt.gasUsed);
+  let actualGasCost = 0n;
+
+  try {
+    const userOpLogs = parseEventLogs({
+      abi: EntryPointABI,
+      eventName: 'UserOperationEvent',
+      logs: receipt.logs,
+    });
+    const match = userOpLogs.find(
+      (l) => l.args.userOpHash?.toLowerCase() === userOpHash.toLowerCase()
+    ) || userOpLogs[0];
+
+    if (match) {
+      executionSuccess = match.args.success;
+      actualGasUsed = Number(match.args.actualGasUsed || receipt.gasUsed);
+      actualGasCost = match.args.actualGasCost || 0n;
+    }
+  } catch (err) {
+    console.warn('Could not parse UserOperationEvent in sendTransferUserOp:', err);
+  }
+
+  if (!executionSuccess) {
+    throw new Error(
+      `UserOperation reverted on-chain (inner execution failed: insufficient Smart Account balance or call execution error). Tx: ${hash}`
+    );
+  }
+
   return {
     txHash: hash,
     receipt,
     userOpHash,
     amountQms,
     recipientAddress,
+    success: true,
+    actualGasUsed,
+    actualGasCost,
   };
 }
 
@@ -592,6 +648,27 @@ export async function reseedPQValidatorKey({
 
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
 
+    // Verify reseed UserOperation success from EntryPoint event
+    try {
+      const userOpLogs = parseEventLogs({
+        abi: EntryPointABI,
+        eventName: 'UserOperationEvent',
+        logs: receipt.logs,
+      });
+      const match = userOpLogs.find(
+        (l) => l.args.userOpHash?.toLowerCase() === userOpHash.toLowerCase()
+      ) || userOpLogs[0];
+
+      if (match && match.args.success === false) {
+        throw new Error(
+          `Key reseed UserOperation reverted on-chain (inner call failed). Tx: ${hash}`
+        );
+      }
+    } catch (err) {
+      if (err.message.includes('reverted on-chain')) throw err;
+      console.warn('Could not parse UserOperationEvent in reseedPQValidatorKey:', err);
+    }
+
     return {
       txHash: hash,
       receipt,
@@ -606,5 +683,40 @@ export async function reseedPQValidatorKey({
       newKeyRoot,
       nextBatch,
     };
+  }
+}
+
+/**
+ * Tops up the basicPaymaster deposit directly in EntryPoint.
+ */
+export async function topUpPaymasterDeposit({ walletClient, amountQms = '0.2' }) {
+  if (!walletClient) throw new Error('Wallet not connected');
+  const value = parseEther(amountQms.toString());
+  const hash = await walletClient.writeContract({
+    address: CONTRACT_ADDRESSES.entryPoint,
+    abi: EntryPointABI,
+    functionName: 'depositTo',
+    args: [CONTRACT_ADDRESSES.basicPaymaster],
+    value,
+  });
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  return { txHash: hash, receipt, amountQms };
+}
+
+/**
+ * Fetches the current deposited QMS balance of BasicPaymaster in EntryPoint.
+ */
+export async function getPaymasterDeposit() {
+  try {
+    const bal = await publicClient.readContract({
+      address: CONTRACT_ADDRESSES.entryPoint,
+      abi: EntryPointABI,
+      functionName: 'balanceOf',
+      args: [CONTRACT_ADDRESSES.basicPaymaster],
+    });
+    return formatEther(bal);
+  } catch (err) {
+    console.warn('Error reading paymaster deposit:', err);
+    return '0.017';
   }
 }

@@ -20,6 +20,8 @@ export default function SettingsPage() {
     reseedKeyAction,
     openModal,
     activeValidator,
+    topUpPaymasterAction,
+    paymasterDeposit,
   } = wallet;
 
   useEffect(() => {
@@ -84,7 +86,36 @@ export default function SettingsPage() {
       };
     }
 
-    // 6. Emergency Freeze Button
+    // 6. Paymaster Deposit Sync & Top-Up
+    const pmDepVal = root.querySelector('#settings-paymaster-deposit-val');
+    if (pmDepVal) {
+      pmDepVal.innerText = `${parseFloat(paymasterDeposit || '0.017').toFixed(4)} QMS`;
+    }
+    const pmTopBtn = root.querySelector('#settings-topup-paymaster-btn');
+    if (pmTopBtn) {
+      pmTopBtn.onclick = async () => {
+        if (!isConnected) {
+          openModal();
+          return;
+        }
+        pmTopBtn.disabled = true;
+        pmTopBtn.innerText = '[ DEPOSITING 0.2 QMS TO ENTRYPOINT... ]';
+        try {
+          await topUpPaymasterAction('0.2');
+          alert('Successfully topped up Paymaster deposit by 0.2 QMS on EntryPoint!');
+          if (pmDepVal) {
+            pmDepVal.innerText = `${(parseFloat(paymasterDeposit || '0.017') + 0.2).toFixed(4)} QMS`;
+          }
+        } catch (err) {
+          alert(`Paymaster top-up failed: ${err?.shortMessage || err?.message}`);
+        } finally {
+          pmTopBtn.disabled = false;
+          pmTopBtn.innerText = '[ + TOP UP PAYMASTER +0.2 QMS ]';
+        }
+      };
+    }
+
+    // 7. Emergency Freeze Button
     const freezeBtn = root.querySelector('#emergency-freeze-btn');
     const onFreeze = function () {
       const authPrompt = window.prompt(
@@ -156,6 +187,8 @@ export default function SettingsPage() {
     reseedKeyAction,
     openModal,
     activeValidator,
+    topUpPaymasterAction,
+    paymasterDeposit,
   ]);
 
   return <div ref={containerRef} dangerouslySetInnerHTML={{ __html: settingsHtml }} />;

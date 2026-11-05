@@ -13,7 +13,10 @@ export const DIGIT_COUNT = 67;
 export const MAX_KEYS = 16; // 16 leaves (depth 4)
 
 /**
+ * [TESTNET PROTOTYPE ONLY]
  * Deterministically derives an account seed for a given account and batch.
+ * WARNING: Key seeds are stored locally in browser localStorage for testnet experimentation only.
+ * Production implementations must use WebCrypto password-derived keys (PBKDF2/Argon2) or a hardware enclave.
  */
 export function getOrCreateAccountSeed(accountAddress, batchNumber = 1) {
   const storageKey = `quantumsafe_seed_${accountAddress.toLowerCase()}_b${batchNumber}`;

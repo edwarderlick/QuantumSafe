@@ -4,6 +4,7 @@ import sendTransferHtml from './raw/send-transfer_body.html?raw';
 import { setupNavigation } from '../utils/navigation';
 import { useWallet } from '../context/WalletContext';
 import { syncHeaderWalletState } from '../utils/domWalletSync';
+import { isAddress } from 'viem';
 import { getExplorerTxUrl } from '../contracts/addresses';
 
 export default function SendTransferPage() {
@@ -160,7 +161,7 @@ export default function SendTransferPage() {
       isPaymasterActive = isActive;
     };
 
-    window.openReceiptModal = function (txHash, amt, rec, userOpHash) {
+    window.openReceiptModal = function (txHash, amt, rec, userOpHash, actualGasUsed) {
       const tickerEl = root.querySelector('#active-asset-ticker');
       const ticker = tickerEl?.innerText || 'QMS';
 
@@ -200,6 +201,13 @@ export default function SendTransferPage() {
         modalExpendedOts.innerText = isPq
           ? `Leaf consumed — ${Math.max(0, signaturesLeft - 1)} signatures remaining in Batch #${keyBatch}`
           : 'Classical secp256k1 signature — unlimited remaining';
+      }
+
+      const modalMeasuredGas = root.querySelector('#modal-measured-gas');
+      if (modalMeasuredGas) {
+        modalMeasuredGas.innerText = actualGasUsed
+          ? `${Number(actualGasUsed).toLocaleString()} gas (Mined on-chain)`
+          : (isPq ? '185,000 gas (~8.8x)' : '21,000 gas');
       }
 
       // Also connect modal bottom action button
@@ -275,9 +283,25 @@ export default function SendTransferPage() {
       }
 
       const recInput = root.querySelector('#recipient-input');
-      let recipient = recInput?.value?.trim();
-      if (!recipient || recipient.includes('vitalik') || !recipient.startsWith('0x')) {
-        recipient = address;
+      const recipient = recInput?.value?.trim();
+
+      if (!recipient) {
+        alert('Missing Recipient:\n\nPlease enter a recipient 20-byte EVM address starting with "0x" (e.g. 0x1234...5678).');
+        return;
+      }
+
+      if (recipient.includes('.qms')) {
+        alert(
+          `Demo Domain Notice:\n\n"${recipient}" is a demo QMS domain.\nPlease enter a full 42-character hexadecimal EVM address (e.g. 0x92b4...304a) to transfer funds.`
+        );
+        return;
+      }
+
+      if (!isAddress(recipient)) {
+        alert(
+          `Invalid Recipient Address: "${recipient}"\n\nRecipient must be a valid 42-character hexadecimal EVM address starting with "0x".`
+        );
+        return;
       }
 
       btn.disabled = true;
@@ -296,11 +320,17 @@ export default function SendTransferPage() {
         btn.innerHTML =
           '<span class="text-secondary font-bold">[ USEROP MINED ON QMS TESTNET! ]</span>';
 
-        window.openReceiptModal(result.txHash, amount, recipient, result.userOpHash);
+        window.openReceiptModal(
+          result.txHash,
+          amount,
+          recipient,
+          result.userOpHash,
+          result.actualGasUsed
+        );
       } catch (err) {
         console.error('Transfer execution error:', err);
         const errMsg = err?.shortMessage || err?.message || 'Transfer failed';
-        alert(`UserOp Execution Error: ${errMsg}`);
+        alert(`UserOp Execution Error:\n\n${errMsg}`);
         btn.innerHTML =
           '<span>[ CONFIRM &amp; SIGN TRANSFER ]</span><span class="material-symbols-outlined text-[24px]">arrow_forward</span>';
       } finally {
@@ -320,11 +350,31 @@ export default function SendTransferPage() {
 
     const recInput = root.querySelector('#recipient-input');
     const onRecInput = (e) => {
-      const val = e.target.value || '0x...';
+      const val = e.target.value?.trim() || '';
       const summaryRec = root.querySelector('#summary-recipient');
-      if (summaryRec)
-        summaryRec.innerText =
-          val.length > 18 ? `${val.slice(0, 10)}...${val.slice(-6)}` : val;
+      if (summaryRec) {
+        summaryRec.innerText = val
+          ? (val.length > 18 ? `${val.slice(0, 10)}...${val.slice(-6)}` : val)
+          : 'Not set (0x...)';
+      }
+
+      const resolvedText = root.querySelector('#resolved-target-text');
+      const resolvedBadge = root.querySelector('#resolved-badge');
+      if (resolvedText && resolvedBadge) {
+        if (!val) {
+          resolvedText.innerText = 'Awaiting 0x address...';
+          resolvedBadge.innerText = '20-BYTE EVM';
+          resolvedBadge.className = 'bg-surface-container-high text-primary px-space-xs font-bold border border-primary';
+        } else if (isAddress(val)) {
+          resolvedText.innerText = val;
+          resolvedBadge.innerText = '✓ VALID 20-BYTE';
+          resolvedBadge.className = 'bg-secondary-container text-on-secondary-fixed px-space-xs font-bold border border-primary';
+        } else {
+          resolvedText.innerText = val;
+          resolvedBadge.innerText = 'INVALID FORMAT';
+          resolvedBadge.className = 'bg-error text-white px-space-xs font-bold border border-primary';
+        }
+      }
     };
     if (recInput) recInput.addEventListener('input', onRecInput);
 

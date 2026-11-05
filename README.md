@@ -68,12 +68,17 @@ To maintain absolute technical transparency:
    - Manages owner addresses and validates standard 65-byte ECDSA signatures (supporting both raw hashes and EIP-191 personal sign).
 
 4. **Gas Sponsorship Paymaster (`BasicPaymaster.sol`)**:
-   - Subsidizes gas fees for smart account transactions, enabling gas-free UserOperations for end users.
+   - Subsidizes internal gas fee accounting for smart account transactions on the EntryPoint.
+   - *Direct Relay Notice*: In the absence of an external third-party bundler service on QMS Testnet, the browser directly submits `handleOps` via direct relay; MetaMask pays outer execution gas while the Paymaster contract handles inner execution fee accounting.
 
 5. **Custom EntryPoint (`EntryPoint.sol`)**:
    - Lightweight custom ERC-4337 EntryPoint tailored for QMS Testnet.
    - Handles account deployment, paymaster validation, account signature verification, and gas settlement.
    - *Note*: This is a custom lightweight implementation, not the canonical ERC-4337 v0.6/v0.7 contract; standard commercial bundlers should use the provided testnet scripts.
+
+6. **Key Security & Testnet Notice**:
+   - *Key Storage*: In this testnet prototype, W-OTS+ private seeds are stored in local browser storage for rapid developer experimentation. Production deployments would secure seeds within hardware enclaves (e.g. WebAuthn / Secure Enclave) or derive them from salted passphrases.
+   - *Post-Quantum Ready*: Accounts initialize with classical ECDSA for frictionless Web3 wallet onboarding and hot-swap to post-quantum W-OTS+ validation on demand.
 
 ---
 

@@ -21,6 +21,8 @@ import {
   getActiveValidator,
   isLegacyBrickedAccount,
   depositToSmartAccount,
+  topUpPaymasterDeposit,
+  getPaymasterDeposit,
 } from '../contracts/accountService';
 
 const WalletContext = createContext(null);
@@ -50,6 +52,11 @@ export function WalletProvider({ children }) {
   // Post-Quantum W-OTS+ Key Management State
   const [signaturesLeft, setSignaturesLeft] = useState(16);
   const [keyBatch, setKeyBatch] = useState(1);
+  const [paymasterDeposit, setPaymasterDeposit] = useState('0.017');
+
+  useEffect(() => {
+    getPaymasterDeposit().then((dep) => setPaymasterDeposit(dep));
+  }, []);
 
   const { data: balanceData, refetch: refetchBalance } = useBalance({
     address,
@@ -356,6 +363,35 @@ export function WalletProvider({ children }) {
   };
 
   /**
+   * Action: Top up BasicPaymaster deposit in EntryPoint
+   */
+  const topUpPaymasterAction = async (amountQms = '0.2') => {
+    if (!walletClient || !address) {
+      openModal();
+      throw new Error('Please connect your Web3 wallet first.');
+    }
+    setIsActionLoading(true);
+    setLastError('');
+    try {
+      const result = await topUpPaymasterDeposit({
+        walletClient,
+        amountQms,
+      });
+      if (result?.txHash) setLastTxHash(result.txHash);
+      refetchBalance?.();
+      getPaymasterDeposit().then((dep) => setPaymasterDeposit(dep));
+      return result;
+    } catch (err) {
+      console.error('topUpPaymasterAction error:', err);
+      const msg = err?.shortMessage || err?.message || 'Paymaster top-up failed';
+      setLastError(msg);
+      throw err;
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  /**
    * Consumes one OTS signature from the current post-quantum key batch
    */
   const consumeSignature = () => {
@@ -459,16 +495,16 @@ export function WalletProvider({ children }) {
       name: 'ECDSA secp256k1 (Classical EVM)',
       overhead: '1.0x (Baseline)',
       quantumSafe: false,
-      statusLabel: 'CLASSICAL VULNERABLE',
+      statusLabel: 'CLASSICAL ECDSA (QUANTUM-VULNERABLE)',
     },
     pq: {
       gasUnits: '185,000',
       costQms: '0.000185',
       costUsd: '$0.000028',
       name: 'Hash-Based W-OTS+ (Post-Quantum Guard)',
-      overhead: '8.8x (67 Keccak Hash Chains)',
+      overhead: '8.8x (67 Keccak Hash Chains, ~2,304B witness)',
       quantumSafe: true,
-      statusLabel: '100% QUANTUM IMMUNE',
+      statusLabel: 'POST-QUANTUM W-OTS+ ACTIVE',
     },
   };
 
@@ -514,6 +550,8 @@ export function WalletProvider({ children }) {
     switchValidatorAction,
     sendTransferAction,
     depositAction,
+    topUpPaymasterAction,
+    paymasterDeposit,
     isLegacyBricked,
     accountSalt,
   };
