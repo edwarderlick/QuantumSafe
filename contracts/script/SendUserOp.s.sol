@@ -28,8 +28,12 @@ contract SendUserOp is Script {
     function run() external {
         uint256 signerKey = vm.envOr("SIGNER_PRIVATE_KEY", uint256(0));
         if (signerKey == 0) {
-            signerKey = vm.envOr("PRIVATE_KEY", uint256(0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80));
+            signerKey = vm.envOr("DEPLOYER_PRIVATE_KEY", uint256(0));
         }
+        if (signerKey == 0) {
+            signerKey = vm.envOr("PRIVATE_KEY", uint256(0));
+        }
+        require(signerKey != 0, "No signer key provided. Set SIGNER_PRIVATE_KEY or DEPLOYER_PRIVATE_KEY in .env");
         address signerAddress = vm.addr(signerKey);
 
         Config memory cfg = _loadConfig();
