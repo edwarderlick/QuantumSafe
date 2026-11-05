@@ -4,7 +4,7 @@ import sendTransferHtml from './raw/send-transfer_body.html?raw';
 import { setupNavigation } from '../utils/navigation';
 import { useWallet } from '../context/WalletContext';
 import { syncHeaderWalletState } from '../utils/domWalletSync';
-import { isAddress } from 'viem';
+import { isAddress, getAddress } from 'viem';
 import { getExplorerTxUrl } from '../contracts/addresses';
 
 export default function SendTransferPage() {
@@ -297,12 +297,14 @@ export default function SendTransferPage() {
         return;
       }
 
-      if (!isAddress(recipient)) {
+      if (!isAddress(recipient, { strict: false })) {
         alert(
           `Invalid Recipient Address: "${recipient}"\n\nRecipient must be a valid 42-character hexadecimal EVM address starting with "0x".`
         );
         return;
       }
+
+      const normalizedRecipient = getAddress(recipient.toLowerCase());
 
       btn.disabled = true;
       btn.classList.add('pointer-events-none');
@@ -312,7 +314,7 @@ export default function SendTransferPage() {
 
       try {
         const result = await wallet.sendTransferAction({
-          recipient,
+          recipient: normalizedRecipient,
           amount,
           usePaymaster: isPaymasterActive,
         });
@@ -323,7 +325,7 @@ export default function SendTransferPage() {
         window.openReceiptModal(
           result.txHash,
           amount,
-          recipient,
+          normalizedRecipient,
           result.userOpHash,
           result.actualGasUsed
         );
@@ -365,7 +367,7 @@ export default function SendTransferPage() {
           resolvedText.innerText = 'Awaiting 0x address...';
           resolvedBadge.innerText = '20-BYTE EVM';
           resolvedBadge.className = 'bg-surface-container-high text-primary px-space-xs font-bold border border-primary';
-        } else if (isAddress(val)) {
+        } else if (isAddress(val, { strict: false })) {
           resolvedText.innerText = val;
           resolvedBadge.innerText = '✓ VALID 20-BYTE';
           resolvedBadge.className = 'bg-secondary-container text-on-secondary-fixed px-space-xs font-bold border border-primary';
@@ -376,7 +378,12 @@ export default function SendTransferPage() {
         }
       }
     };
-    if (recInput) recInput.addEventListener('input', onRecInput);
+    if (recInput) {
+      recInput.addEventListener('input', onRecInput);
+      if (recInput.value) {
+        onRecInput({ target: recInput });
+      }
+    }
 
     return () => {
       cleanupNav();

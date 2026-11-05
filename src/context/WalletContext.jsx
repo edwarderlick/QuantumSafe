@@ -8,6 +8,7 @@ import {
   useBalance,
   useWalletClient,
 } from 'wagmi';
+import { formatEther } from 'viem';
 import { qmsTestnet } from '../config/wagmi';
 import { CONTRACT_ADDRESSES } from '../contracts/addresses';
 import {
@@ -61,11 +62,13 @@ export function WalletProvider({ children }) {
   const { data: balanceData, refetch: refetchBalance } = useBalance({
     address,
     chainId: qmsTestnet.id,
+    query: { refetchInterval: 5000 },
   });
 
   const { data: smartAccountBalance, refetch: refetchSmartBalance } = useBalance({
     address: smartAccountAddress,
     chainId: qmsTestnet.id,
+    query: { refetchInterval: 5000 },
   });
 
   // Shorten address: 0x1234...5678
@@ -530,12 +533,26 @@ export function WalletProvider({ children }) {
     status,
     chainId,
     isCorrectChain: chainId === qmsTestnet.id,
-    balance: balanceData ? `${parseFloat(balanceData.formatted).toFixed(4)} ${balanceData.symbol}` : null,
-    rawBalance: balanceData ? parseFloat(balanceData.formatted) : 0,
-    smartAccountBalance: smartAccountBalance
-      ? `${parseFloat(smartAccountBalance.formatted).toFixed(4)} ${smartAccountBalance.symbol}`
+    balance: balanceData?.value !== undefined
+      ? `${parseFloat(formatEther(balanceData.value)).toFixed(4)} ${balanceData.symbol || 'QMS'}`
+      : balanceData?.formatted
+      ? `${parseFloat(balanceData.formatted).toFixed(4)} ${balanceData.symbol || 'QMS'}`
+      : null,
+    rawBalance: balanceData?.value !== undefined
+      ? parseFloat(formatEther(balanceData.value))
+      : balanceData?.formatted
+      ? parseFloat(balanceData.formatted)
+      : 0,
+    smartAccountBalance: smartAccountBalance?.value !== undefined
+      ? `${parseFloat(formatEther(smartAccountBalance.value)).toFixed(4)} ${smartAccountBalance.symbol || 'QMS'}`
+      : smartAccountBalance?.formatted
+      ? `${parseFloat(smartAccountBalance.formatted).toFixed(4)} ${smartAccountBalance.symbol || 'QMS'}`
       : '0.0000 QMS',
-    rawSmartAccountBalance: smartAccountBalance ? parseFloat(smartAccountBalance.formatted) : 0,
+    rawSmartAccountBalance: smartAccountBalance?.value !== undefined
+      ? parseFloat(formatEther(smartAccountBalance.value))
+      : smartAccountBalance?.formatted
+      ? parseFloat(smartAccountBalance.formatted)
+      : 0,
     refetchBalance,
     refetchSmartBalance,
     lastError,
