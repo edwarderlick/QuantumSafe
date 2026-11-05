@@ -135,8 +135,25 @@ All 10 test suites pass:
 
 ---
 
-## 🌐 QMS Testnet Details
+## 🌐 QMS Testnet Live Deployment
+
 - **RPC URL**: `https://rpc.testnet.qms.finance`
 - **Chain ID**: `19480`
 - **Block Explorer**: [https://testnet.qmsscan.io](https://testnet.qmsscan.io)
 - **Faucet**: [https://faucet.testnet.qms.finance](https://faucet.testnet.qms.finance)
+
+### Verified Deployed Contracts
+
+| Contract | Address | Explorer Link |
+| :--- | :--- | :--- |
+| **`EntryPoint`** | `0x238fcCE01e9dC3279C0b0868fCfb2cA3e1Ed2152` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0x238fcCE01e9dC3279C0b0868fCfb2cA3e1Ed2152) |
+| **`ECDSAValidator`** | `0x932Dc77d98010cef34eAA1d3C2A222047E6A1E65` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0x932Dc77d98010cef34eAA1d3C2A222047E6A1E65) |
+| **`HashBasedValidator` (PQ)** | `0x454ad7dc725C645A6F1b78059B5335b6Fe5c42Ba` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0x454ad7dc725C645A6F1b78059B5335b6Fe5c42Ba) |
+| **`BasicPaymaster`** | `0xE97408a04D91cc9502D79577b6113c384f9AE606` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0xE97408a04D91cc9502D79577b6113c384f9AE606) |
+| **`QuantumSafeAccountFactory`** | `0x95c9666200751695fDa00db6D41e22565464244C` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0x95c9666200751695fDa00db6D41e22565464244C) |
+| **Reference Smart Account** | `0xd43Fb85A98F88F805affe27f31330FF5B0E6A6b4` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0xd43Fb85A98F88F805affe27f31330FF5B0E6A6b4) |
+
+### Sample Broadcast Transactions
+- **EntryPoint Deploy**: [`0xcf7dc2e0eac9b1acaebe36b5345b03f98c17cd35666490fbf460335bc16a767b`](https://testnet.qmsscan.io/tx/0xcf7dc2e0eac9b1acaebe36b5345b03f98c17cd35666490fbf460335bc16a767b)
+- **HashBasedValidator Deploy**: [`0xec2fccc878722dc1723edeeab7ab9424a2a1386e1801b96d7054f192483fb455`](https://testnet.qmsscan.io/tx/0xec2fccc878722dc1723edeeab7ab9424a2a1386e1801b96d7054f192483fb455)
+- **Live Sponsored PQ UserOp**: [`0x522e62dae1f545eacac8328a11c9cee60fa71743c4d4e3e8ce898351d94fa84c`](https://testnet.qmsscan.io/tx/0x522e62dae1f545eacac8328a11c9cee60fa71743c4d4e3e8ce898351d94fa84c) (Mined in Block #281943)

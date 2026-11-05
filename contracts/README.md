@@ -88,3 +88,21 @@ Ensure the deployer account has at least 0.05 QMS for gas and the paymaster depo
 ```
 
 All deployed addresses are logged and exported to `deployed_addresses.json`.
+
+---
+
+## 🌐 Live Deployed Addresses on QMS Testnet
+
+| Contract | Address | Explorer Link |
+| :--- | :--- | :--- |
+| **`EntryPoint`** | `0x238fcCE01e9dC3279C0b0868fCfb2cA3e1Ed2152` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0x238fcCE01e9dC3279C0b0868fCfb2cA3e1Ed2152) |
+| **`ECDSAValidator`** | `0x932Dc77d98010cef34eAA1d3C2A222047E6A1E65` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0x932Dc77d98010cef34eAA1d3C2A222047E6A1E65) |
+| **`HashBasedValidator` (PQ)** | `0x454ad7dc725C645A6F1b78059B5335b6Fe5c42Ba` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0x454ad7dc725C645A6F1b78059B5335b6Fe5c42Ba) |
+| **`BasicPaymaster`** | `0xE97408a04D91cc9502D79577b6113c384f9AE606` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0xE97408a04D91cc9502D79577b6113c384f9AE606) |
+| **`QuantumSafeAccountFactory`** | `0x95c9666200751695fDa00db6D41e22565464244C` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0x95c9666200751695fDa00db6D41e22565464244C) |
+| **Reference Smart Account** | `0xd43Fb85A98F88F805affe27f31330FF5B0E6A6b4` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0xd43Fb85A98F88F805affe27f31330FF5B0E6A6b4) |
+
+### Verified Live Sponsored PQ UserOp
+- **Tx Hash**: [`0x522e62dae1f545eacac8328a11c9cee60fa71743c4d4e3e8ce898351d94fa84c`](https://testnet.qmsscan.io/tx/0x522e62dae1f545eacac8328a11c9cee60fa71743c4d4e3e8ce898351d94fa84c)
+- **Status**: Success (`0x1`) in Block `#281943`
+- **Result**: Leaf 0 consumed, remaining signatures decremented on-chain from 16 to 15.

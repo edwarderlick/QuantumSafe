@@ -44,5 +44,5 @@ if ([decimal]$balance -eq 0) {
 Write-Host "`nBroadcasting deployment transactions..." -ForegroundColor Green
 forge script script/Deploy.s.sol --rpc-url https://rpc.testnet.qms.finance --skip-simulation --broadcast
 
-Write-Host "`n[✓] Deployment finished successfully!" -ForegroundColor Green
+Write-Host "`n[+] Deployment finished successfully!" -ForegroundColor Green
 
