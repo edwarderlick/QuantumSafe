@@ -56,13 +56,13 @@ export default function DashboardPage() {
 
     if (qBadge) {
       if (isPq) {
-        qBadge.innerText = '100% QUANTUM IMMUNE';
+        qBadge.innerText = 'POST-QUANTUM W-OTS+ ACTIVE';
         qBadge.className =
           'font-code-meta text-xs sm:text-sm font-bold text-primary bg-secondary-container px-2 py-0.5 border border-primary';
       } else {
-        qBadge.innerText = 'VULNERABLE (CLASSICAL EVM)';
+        qBadge.innerText = 'POST-QUANTUM READY (ECDSA ACTIVE)';
         qBadge.className =
-          'font-code-meta text-xs sm:text-sm font-bold text-error bg-surface-container-high px-2 py-0.5 border border-error';
+          'font-code-meta text-xs sm:text-sm font-bold text-primary bg-surface-container-high px-2 py-0.5 border border-primary';
       }
     }
 

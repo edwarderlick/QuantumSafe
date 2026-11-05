@@ -292,13 +292,13 @@
       wots: {
         type: 'TYPE: POST-QUANTUM_W-OTS+',
         hash: 'MODULE_HASH: 0x90fc...33b1 (WINIFRED_CHAIN_MERKLE)',
-        cost: 'GAS_ESTIMATE: ~94,200 GAS [100% SPONSORED]',
+        cost: 'GAS_ESTIMATE: ~94,200 GAS [PAYMASTER SPONSORED]',
         security: 'SECURITY_POSTURE: RESISTANT (COLLISION INFEASIBLE)'
       },
       sphincs: {
         type: 'TYPE: NIST_STANDARDIZED_SLH-DSA',
         hash: 'MODULE_HASH: 0xee44...8812 (STATELESS HASH TREE)',
-        cost: 'GAS_ESTIMATE: ~182,000 GAS [100% SPONSORED]',
+        cost: 'GAS_ESTIMATE: ~182,000 GAS [PAYMASTER SPONSORED]',
         security: 'SECURITY_POSTURE: HIGHEST CERTIFICATION (FIPS 205)'
       }
     };

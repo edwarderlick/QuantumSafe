@@ -486,7 +486,7 @@ export async function sendTransferUserOp({
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
 
   // Verify real UserOperation execution outcome from EntryPoint.UserOperationEvent
-  let executionSuccess = true;
+  let executionSuccess = false;
   let actualGasUsed = Number(receipt.gasUsed);
   let actualGasCost = 0n;
 
@@ -501,18 +501,26 @@ export async function sendTransferUserOp({
     ) || userOpLogs[0];
 
     if (match) {
-      executionSuccess = match.args.success;
+      executionSuccess = Boolean(match.args.success);
       actualGasUsed = Number(match.args.actualGasUsed || receipt.gasUsed);
       actualGasCost = match.args.actualGasCost || 0n;
+    } else {
+      executionSuccess = false;
     }
   } catch (err) {
     console.warn('Could not parse UserOperationEvent in sendTransferUserOp:', err);
   }
 
   if (!executionSuccess) {
-    throw new Error(
-      `UserOperation reverted on-chain (inner execution failed: insufficient Smart Account balance or call execution error). Tx: ${hash}`
+    const revErr = new Error(
+      `UserOperation execution failed on-chain (inner call reverted: success=false). Transaction mined in block #${receipt.blockNumber}, but execution failed (e.g. transfer amount exceeded Smart Account balance). Tx: ${hash}`
     );
+    revErr.txHash = hash;
+    revErr.userOpHash = userOpHash;
+    revErr.receipt = receipt;
+    revErr.actualGasUsed = actualGasUsed;
+    revErr.isUserOpReverted = true;
+    throw revErr;
   }
 
   return {

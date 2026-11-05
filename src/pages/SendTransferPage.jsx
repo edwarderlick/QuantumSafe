@@ -56,7 +56,7 @@ export default function SendTransferPage() {
     const topSigsCard = root.querySelector('.xl\\:justify-end .font-headline-md');
 
     if (summaryVal) {
-      summaryVal.innerText = isPq ? 'W-OTS+ (Quantum-Safe)' : 'ECDSA (Classical EVM)';
+      summaryVal.innerText = isPq ? 'W-OTS+ (Post-Quantum Ready)' : 'ECDSA (Classical EVM)';
       summaryVal.className = isPq ? 'text-secondary-container font-bold' : 'text-primary font-bold';
     }
 
@@ -260,6 +260,12 @@ export default function SendTransferPage() {
       const btn = root.querySelector('#broadcast-cta-button');
       if (!btn) return;
 
+      const errBanner = root.querySelector('#userop-error-banner');
+      if (errBanner) {
+        errBanner.classList.add('hidden');
+        errBanner.innerHTML = '';
+      }
+
       if (!isConnected) {
         openModal();
         return;
@@ -269,6 +275,13 @@ export default function SendTransferPage() {
       const amount = amtInput?.value || '0.001';
 
       if (parseFloat(amount) > rawSmartAccountBalance) {
+        if (errBanner) {
+          errBanner.classList.remove('hidden');
+          errBanner.innerHTML = `
+            <div class="text-error font-bold uppercase">[ INSUFFICIENT SMART ACCOUNT BALANCE ]</div>
+            <div class="text-[11px] text-primary mt-1">Your Smart Account currently holds <strong>${smartAccountBalance}</strong>, but you requested to transfer <strong>${amount} QMS</strong>. In Account Abstraction, funds are sent directly from your Smart Account contract. Please fund it first.</div>
+          `;
+        }
         alert(
           `Insufficient Smart Account Balance!\n\nYour Smart Account has: ${smartAccountBalance}\nRequested transfer: ${amount} QMS\n\nIn ERC-4337 Account Abstraction, transfers are executed directly by your Smart Account contract, not your MetaMask wallet.\n\nPlease click "[ + DEPOSIT 0.5 QMS ]" above to fund your Smart Account before sending.`
         );
@@ -287,13 +300,6 @@ export default function SendTransferPage() {
 
       if (!recipient) {
         alert('Missing Recipient:\n\nPlease enter a recipient 20-byte EVM address starting with "0x" (e.g. 0x1234...5678).');
-        return;
-      }
-
-      if (recipient.includes('.qms')) {
-        alert(
-          `Demo Domain Notice:\n\n"${recipient}" is a demo QMS domain.\nPlease enter a full 42-character hexadecimal EVM address (e.g. 0x92b4...304a) to transfer funds.`
-        );
         return;
       }
 
@@ -332,9 +338,24 @@ export default function SendTransferPage() {
       } catch (err) {
         console.error('Transfer execution error:', err);
         const errMsg = err?.shortMessage || err?.message || 'Transfer failed';
-        alert(`UserOp Execution Error:\n\n${errMsg}`);
+        
+        if (errBanner) {
+          errBanner.classList.remove('hidden');
+          const isRevert = err?.isUserOpReverted || errMsg.includes('reverted');
+          errBanner.innerHTML = `
+            <div class="space-y-1">
+              <div class="text-error font-bold tracking-wide flex items-center gap-1">
+                <span>[ ✕ ${isRevert ? 'USEROP REVERTED ON-CHAIN (INNER CALL FAILED)' : 'TRANSACTION FAILED'} ]</span>
+              </div>
+              <div class="text-[11px] text-primary font-mono leading-relaxed">${errMsg}</div>
+              ${err?.txHash ? `<div class="pt-1"><a href="${getExplorerTxUrl(err.txHash)}" target="_blank" class="underline text-error font-bold">[ VIEW REVERTED TRANSACTION ON QMSSCAN ↗ ]</a></div>` : ''}
+            </div>
+          `;
+        }
+
         btn.innerHTML =
-          '<span>[ CONFIRM &amp; SIGN TRANSFER ]</span><span class="material-symbols-outlined text-[24px]">arrow_forward</span>';
+          '<span class="text-error font-bold">[ ✕ USEROP FAILED / REVERTED ]</span>';
+        alert(`UserOp Execution Error:\n\n${errMsg}`);
       } finally {
         btn.disabled = false;
         btn.classList.remove('pointer-events-none');
@@ -347,6 +368,19 @@ export default function SendTransferPage() {
       const val = e.target.value || '0.00';
       const summaryAmt = root.querySelector('#summary-amount');
       if (summaryAmt) summaryAmt.innerText = val;
+
+      const errBanner = root.querySelector('#userop-error-banner');
+      if (parseFloat(val) > (rawSmartAccountBalance || 0)) {
+        if (errBanner) {
+          errBanner.classList.remove('hidden');
+          errBanner.innerHTML = `
+            <div class="text-error font-bold tracking-wide">[ ⚠ AMOUNT EXCEEDS SMART ACCOUNT BALANCE ]</div>
+            <div class="text-[11px] text-primary mt-0.5">Smart Account holds <strong>${smartAccountBalance}</strong>, requested <strong>${val} QMS</strong>. The inner call will revert if submitted.</div>
+          `;
+        }
+      } else if (errBanner && !errBanner.innerHTML.includes('REVERTED')) {
+        errBanner.classList.add('hidden');
+      }
     };
     if (amtInput) amtInput.addEventListener('input', onAmtInput);
 

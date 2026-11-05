@@ -191,7 +191,7 @@ export default function CreateAccountPage() {
         const result = await wallet.deployAccountAction(currentScheme);
 
         log(`TRANSACTION MINED! <a href="${getExplorerTxUrl(result.txHash)}" target="_blank" class="underline text-secondary-container font-bold">TX: ${result.txHash.slice(0, 14)}...</a>`, 'text-secondary font-bold');
-        log(`PAYMASTER STATUS: <strong class="text-secondary font-bold">100% SPONSORED ($0.00 GAS)</strong>`, 'text-secondary-container font-bold');
+        log(`PAYMASTER STATUS: <strong class="text-secondary font-bold">SPONSORED USEROP (DIRECT RELAY)</strong>`, 'text-secondary-container font-bold');
         log(`SMART ACCOUNT ONLINE: <strong class="text-secondary-container">${result.accountAddress}</strong>`, 'text-secondary-container font-bold');
         log(`EXPLORER LINK: <a href="${getExplorerTxUrl(result.txHash)}" target="_blank" class="underline text-on-primary font-bold">[ VIEW TX ON QMSSCAN ]</a>`, 'text-on-primary font-bold');
 
