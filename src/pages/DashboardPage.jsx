@@ -146,12 +146,11 @@ export default function DashboardPage() {
         }
       });
 
-      // Update QMS balance if available from chain
-      if (balance) {
-        const balanceDisplay = root.querySelector('.font-display');
-        if (balanceDisplay && balanceDisplay.innerText.includes('14.50')) {
-          balanceDisplay.innerHTML = `${balance.split(' ')[0]}<span class="text-headline-xl text-secondary"> QMS</span>`;
-        }
+      // Update QMS balance with real smart account balance
+      const balanceDisplay = root.querySelector('.font-display');
+      if (balanceDisplay) {
+        const amt = wallet.smartAccountBalance ? wallet.smartAccountBalance.split(' ')[0] : '0.0000';
+        balanceDisplay.innerHTML = `${amt}<span class="text-headline-xl text-secondary"> QMS</span>`;
       }
     }
 

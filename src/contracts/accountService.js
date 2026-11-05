@@ -25,6 +25,11 @@ import {
   HashBasedValidatorABI,
   BasicPaymasterABI,
 } from './abis.js';
+import {
+  generatePQKeyBatch,
+  getStoredBatch,
+  signWotsUserOp,
+} from '../crypto/wots.js';
 
 export const publicClient = createPublicClient({
   chain: qmsTestnet,
@@ -32,7 +37,7 @@ export const publicClient = createPublicClient({
 });
 
 /**
- * Predicts the deterministic smart account address for a given owner and validator.
+ * Predicts the deterministic smart account address for a given owner, validator, and salt.
  */
 export async function predictSmartAccountAddress(
   ownerAddress,
@@ -41,7 +46,13 @@ export async function predictSmartAccountAddress(
 ) {
   if (!ownerAddress) return null;
 
-  const initData = encodeAbiParameters([{ type: 'address' }], [ownerAddress]);
+  let initData;
+  if (validatorAddress.toLowerCase() === CONTRACT_ADDRESSES.hashBasedValidator.toLowerCase()) {
+    const batch = getStoredBatch(ownerAddress, 1);
+    initData = encodeAbiParameters([{ type: 'bytes32' }], [batch.merkleRoot]);
+  } else {
+    initData = encodeAbiParameters([{ type: 'address' }], [ownerAddress]);
+  }
 
   try {
     const predicted = await publicClient.readContract({
@@ -52,8 +63,7 @@ export async function predictSmartAccountAddress(
     });
     return predicted;
   } catch (err) {
-    // If the contract is not yet deployed on-chain, derive deterministically or fallback to sample
-    console.warn('predictSmartAccountAddress: readContract failed (contract may not be on-chain yet):', err?.message);
+    console.warn('predictSmartAccountAddress readContract failed:', err?.message);
     return deriveFallbackAddress(ownerAddress, salt);
   }
 }
@@ -91,6 +101,63 @@ export async function checkIsAccountDeployed(accountAddress) {
 }
 
 /**
+ * Checks the on-chain active validator module for a smart account.
+ */
+export async function getActiveValidator(accountAddress) {
+  if (!accountAddress) return null;
+  try {
+    const val = await publicClient.readContract({
+      address: accountAddress,
+      abi: QuantumSafeAccountABI,
+      functionName: 'activeValidator',
+    });
+    return val;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Detects if an account is locked with the legacy unspendable prototype dummy root.
+ */
+export async function isLegacyBrickedAccount(accountAddress) {
+  if (!accountAddress) return false;
+  try {
+    const pk = await publicClient.readContract({
+      address: CONTRACT_ADDRESSES.hashBasedValidator,
+      abi: HashBasedValidatorABI,
+      functionName: 'pqPublicKeys',
+      args: [accountAddress],
+    });
+    return pk?.toLowerCase() === '0xb730edbd95133aafa21a822b4a50cc47e7bca7933947ca9410efde3560199cca'.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Finds the next unused OTS leaf index (0..15) for an account on-chain.
+ */
+export async function getNextUnusedLeafIndex(accountAddress) {
+  if (!accountAddress) return 0;
+  try {
+    for (let i = 0; i < 16; i++) {
+      const isUsed = await publicClient.readContract({
+        address: CONTRACT_ADDRESSES.hashBasedValidator,
+        abi: HashBasedValidatorABI,
+        functionName: 'isLeafUsed',
+        args: [accountAddress, BigInt(i)],
+      });
+      if (!isUsed) return i;
+    }
+    return 0;
+  } catch (e) {
+    console.warn('Error reading unused leaf index, falling back to 0:', e);
+    return 0;
+  }
+}
+
+/**
  * Deploys a new QuantumSafe smart account via AccountFactory.
  */
 export async function deploySmartAccount({
@@ -101,7 +168,15 @@ export async function deploySmartAccount({
 }) {
   if (!walletClient) throw new Error('Wallet not connected');
 
-  const initData = encodeAbiParameters([{ type: 'address' }], [ownerAddress]);
+  let initData;
+  const isPq = validatorAddress.toLowerCase() === CONTRACT_ADDRESSES.hashBasedValidator.toLowerCase();
+
+  if (isPq) {
+    const batch = generatePQKeyBatch(ownerAddress, 1);
+    initData = encodeAbiParameters([{ type: 'bytes32' }], [batch.merkleRoot]);
+  } else {
+    initData = encodeAbiParameters([{ type: 'address' }], [ownerAddress]);
+  }
 
   // Execute createAccount transaction from connected wallet
   const hash = await walletClient.writeContract({
@@ -126,6 +201,11 @@ export async function deploySmartAccount({
     deployedAddress = deriveFallbackAddress(ownerAddress, salt);
   }
 
+  // If deployed in PQ mode, initialize key batch in storage for the deployed address
+  if (isPq && deployedAddress) {
+    generatePQKeyBatch(deployedAddress, 1);
+  }
+
   return {
     txHash: hash,
     receipt,
@@ -146,7 +226,6 @@ export async function computeUserOpHash(userOp) {
     });
     return hash;
   } catch (err) {
-    // Offline EIP-4337 pack and hash fallback
     console.warn('computeUserOpHash via contract failed, falling back to client hash:', err?.message);
     const packed = encodeAbiParameters(
       [
@@ -187,13 +266,13 @@ export async function computeUserOpHash(userOp) {
 /**
  * Generates test post-quantum WOTS seeds and public key root.
  */
-export function generatePQKeyRoot(seedString = 'quantum_safe_entropy_key') {
-  const baseSeed = keccak256(new TextEncoder().encode(seedString));
-  return baseSeed; // 32-byte commitment
+export function generatePQKeyRoot(accountAddress = 'quantum_safe_entropy_key') {
+  const batch = getStoredBatch(accountAddress, 1);
+  return batch.merkleRoot;
 }
 
 /**
- * Switches the active validator on a smart account via UserOperation or direct execute.
+ * Switches the active validator on a smart account via UserOperation.
  */
 export async function switchValidator({
   walletClient,
@@ -204,15 +283,22 @@ export async function switchValidator({
 }) {
   if (!walletClient) throw new Error('Wallet not connected');
 
+  const currentValOnChain = await getActiveValidator(accountAddress);
+  const isCurrentPq =
+    currentValOnChain?.toLowerCase() === CONTRACT_ADDRESSES.hashBasedValidator.toLowerCase();
+
   const targetValidatorAddress =
     newValidator === 'pq'
       ? CONTRACT_ADDRESSES.hashBasedValidator
       : CONTRACT_ADDRESSES.ecdsaValidator;
 
-  const initData =
-    newValidator === 'pq'
-      ? encodeAbiParameters([{ type: 'bytes32' }], [generatePQKeyRoot(ownerAddress)])
-      : encodeAbiParameters([{ type: 'address' }], [ownerAddress]);
+  let initData;
+  if (newValidator === 'pq') {
+    const batch = generatePQKeyBatch(accountAddress, 1);
+    initData = encodeAbiParameters([{ type: 'bytes32' }], [batch.merkleRoot]);
+  } else {
+    initData = encodeAbiParameters([{ type: 'address' }], [ownerAddress]);
+  }
 
   const switchCallData = encodeFunctionData({
     abi: QuantumSafeAccountABI,
@@ -239,7 +325,7 @@ export async function switchValidator({
     initCode: '0x',
     callData: switchCallData,
     callGasLimit: 150000n,
-    verificationGasLimit: 250000n,
+    verificationGasLimit: isCurrentPq ? 350000n : 250000n,
     preVerificationGas: 60000n,
     maxFeePerGas: 1000000000n,
     maxPriorityFeePerGas: 1000000000n,
@@ -249,13 +335,18 @@ export async function switchValidator({
 
   const userOpHash = await computeUserOpHash(userOp);
 
-  // Request real signature from connected wallet (MetaMask / WalletConnect)
-  const signature = await walletClient.signMessage({
-    account: walletClient.account || ownerAddress,
-    message: { raw: userOpHash },
-  });
-
-  userOp.signature = signature;
+  // Sign according to CURRENT active validator module!
+  if (isCurrentPq) {
+    const leafIndex = await getNextUnusedLeafIndex(accountAddress);
+    const batchNumber = parseInt(localStorage.getItem(`quantumsafe_batch_${ownerAddress.toLowerCase()}`) || '1', 10);
+    userOp.signature = signWotsUserOp(accountAddress, batchNumber, leafIndex, userOpHash);
+  } else {
+    const signature = await walletClient.signMessage({
+      account: walletClient.account || ownerAddress,
+      message: { raw: userOpHash },
+    });
+    userOp.signature = signature;
+  }
 
   // Submit via EntryPoint.handleOps
   const hash = await walletClient.writeContract({
@@ -285,6 +376,7 @@ export async function sendTransferUserOp({
   recipientAddress,
   amountQms,
   usePaymaster = true,
+  salt = 0n,
 }) {
   if (!walletClient) throw new Error('Wallet not connected');
   if (!recipientAddress) throw new Error('Recipient address is required');
@@ -320,10 +412,15 @@ export async function sendTransferUserOp({
     const deployCall = encodeFunctionData({
       abi: QuantumSafeAccountFactoryABI,
       functionName: 'createAccount',
-      args: [CONTRACT_ADDRESSES.ecdsaValidator, initData, 0n],
+      args: [CONTRACT_ADDRESSES.ecdsaValidator, initData, salt],
     });
     initCode = concat([CONTRACT_ADDRESSES.accountFactory, deployCall]);
   }
+
+  // Determine active validator
+  const currentValOnChain = await getActiveValidator(accountAddress);
+  const isPq =
+    currentValOnChain?.toLowerCase() === CONTRACT_ADDRESSES.hashBasedValidator.toLowerCase();
 
   const userOp = {
     sender: accountAddress,
@@ -331,7 +428,7 @@ export async function sendTransferUserOp({
     initCode,
     callData: execCallData,
     callGasLimit: 120000n,
-    verificationGasLimit: 220000n,
+    verificationGasLimit: isPq ? 350000n : 220000n,
     preVerificationGas: 60000n,
     maxFeePerGas: 1000000000n,
     maxPriorityFeePerGas: 1000000000n,
@@ -341,13 +438,19 @@ export async function sendTransferUserOp({
 
   const userOpHash = await computeUserOpHash(userOp);
 
-  // Sign UserOp hash with connected wallet (MetaMask / WalletConnect)
-  const signature = await walletClient.signMessage({
-    account: walletClient.account || ownerAddress,
-    message: { raw: userOpHash },
-  });
-
-  userOp.signature = signature;
+  // Sign according to active validator scheme
+  if (isPq) {
+    const leafIndex = await getNextUnusedLeafIndex(accountAddress);
+    const batchNumber = parseInt(localStorage.getItem(`quantumsafe_batch_${ownerAddress.toLowerCase()}`) || '1', 10);
+    userOp.signature = signWotsUserOp(accountAddress, batchNumber, leafIndex, userOpHash);
+  } else {
+    // Request real signature from connected wallet (MetaMask / WalletConnect)
+    const signature = await walletClient.signMessage({
+      account: walletClient.account || ownerAddress,
+      message: { raw: userOpHash },
+    });
+    userOp.signature = signature;
+  }
 
   // Submit UserOp to EntryPoint.handleOps
   const hash = await walletClient.writeContract({
@@ -366,6 +469,28 @@ export async function sendTransferUserOp({
     amountQms,
     recipientAddress,
   };
+}
+
+/**
+ * Sends a native QMS transfer directly from the connected wallet to the smart account.
+ */
+export async function depositToSmartAccount({
+  walletClient,
+  smartAccountAddress,
+  amountQms = '0.5',
+}) {
+  if (!walletClient) throw new Error('Wallet not connected');
+  if (!smartAccountAddress) throw new Error('Smart account address is required');
+
+  const value = parseEther(amountQms.toString());
+
+  const hash = await walletClient.sendTransaction({
+    to: smartAccountAddress,
+    value,
+  });
+
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  return { txHash: hash, receipt, amountQms };
 }
 
 /**
@@ -400,8 +525,8 @@ export async function reseedPQValidatorKey({
   if (!walletClient) throw new Error('Wallet not connected');
 
   const nextBatch = currentBatch + 1;
-  const newSeed = `quantumsafe_entropy_batch_${nextBatch}_${ownerAddress}_${Date.now()}`;
-  const newKeyRoot = generatePQKeyRoot(newSeed);
+  const batch = generatePQKeyBatch(accountAddress, nextBatch);
+  const newKeyRoot = batch.merkleRoot;
 
   // Initialize new key commitment via account.setValidator
   const initData = encodeAbiParameters([{ type: 'bytes32' }], [newKeyRoot]);
@@ -427,13 +552,17 @@ export async function reseedPQValidatorKey({
       console.warn('Could not read nonce for reseed, using 0:', e);
     }
 
+    const currentValOnChain = await getActiveValidator(accountAddress);
+    const isPq =
+      currentValOnChain?.toLowerCase() === CONTRACT_ADDRESSES.hashBasedValidator.toLowerCase();
+
     const userOp = {
       sender: accountAddress,
       nonce,
       initCode: '0x',
       callData: switchCallData,
       callGasLimit: 150000n,
-      verificationGasLimit: 250000n,
+      verificationGasLimit: isPq ? 350000n : 250000n,
       preVerificationGas: 60000n,
       maxFeePerGas: 1000000000n,
       maxPriorityFeePerGas: 1000000000n,
@@ -442,11 +571,17 @@ export async function reseedPQValidatorKey({
     };
 
     const userOpHash = await computeUserOpHash(userOp);
-    const signature = await walletClient.signMessage({
-      account: walletClient.account || ownerAddress,
-      message: { raw: userOpHash },
-    });
-    userOp.signature = signature;
+
+    if (isPq) {
+      const leafIndex = await getNextUnusedLeafIndex(accountAddress);
+      userOp.signature = signWotsUserOp(accountAddress, currentBatch, leafIndex, userOpHash);
+    } else {
+      const signature = await walletClient.signMessage({
+        account: walletClient.account || ownerAddress,
+        message: { raw: userOpHash },
+      });
+      userOp.signature = signature;
+    }
 
     const hash = await walletClient.writeContract({
       address: CONTRACT_ADDRESSES.entryPoint,
@@ -473,4 +608,3 @@ export async function reseedPQValidatorKey({
     };
   }
 }
-

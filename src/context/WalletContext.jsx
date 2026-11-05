@@ -18,6 +18,9 @@ import {
   sendTransferUserOp,
   reseedPQValidatorKey,
   getOnChainRemainingSignatures,
+  getActiveValidator,
+  isLegacyBrickedAccount,
+  depositToSmartAccount,
 } from '../contracts/accountService';
 
 const WalletContext = createContext(null);
@@ -41,6 +44,8 @@ export function WalletProvider({ children }) {
   const [lastTxHash, setLastTxHash] = useState('');
   const [lastUserOpHash, setLastUserOpHash] = useState('');
   const [isActionLoading, setIsActionLoading] = useState(false);
+  const [isLegacyBricked, setIsLegacyBricked] = useState(false);
+  const [accountSalt, setAccountSalt] = useState(0n);
 
   // Post-Quantum W-OTS+ Key Management State
   const [signaturesLeft, setSignaturesLeft] = useState(16);
@@ -85,48 +90,62 @@ export function WalletProvider({ children }) {
     if (!address) {
       setSmartAccountAddress(CONTRACT_ADDRESSES.sampleAccount);
       setIsAccountDeployed(false);
+      setIsLegacyBricked(false);
       return;
     }
 
-    const saved = localStorage.getItem(`quantumsafe_smart_account_${address.toLowerCase()}`);
-    if (saved) {
-      setSmartAccountAddress(saved);
-      checkIsAccountDeployed(saved).then((dep) => setIsAccountDeployed(dep));
-    } else {
-      predictSmartAccountAddress(address).then((predicted) => {
-        if (predicted) {
-          setSmartAccountAddress(predicted);
-          checkIsAccountDeployed(predicted).then((dep) => setIsAccountDeployed(dep));
+    const initAccountState = async () => {
+      // Check stored salt or default to 0
+      const savedSaltStr = localStorage.getItem(`quantumsafe_salt_${address.toLowerCase()}`);
+      let currentSalt = savedSaltStr !== null ? BigInt(savedSaltStr) : 0n;
+
+      // Predict or read address
+      let targetAcct = localStorage.getItem(`quantumsafe_smart_account_${address.toLowerCase()}`);
+      if (!targetAcct) {
+        targetAcct = await predictSmartAccountAddress(address, CONTRACT_ADDRESSES.ecdsaValidator, currentSalt);
+      }
+
+      // Check if targetAcct is bricked with the legacy prototype dummy root
+      const isBricked = await isLegacyBrickedAccount(targetAcct);
+      if (isBricked && currentSalt === 0n) {
+        console.warn('Legacy unspendable dummy root account detected. Switching to Salt #1...');
+        currentSalt = 1n;
+        localStorage.setItem(`quantumsafe_salt_${address.toLowerCase()}`, '1');
+        targetAcct = await predictSmartAccountAddress(address, CONTRACT_ADDRESSES.ecdsaValidator, currentSalt);
+        localStorage.setItem(`quantumsafe_smart_account_${address.toLowerCase()}`, targetAcct);
+        setIsLegacyBricked(true);
+      } else {
+        setIsLegacyBricked(isBricked);
+      }
+
+      setAccountSalt(currentSalt);
+      setSmartAccountAddress(targetAcct);
+
+      const deployed = await checkIsAccountDeployed(targetAcct);
+      setIsAccountDeployed(deployed);
+
+      if (deployed) {
+        // Query on-chain validator
+        const onChainVal = await getActiveValidator(targetAcct);
+        if (onChainVal) {
+          const isPq = onChainVal.toLowerCase() === CONTRACT_ADDRESSES.hashBasedValidator.toLowerCase();
+          setActiveValidator(isPq ? 'pq' : 'ecdsa');
+          localStorage.setItem(`quantumsafe_validator_${address.toLowerCase()}`, isPq ? 'pq' : 'ecdsa');
         }
-      });
-    }
 
-    const savedVal = localStorage.getItem(`quantumsafe_validator_${address.toLowerCase()}`);
-    if (savedVal) {
-      setActiveValidator(savedVal);
-    }
-
-    const targetAcct = saved || null;
-    if (targetAcct) {
-      getOnChainRemainingSignatures(targetAcct).then((rem) => {
+        const rem = await getOnChainRemainingSignatures(targetAcct);
         setSignaturesLeft(rem);
-      });
-    } else {
-      predictSmartAccountAddress(address).then((predicted) => {
-        if (predicted) {
-          getOnChainRemainingSignatures(predicted).then((rem) => {
-            setSignaturesLeft(rem);
-          });
-        }
-      });
-    }
+      } else {
+        const savedVal = localStorage.getItem(`quantumsafe_validator_${address.toLowerCase()}`);
+        if (savedVal) setActiveValidator(savedVal);
+        setSignaturesLeft(16);
+      }
 
-    const savedBatch = localStorage.getItem(`quantumsafe_batch_${address.toLowerCase()}`);
-    if (savedBatch !== null) {
-      setKeyBatch(parseInt(savedBatch, 10));
-    } else {
-      setKeyBatch(1);
-    }
+      const savedBatch = localStorage.getItem(`quantumsafe_batch_${address.toLowerCase()}`);
+      setKeyBatch(savedBatch !== null ? parseInt(savedBatch, 10) : 1);
+    };
+
+    initAccountState().catch((err) => console.warn('initAccountState error:', err));
   }, [address]);
 
   // Connect via browser extension (injected / MetaMask / Rabby / Brave)
@@ -217,7 +236,7 @@ export function WalletProvider({ children }) {
   /**
    * Action: Deploy smart account on QMS Testnet via AccountFactory
    */
-  const deployAccountAction = async (scheme = 'W-OTS+') => {
+  const deployAccountAction = async (scheme = 'W-OTS+', forcedSalt = null) => {
     if (!walletClient || !address) {
       openModal();
       throw new Error('Please connect your Web3 wallet first.');
@@ -230,19 +249,23 @@ export function WalletProvider({ children }) {
         ? CONTRACT_ADDRESSES.hashBasedValidator
         : CONTRACT_ADDRESSES.ecdsaValidator;
 
+      const targetSalt = forcedSalt !== null ? BigInt(forcedSalt) : accountSalt;
+
       const result = await deploySmartAccount({
         walletClient,
         ownerAddress: address,
         validatorAddress: validator,
-        salt: 0n,
+        salt: targetSalt,
       });
 
       if (result?.accountAddress) {
         setSmartAccountAddress(result.accountAddress);
         setIsAccountDeployed(true);
         setActiveValidator(isPq ? 'pq' : 'ecdsa');
+        setIsLegacyBricked(false);
         localStorage.setItem(`quantumsafe_smart_account_${address.toLowerCase()}`, result.accountAddress);
         localStorage.setItem(`quantumsafe_validator_${address.toLowerCase()}`, isPq ? 'pq' : 'ecdsa');
+        localStorage.setItem(`quantumsafe_salt_${address.toLowerCase()}`, targetSalt.toString());
       }
       if (result?.txHash) {
         setLastTxHash(result.txHash);
@@ -286,12 +309,45 @@ export function WalletProvider({ children }) {
       if (result?.txHash) setLastTxHash(result.txHash);
       if (result?.userOpHash) setLastUserOpHash(result.userOpHash);
 
+      // Refresh on-chain state
+      getOnChainRemainingSignatures(smartAccountAddress).then((rem) => setSignaturesLeft(rem));
+
       refetchBalance?.();
       refetchSmartBalance?.();
       return result;
     } catch (err) {
       console.error('switchValidatorAction error:', err);
       const msg = err?.shortMessage || err?.message || 'Validator switch failed';
+      setLastError(msg);
+      throw err;
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  /**
+   * Action: Deposit QMS from connected EOA to Smart Account
+   */
+  const depositAction = async (amountQms = '0.5') => {
+    if (!walletClient || !address) {
+      openModal();
+      throw new Error('Please connect your Web3 wallet first.');
+    }
+    setIsActionLoading(true);
+    setLastError('');
+    try {
+      const result = await depositToSmartAccount({
+        walletClient,
+        smartAccountAddress,
+        amountQms,
+      });
+      if (result?.txHash) setLastTxHash(result.txHash);
+      refetchBalance?.();
+      refetchSmartBalance?.();
+      return result;
+    } catch (err) {
+      console.error('depositAction error:', err);
+      const msg = err?.shortMessage || err?.message || 'Deposit failed';
       setLastError(msg);
       throw err;
     } finally {
@@ -372,6 +428,7 @@ export function WalletProvider({ children }) {
         recipientAddress: recipient,
         amountQms: amount,
         usePaymaster,
+        salt: accountSalt,
       });
 
       if (result?.txHash) setLastTxHash(result.txHash);
@@ -379,6 +436,7 @@ export function WalletProvider({ children }) {
 
       // Consume one OTS leaf if in PQ validator mode
       consumeSignature();
+      getOnChainRemainingSignatures(smartAccountAddress).then((rem) => setSignaturesLeft(rem));
 
       refetchBalance?.();
       refetchSmartBalance?.();
@@ -437,31 +495,34 @@ export function WalletProvider({ children }) {
     chainId,
     isCorrectChain: chainId === qmsTestnet.id,
     balance: balanceData ? `${parseFloat(balanceData.formatted).toFixed(4)} ${balanceData.symbol}` : null,
+    rawBalance: balanceData ? parseFloat(balanceData.formatted) : 0,
     smartAccountBalance: smartAccountBalance
       ? `${parseFloat(smartAccountBalance.formatted).toFixed(4)} ${smartAccountBalance.symbol}`
-      : null,
-    walletClient,
-    connectBrowser,
-    connectWalletConnect,
-    disconnect,
-    switchToQms: () => switchChainAsync && switchChainAsync({ chainId: qmsTestnet.id }),
-    connectError: lastError || (connectError ? connectError.message : ''),
+      : '0.0000 QMS',
+    rawSmartAccountBalance: smartAccountBalance ? parseFloat(smartAccountBalance.formatted) : 0,
+    refetchBalance,
+    refetchSmartBalance,
+    lastError,
+    setLastError,
     isModalOpen,
     openModal,
     closeModal,
+    connectBrowser,
+    connectWalletConnect,
+    disconnect,
     deployAccountAction,
     switchValidatorAction,
     sendTransferAction,
-    contracts: CONTRACT_ADDRESSES,
+    depositAction,
+    isLegacyBricked,
+    accountSalt,
   };
 
   return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;
 }
 
 export function useWallet() {
-  const context = useContext(WalletContext);
-  if (!context) {
-    throw new Error('useWallet must be used within a WalletProvider');
-  }
-  return context;
+  const ctx = useContext(WalletContext);
+  if (!ctx) throw new Error('useWallet must be used within a WalletProvider');
+  return ctx;
 }

@@ -82,9 +82,12 @@ export default function CreateAccountPage() {
     if (alreadyDeployedBanner) {
       if (isAccountDeployed) {
         alreadyDeployedBanner.classList.remove('hidden');
-        log('STATUS: Smart account already verified on-chain at ' + smartAccountAddress, 'text-secondary-container font-bold');
+        log('STATUS: Smart account verified on-chain at ' + smartAccountAddress, 'text-secondary-container font-bold');
       } else {
         alreadyDeployedBanner.classList.add('hidden');
+        if (wallet.isLegacyBricked) {
+          log('LEGACY NOTICE: Upgraded to clean Smart Account (Salt #1) at ' + smartAccountAddress, 'text-secondary font-bold');
+        }
       }
     }
 

@@ -17,11 +17,15 @@ export default function SendTransferPage() {
     openModal,
     balance,
     smartAccountAddress,
+    shortSmartAddress,
     activeValidator,
     gasEstimates,
     signaturesLeft,
     keyBatch,
     isKeyLowWarning,
+    smartAccountBalance,
+    rawSmartAccountBalance,
+    depositAction,
   } = wallet;
 
   useEffect(() => {
@@ -34,7 +38,7 @@ export default function SendTransferPage() {
     // 2. Header wallet sync
     const cleanupHeader = syncHeaderWalletState(root, wallet, navigate);
 
-    let currentBalance = balance ? parseFloat(balance) : 10.0;
+    let currentBalance = rawSmartAccountBalance || 0;
     let selectedAssetTicker = 'QMS';
     let isPaymasterActive = true;
     let latestTxHash = '';
@@ -77,9 +81,82 @@ export default function SendTransferPage() {
         : 'Unlimited Signatures';
     }
 
+    // Update real on-chain smart account balance display
+    const availContainer = root.querySelector('.bg-surface-container-high .text-primary.font-bold');
+    if (availContainer) {
+      availContainer.innerText = smartAccountBalance || '0.0000 QMS';
+    }
+
+    // Add / Update Quick Funding Banner if Smart Account balance is 0 or low
+    let fundBanner = root.querySelector('#smart-account-funding-banner');
+    if (!fundBanner) {
+      fundBanner = document.createElement('div');
+      fundBanner.id = 'smart-account-funding-banner';
+      const step2Box = root.querySelectorAll('.bg-surface-container-lowest')[1];
+      if (step2Box) {
+        step2Box.insertBefore(fundBanner, step2Box.children[2] || null);
+      }
+    }
+
+    if (fundBanner) {
+      if (rawSmartAccountBalance <= 0) {
+        fundBanner.className = 'mb-space-md p-space-sm bg-secondary-container/20 border-2 border-primary text-primary flex flex-col sm:flex-row items-center justify-between gap-space-sm font-code-meta text-code-meta';
+        fundBanner.innerHTML = `
+          <div>
+            <span class="font-bold text-error uppercase">[ NOTICE ]</span> Smart Account has <strong class="text-primary font-bold">0.0000 QMS</strong> (EOA has ${balance || '0.00 QMS'}). Deposit funds to execute transfers.
+          </div>
+          <button id="quick-deposit-btn" type="button" class="bg-primary text-on-primary hover:bg-secondary-container hover:text-primary px-space-md py-1 font-bold uppercase transition-none border border-primary shrink-0">
+            [ + FUND 0.5 QMS ]
+          </button>
+        `;
+        const depBtn = fundBanner.querySelector('#quick-deposit-btn');
+        if (depBtn) {
+          depBtn.onclick = async () => {
+            depBtn.disabled = true;
+            depBtn.innerText = '[ DEPOSITING... ]';
+            try {
+              await depositAction('0.5');
+              alert('Successfully funded Smart Account with 0.5 QMS!');
+            } catch (err) {
+              alert(`Deposit failed: ${err?.shortMessage || err?.message}`);
+            } finally {
+              depBtn.disabled = false;
+              depBtn.innerText = '[ + FUND 0.5 QMS ]';
+            }
+          };
+        }
+      } else {
+        fundBanner.className = 'mb-space-sm p-space-xs bg-surface-container-low border border-primary text-primary flex items-center justify-between font-code-meta text-[11px]';
+        fundBanner.innerHTML = `
+          <div>
+            <span class="text-secondary font-bold">SMART ACCOUNT READY:</span> Available Balance: <strong class="font-bold">${smartAccountBalance}</strong>
+          </div>
+          <button id="quick-deposit-more-btn" type="button" class="bg-surface-container hover:bg-primary hover:text-on-primary px-2 py-0.5 font-bold uppercase transition-none border border-primary">
+            + Top Up 0.5 QMS
+          </button>
+        `;
+        const topBtn = fundBanner.querySelector('#quick-deposit-more-btn');
+        if (topBtn) {
+          topBtn.onclick = async () => {
+            topBtn.disabled = true;
+            topBtn.innerText = '[ DEPOSITING... ]';
+            try {
+              await depositAction('0.5');
+              alert('Successfully topped up Smart Account!');
+            } catch (err) {
+              alert(`Top-up failed: ${err?.shortMessage || err?.message}`);
+            } finally {
+              topBtn.disabled = false;
+              topBtn.innerText = '+ Top Up 0.5 QMS';
+            }
+          };
+        }
+      }
+    }
+
     window.selectAsset = function (ticker, balanceStr, subtitle) {
       selectedAssetTicker = ticker;
-      currentBalance = parseFloat(balanceStr.replace(',', ''));
+      currentBalance = ticker === 'QMS' ? rawSmartAccountBalance : parseFloat(balanceStr.replace(',', ''));
 
       const activeTickerEl = root.querySelector('#active-asset-ticker');
       if (activeTickerEl) activeTickerEl.innerText = ticker;
@@ -218,6 +295,13 @@ export default function SendTransferPage() {
       const amtInput = root.querySelector('#transfer-amount-input');
       const amount = amtInput?.value || '0.001';
 
+      if (parseFloat(amount) > rawSmartAccountBalance) {
+        alert(
+          `Insufficient Smart Account Balance!\n\nYour Smart Account only has ${smartAccountBalance}, but you entered ${amount} QMS.\n\nPlease click "[ + FUND 0.5 QMS ]" to deposit funds into your Smart Account before sending.`
+        );
+        return;
+      }
+
       const recInput = root.querySelector('#recipient-input');
       let recipient = recInput?.value?.trim();
       if (!recipient || recipient.includes('vitalik') || !recipient.startsWith('0x')) {
@@ -226,8 +310,9 @@ export default function SendTransferPage() {
 
       btn.disabled = true;
       btn.classList.add('pointer-events-none');
-      btn.innerHTML =
-        '<span class="animate-pulse">[ PROMPTING WALLET: SIGN USEROP... ]</span>';
+      btn.innerHTML = isPq
+        ? '<span class="animate-pulse">[ GENERATING W-OTS+ LOCAL SIGNATURE (2,304 BYTES)... ]</span>'
+        : '<span class="animate-pulse">[ PROMPTING METAMASK: SIGN USEROP... ]</span>';
 
       try {
         const result = await wallet.sendTransferAction({
@@ -294,11 +379,15 @@ export default function SendTransferPage() {
     openModal,
     balance,
     smartAccountAddress,
+    shortSmartAddress,
     activeValidator,
     gasEstimates,
     signaturesLeft,
     keyBatch,
     isKeyLowWarning,
+    smartAccountBalance,
+    rawSmartAccountBalance,
+    depositAction,
   ]);
 
   return <div ref={containerRef} dangerouslySetInnerHTML={{ __html: sendTransferHtml }} />;
