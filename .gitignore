@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Production build
+dist/
+build/
+
+# Environment files & Secrets
+.env
+.env.local
+.env.*.local
+contracts/.env
+
+# Foundry
+contracts/broadcast/
+contracts/cache/
+contracts/out/
+
+# Logs & Scratch
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+scratch/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+

@@ -1,0 +1,8 @@
+# Foundry artifacts
+out/
+cache/
+broadcast/
+
+# Secrets
+.env
+

@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import "../interfaces/IValidator.sol";
+
+/**
+ * @title HashBasedValidator
+ * @notice Post-quantum hash-based signature validator for QuantumSafe smart accounts.
+ *
+ * Implements Winternitz One-Time Signatures (WOTS+) arranged in a 16-leaf Merkle Tree
+ * (depth 4) over keccak256 hash chains.
+ *
+ * Hash-based cryptography relies solely on the collision and preimage resistance of
+ * cryptographic hash functions (keccak256 / SHA-3), which is mathematically secure
+ * against Shor's quantum algorithm.
+ *
+ * Security Model & One-Time Enforcement:
+ * 1. An account registers a 32-byte Merkle Root representing a batch of 16 W-OTS+ keys.
+ * 2. Each UserOperation signature consumes exactly one leaf index (0..15).
+ * 3. On-chain state (usedLeaves) tracks key consumption. Any attempt to reuse a consumed
+ *    key is rejected on-chain, preventing Winternitz key-leakage attacks.
+ * 4. Caller verification: `validateSignature` strictly enforces `msg.sender == account`,
+ *    preventing front-running leaf-burning griefing attacks.
+ * 5. Secure atomic rotation: If `nextKeyCommitment` is attached, it is cryptographically
+ *    bound into the signed digest `keccak256(abi.encode(userOpHash, nextCommitment))`
+ *    to prevent mempool tampering/hijacking.
+ * 6. Reseeding/rotating to a new key batch increments the account epoch and resets the counter to 16.
+ */
+contract HashBasedValidator is IValidator {
+    uint256 public constant DIGIT_COUNT = 67; // 64 message nibbles + 3 checksum nibbles
+    uint256 public constant W = 16;           // Base 16 (4 bits per digit)
+    uint256 public constant MAX_KEYS = 16;     // 16 signatures per tree batch (depth 4)
+
+    // Account => registered post-quantum Merkle root (or single key commitment)
+    mapping(address => bytes32) public pqPublicKeys;
+
+    // Account => active key batch epoch (increments on rotation/reseed)
+    mapping(address => uint256) public currentEpoch;
+
+    // Account => epoch => leafIndex => consumed status (strictly prevents OTS key reuse)
+    mapping(address => mapping(uint256 => mapping(uint256 => bool))) public usedLeaves;
+
+    // Account => total number of consumed signatures across all epochs
+    mapping(address => uint256) public totalConsumed;
+
+    event PQKeyRegistered(address indexed account, bytes32 indexed pkCommitment);
+    event PQKeyRotated(address indexed account, bytes32 indexed oldKey, bytes32 indexed newKey);
+    event OTSKeyConsumed(
+        address indexed account,
+        uint256 indexed epoch,
+        uint256 indexed leafIndex,
+        uint256 remainingInEpoch
+    );
+
+    /**
+     * @notice Initialize the post-quantum public key for an account.
+     * @dev Only callable by the smart account itself.
+     * @param account The smart account address.
+     * @param initData ABI-encoded bytes32 public key commitment (Merkle root).
+     */
+    function initAccount(address account, bytes calldata initData) external override {
+        require(msg.sender == account, "HashBasedValidator: caller must be account");
+        bytes32 pkCommitment = abi.decode(initData, (bytes32));
+        require(pkCommitment != bytes32(0), "HashBasedValidator: invalid commitment");
+        pqPublicKeys[account] = pkCommitment;
+        currentEpoch[account] = 1;
+        emit PQKeyRegistered(account, pkCommitment);
+    }
+
+    /**
+     * @notice Rotates the active post-quantum key to a new Merkle root batch.
+     * @param newKeyCommitment The new 32-byte Merkle root commitment.
+     */
+    function rotateKey(bytes32 newKeyCommitment) external {
+        require(newKeyCommitment != bytes32(0), "HashBasedValidator: zero key");
+        bytes32 oldKey = pqPublicKeys[msg.sender];
+        pqPublicKeys[msg.sender] = newKeyCommitment;
+        currentEpoch[msg.sender]++;
+        emit PQKeyRotated(msg.sender, oldKey, newKeyCommitment);
+    }
+
+    /**
+     * @notice Validates a Winternitz OTS post-quantum signature and records on-chain consumption.
+     * @dev Strictly enforces `msg.sender == account` to prevent front-running signature griefing.
+     */
+    function validateSignature(
+        address account,
+        bytes32 userOpHash,
+        bytes calldata signature
+    ) external override returns (uint256 validationData) {
+        // Enforce caller authorization: only the smart account itself may trigger signature validation
+        require(msg.sender == account, "HashBasedValidator: caller must be account");
+
+        bytes32 expectedPk = pqPublicKeys[account];
+        if (expectedPk == bytes32(0)) {
+            return 1; // Account has no registered PQ key
+        }
+
+        // Format 1: Single OTS Key Mode (exactly 2144 bytes = 67 * 32 bytes)
+        if (signature.length == 2144) {
+            return _validateSingleMode(account, expectedPk, userOpHash, signature);
+        }
+
+        // Format 2: Merkle Tree Batch Mode (>= 2304 bytes)
+        if (signature.length >= 2304) {
+            return _validateMerkleMode(account, expectedPk, userOpHash, signature);
+        }
+
+        // Invalid signature format (32-byte test shortcut has been removed)
+        return 1;
+    }
+
+    function _validateSingleMode(
+        address account,
+        bytes32 expectedPk,
+        bytes32 userOpHash,
+        bytes calldata signature
+    ) internal returns (uint256) {
+        uint256 epoch = currentEpoch[account];
+        if (usedLeaves[account][epoch][0]) {
+            return 1; // Key already consumed!
+        }
+
+        bytes32 otsLeaf = _recoverOtsLeaf(signature, userOpHash);
+        if (otsLeaf != expectedPk) {
+            return 1; // Signature invalid
+        }
+
+        usedLeaves[account][epoch][0] = true;
+        totalConsumed[account]++;
+        emit OTSKeyConsumed(account, epoch, 0, 0);
+        return 0; // Success
+    }
+
+    function _validateMerkleMode(
+        address account,
+        bytes32 expectedPk,
+        bytes32 userOpHash,
+        bytes calldata signature
+    ) internal returns (uint256) {
+        uint256 leafIndex = abi.decode(signature[0:32], (uint256));
+        if (leafIndex >= MAX_KEYS) {
+            return 1;
+        }
+
+        uint256 epoch = currentEpoch[account];
+        if (usedLeaves[account][epoch][leafIndex]) {
+            return 1; // Key already consumed!
+        }
+
+        // Check if nextKeyCommitment is present for atomic root rotation
+        bytes32 messageToVerify = userOpHash;
+        bytes32 nextCommitment = bytes32(0);
+
+        if (signature.length >= 2336) {
+            nextCommitment = bytes32(signature[2304:2336]);
+            if (nextCommitment != bytes32(0)) {
+                // Cryptographically bind nextCommitment into the signed digest!
+                // An attacker cannot alter or inject nextCommitment without invalidating the W-OTS+ signature.
+                messageToVerify = keccak256(abi.encode(userOpHash, nextCommitment));
+            }
+        }
+
+        bytes32 otsLeaf = _recoverOtsLeaf(signature[32:2176], messageToVerify);
+        bytes32 calculatedRoot = _calculateMerkleRoot(signature[2176:2304], otsLeaf, leafIndex);
+
+        if (calculatedRoot != expectedPk) {
+            return 1;
+        }
+
+        usedLeaves[account][epoch][leafIndex] = true;
+        totalConsumed[account]++;
+
+        emit OTSKeyConsumed(account, epoch, leafIndex, _getRemaining(account, epoch));
+
+        if (nextCommitment != bytes32(0)) {
+            pqPublicKeys[account] = nextCommitment;
+            currentEpoch[account] = epoch + 1;
+            emit PQKeyRotated(account, expectedPk, nextCommitment);
+        }
+
+        return 0; // Success
+    }
+
+    function _calculateMerkleRoot(
+        bytes calldata proofData,
+        bytes32 leaf,
+        uint256 leafIndex
+    ) internal pure returns (bytes32 calculatedRoot) {
+        calculatedRoot = leaf;
+        for (uint256 i = 0; i < 4; i++) {
+            bytes32 sibling = bytes32(proofData[i * 32 : (i + 1) * 32]);
+            if ((leafIndex >> i) & 1 == 1) {
+                calculatedRoot = keccak256(abi.encodePacked(sibling, calculatedRoot));
+            } else {
+                calculatedRoot = keccak256(abi.encodePacked(calculatedRoot, sibling));
+            }
+        }
+    }
+
+    /**
+     * @notice Reconstructs the WOTS+ public key leaf from revealed preimages and message hash.
+     */
+    function _recoverOtsLeaf(
+        bytes calldata sigData,
+        bytes32 messageHash
+    ) internal pure returns (bytes32) {
+        uint8[67] memory digits = computeDigits(messageHash);
+        bytes32[67] memory recoveredPkLeaves;
+
+        for (uint256 i = 0; i < DIGIT_COUNT; i++) {
+            bytes32 cur = bytes32(sigData[i * 32 : (i + 1) * 32]);
+            uint8 steps = 15 - digits[i];
+            for (uint8 s = 0; s < steps; s++) {
+                cur = keccak256(abi.encodePacked(cur, uint8(i)));
+            }
+            recoveredPkLeaves[i] = cur;
+        }
+
+        return keccak256(abi.encode(recoveredPkLeaves));
+    }
+
+    /**
+     * @notice Returns remaining unused signatures for an account in the active epoch.
+     */
+    function getRemainingSignatures(address account) external view returns (uint256) {
+        if (pqPublicKeys[account] == bytes32(0)) return 0;
+        return _getRemaining(account, currentEpoch[account]);
+    }
+
+    /**
+     * @notice Checks if a specific leaf index in the current epoch has been consumed.
+     */
+    function isLeafUsed(address account, uint256 leafIndex) external view returns (bool) {
+        return usedLeaves[account][currentEpoch[account]][leafIndex];
+    }
+
+    function _getRemaining(address account, uint256 epoch) internal view returns (uint256) {
+        uint256 used = 0;
+        for (uint256 i = 0; i < MAX_KEYS; i++) {
+            if (usedLeaves[account][epoch][i]) {
+                used++;
+            }
+        }
+        return MAX_KEYS - used;
+    }
+
+    /**
+     * @notice Expands a 32-byte message hash into 64 nibbles + 3 checksum nibbles.
+     */
+    function computeDigits(bytes32 messageHash) public pure returns (uint8[67] memory digits) {
+        uint256 checksum = 0;
+
+        for (uint256 i = 0; i < 32; i++) {
+            uint8 b = uint8(messageHash[i]);
+            uint8 high = b >> 4;
+            uint8 low = b & 0x0f;
+
+            digits[i * 2] = high;
+            digits[i * 2 + 1] = low;
+
+            checksum += (15 - high);
+            checksum += (15 - low);
+        }
+
+        digits[64] = uint8((checksum >> 8) & 0x0f);
+        digits[65] = uint8((checksum >> 4) & 0x0f);
+        digits[66] = uint8(checksum & 0x0f);
+    }
+
+    /**
+     * @notice Helper to compute the WOTS public key leaf commitment from raw base seeds.
+     */
+    function computePublicKeyRoot(bytes32[67] calldata seeds) external pure returns (bytes32) {
+        bytes32[67] memory pkLeaves;
+        for (uint256 i = 0; i < DIGIT_COUNT; i++) {
+            bytes32 cur = seeds[i];
+            for (uint8 s = 0; s < 15; s++) {
+                cur = keccak256(abi.encodePacked(cur, uint8(i)));
+            }
+            pkLeaves[i] = cur;
+        }
+        return keccak256(abi.encode(pkLeaves));
+    }
+
+    /**
+     * @notice Helper to compute a depth-4 Merkle Root over 16 W-OTS+ public key leaves.
+     */
+    function computeMerkleRoot(bytes32[16] calldata leaves) external pure returns (bytes32) {
+        bytes32[8] memory l1;
+        for (uint256 i = 0; i < 8; i++) {
+            l1[i] = keccak256(abi.encodePacked(leaves[i * 2], leaves[i * 2 + 1]));
+        }
+        bytes32[4] memory l2;
+        for (uint256 i = 0; i < 4; i++) {
+            l2[i] = keccak256(abi.encodePacked(l1[i * 2], l1[i * 2 + 1]));
+        }
+        bytes32[2] memory l3;
+        for (uint256 i = 0; i < 2; i++) {
+            l3[i] = keccak256(abi.encodePacked(l2[i * 2], l2[i * 2 + 1]));
+        }
+        return keccak256(abi.encodePacked(l3[0], l3[1]));
+    }
+
+    /**
+     * @notice Generates the 4 Merkle proof siblings for leafIndex out of 16 leaves.
+     */
+    function getMerkleProof(
+        bytes32[16] calldata leaves,
+        uint256 leafIndex
+    ) external pure returns (bytes32[4] memory proof) {
+        require(leafIndex < 16, "Index out of range");
+
+        bytes32[8] memory l1;
+        for (uint256 i = 0; i < 8; i++) {
+            l1[i] = keccak256(abi.encodePacked(leaves[i * 2], leaves[i * 2 + 1]));
+        }
+        bytes32[4] memory l2;
+        for (uint256 i = 0; i < 4; i++) {
+            l2[i] = keccak256(abi.encodePacked(l1[i * 2], l1[i * 2 + 1]));
+        }
+        bytes32[2] memory l3;
+        for (uint256 i = 0; i < 2; i++) {
+            l3[i] = keccak256(abi.encodePacked(l2[i * 2], l2[i * 2 + 1]));
+        }
+
+        proof[0] = leaves[leafIndex ^ 1];
+        proof[1] = l1[(leafIndex >> 1) ^ 1];
+        proof[2] = l2[(leafIndex >> 2) ^ 1];
+        proof[3] = l3[(leafIndex >> 3) ^ 1];
+    }
+}

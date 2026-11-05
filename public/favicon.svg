@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <!-- Brutalist Obsidian Base -->
+  <rect width="512" height="512" rx="92" fill="#0C0D0E" stroke="#E2FF00" stroke-width="22"/>
+
+  <!-- Quantum Lattice Enclave Vault (White Heavy Octagon) -->
+  <polygon points="190,96 322,96 416,190 416,322 322,416 190,416 96,322 96,190" 
+           fill="none" 
+           stroke="#FFFFFF" 
+           stroke-width="52" 
+           stroke-linejoin="miter"/>
+
+  <!-- Quantum Energy Core (Electric Yellow Diamond) -->
+  <polygon points="256,196 316,256 256,316 196,256" fill="#E2FF00"/>
+
+  <!-- Quantum Q-Tail Beam (Electric Yellow 45-degree Key) -->
+  <line x1="300" y1="300" x2="438" y2="438" stroke="#E2FF00" stroke-width="64" stroke-linecap="square"/>
+
+  <!-- White Cryptographic Key Notch -->
+  <rect x="408" y="408" width="44" height="44" fill="#FFFFFF"/>
+</svg>
+

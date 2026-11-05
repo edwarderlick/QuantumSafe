@@ -1,0 +1,297 @@
+<header class="fixed top-0 left-0 right-0 z-50 w-full bg-surface-dim border-b border-primary">
+  <div class="w-full border-b border-outline px-gutter py-space-xs flex flex-wrap items-center justify-between text-on-surface bg-surface-container-high font-code-meta text-code-meta">
+    <div class="flex items-center gap-space-md">
+      <span class="tracking-wider text-primary font-bold">[ SYS_ID: QS-NODE // QUANTUMSAFE ]</span>
+      <span class="hidden sm:inline border-l border-outline pl-space-md">[ Network: QMS Testnet ]</span>
+      <span class="hidden md:inline border-l border-outline pl-space-md">[ Chain ID: 19480 ]</span>
+    </div>
+    <div class="flex items-center gap-space-md">
+      <div class="flex items-center gap-space-xs">
+        <span class="w-2 h-2 rounded-full bg-secondary-container animate-pulse"></span>
+        <span class="text-primary font-bold">[ Status: Active ]</span>
+      </div>
+      <span class="hidden lg:inline border-l border-outline pl-space-md">RPC: rpc.testnet.qms.finance</span>
+    </div>
+  </div>
+  <div class="h-20 w-full px-gutter flex items-center justify-between gap-space-md bg-surface-dim">
+    <div class="flex items-center gap-space-lg">
+      <a class="flex items-center gap-space-xs font-headline-md text-headline-md tracking-tight text-primary uppercase cursor-pointer" data-path="landing" href="#">
+        <img src="/favicon.svg" alt="QuantumSafe Logo" class="w-7 h-7 object-contain inline-block mr-1" />
+        <span class="font-bold tracking-tight">QUANTUM<span class="text-secondary-fixed bg-primary px-1.5 py-0.5 ml-1 text-xs tracking-widest font-mono">SAFE</span></span>
+      </a>
+      <nav class="hidden md:flex items-center border border-primary bg-surface-container-high font-code-meta text-code-meta uppercase">
+        <a class="px-space-md py-space-xs border-r border-outline-variant hover:bg-secondary-container hover:text-primary transition-none" data-path="landing" href="#">Landing</a>
+        <a class="px-space-md py-space-xs border-r border-outline-variant hover:bg-secondary-container hover:text-primary transition-none" data-path="dashboard" href="#">Dashboard</a>
+        <a class="px-space-md py-space-xs border-r border-outline-variant bg-primary text-on-primary font-bold transition-none" data-path="create-account" href="#">Create Account</a>
+        <a class="px-space-md py-space-xs border-r border-outline-variant hover:bg-secondary-container hover:text-primary transition-none" data-path="validator-switch" href="#">Validator Switch</a>
+        <a class="px-space-md py-space-xs border-r border-outline-variant hover:bg-secondary-container hover:text-primary transition-none" data-path="send-transfer" href="#">Send Transfer</a>
+        <a class="px-space-md py-space-xs hover:bg-secondary-container hover:text-primary transition-none" data-path="settings" href="#">Settings</a>
+      </nav>
+    </div>
+    <div class="flex items-center gap-space-md">
+      <div class="flex items-center border-2 border-primary bg-surface-container-low px-space-md py-space-xs font-code-meta text-code-meta cursor-pointer" id="header-wallet-container">
+        <div class="flex items-center gap-space-xs">
+          <span class="w-2.5 h-2.5 bg-secondary-container inline-block border border-primary"></span>
+          <span class="font-bold text-primary" id="header-wallet-pill">0x7F...C84D</span>
+          <span class="ml-space-md pl-space-md border-l border-outline-variant text-on-surface-variant hidden sm:inline">[ SYNCED ]</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="w-full pt-20 bg-background">
+  <div class="flex flex-col w-full">
+
+    <!-- SUB-HEADER ONBOARDING STEPPER -->
+    <section class="w-full bg-surface-container-low px-gutter py-space-md border-b border-primary/20">
+      <div class="max-w-5xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-space-sm font-code-meta text-code-meta">
+        <div class="flex items-center gap-space-xs text-on-surface-variant">
+          <span class="bg-primary text-on-primary px-space-xs py-0.5 font-bold">[ STEP 1 OF 3 ]</span>
+          <span class="text-primary font-bold uppercase">Setup Flow</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-space-sm text-[12px]">
+          <span class="text-primary font-bold flex items-center gap-1">
+            <span class="w-2 h-2 bg-secondary-container inline-block border border-primary"></span>
+            1. Connected Signer
+          </span>
+          <span class="text-outline-variant">→</span>
+          <span class="text-primary font-bold bg-secondary-container px-2 py-0.5 border border-primary flex items-center gap-1">
+            <span class="w-2 h-2 bg-primary inline-block"></span>
+            2. Deploy Account (Active)
+          </span>
+          <span class="text-outline-variant">→</span>
+          <a data-path="validator-switch" href="#" class="text-on-surface-variant hover:text-primary hover:underline flex items-center gap-1">
+            3. Switch Validator
+          </a>
+          <span class="text-outline-variant">→</span>
+          <a data-path="send-transfer" href="#" class="text-on-surface-variant hover:text-primary hover:underline flex items-center gap-1">
+            4. Send Transfer
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- TITLE HEADER BANNER -->
+    <section class="w-full bg-surface-container-lowest px-gutter py-space-lg border-b-2 border-primary" style="background-image: radial-gradient(rgb(208, 208, 208) 1.2px, transparent 1.2px); background-size: 24px 24px;">
+      <div class="max-w-5xl mx-auto flex flex-col md:flex-row md:items-end justify-between gap-space-md">
+        <div>
+          <div class="flex items-center gap-space-xs font-code-meta text-code-meta text-secondary uppercase mb-1 font-bold tracking-wider">
+            <span class="w-2.5 h-2.5 bg-secondary-container inline-block border border-primary"></span>
+            <span>ERC-4337 MODULAR SMART ACCOUNT // QMS TESTNET</span>
+          </div>
+          <h1 class="font-headline-xl text-headline-xl text-primary uppercase tracking-tight">Create Smart Account</h1>
+          <p class="font-body-md text-body-md text-on-surface-variant max-w-2xl mt-1">
+            Deploy your quantum-resistant smart contract account on QMS Testnet. Zero gas fees, no seed phrases, and quantum-safe cryptographic validation.
+          </p>
+        </div>
+        <div class="flex items-center gap-2 font-code-meta text-xs shrink-0">
+          <div class="bg-secondary-container text-primary border-2 border-primary px-3 py-1 font-bold">
+            100% SPONSORED GAS ($0.00)
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ALREADY DEPLOYED BANNER (SHOWN IF USER ACCOUNT ALREADY EXISTS ON-CHAIN) -->
+    <section id="already-deployed-banner" class="hidden w-full bg-secondary-container/20 border-b-2 border-primary px-gutter py-space-md">
+      <div class="max-w-5xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-space-md font-code-meta text-code-meta">
+        <div class="flex items-center gap-space-sm">
+          <span class="w-3 h-3 bg-secondary-container border border-primary inline-block shrink-0"></span>
+          <div>
+            <span class="text-primary font-bold block uppercase">[ NOTICE: ACCOUNT ALREADY DEPLOYED ]</span>
+            <span class="text-on-surface-variant text-xs">Your smart account is already active and verified on QMS Testnet. You can manage validators or send transfers.</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-space-sm shrink-0">
+          <a data-path="validator-switch" href="#" class="bg-primary text-on-primary hover:bg-secondary-container hover:text-primary px-space-md py-space-xs font-bold uppercase border-2 border-primary transition-none text-xs">
+            [ SWITCH VALIDATOR → ]
+          </a>
+          <a data-path="send-transfer" href="#" class="bg-surface-container hover:bg-primary hover:text-on-primary px-space-md py-space-xs font-bold uppercase border-2 border-primary transition-none text-xs">
+            [ SEND TRANSFER → ]
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- MAIN FORM BODY (3 SIMPLE STEPS) -->
+    <section class="w-full px-gutter py-space-xl">
+      <div class="max-w-5xl mx-auto space-y-space-xl">
+
+        <!-- STEP 1: CONNECTED OWNER WALLET -->
+        <div class="bg-surface-container-lowest border-2 border-primary p-space-lg shadow-sm">
+          <div class="flex items-center justify-between pb-space-sm mb-space-md border-b border-primary/20">
+            <div class="flex items-center gap-space-xs font-code-meta text-code-meta font-bold uppercase">
+              <span class="bg-primary text-on-primary px-2 py-0.5">01</span>
+              <span class="text-primary text-base">Connected Signer Wallet (Owner)</span>
+            </div>
+            <span class="bg-secondary-container text-primary font-code-meta text-[11px] font-bold px-2 py-0.5 border border-primary">
+              [ CONTROLLER ]
+            </span>
+          </div>
+
+          <p class="font-body-sm text-body-sm text-on-surface-variant mb-space-md">
+            Your connected Web3 wallet (MetaMask / WalletConnect) will act as the master owner and controller for this modular account.
+          </p>
+
+          <div class="bg-surface-container-low p-space-md border border-primary/30 flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm font-code-meta text-code-meta">
+            <div>
+              <div class="text-[11px] text-on-surface-variant uppercase font-bold">EOA Signer Address:</div>
+              <div class="text-primary font-bold text-sm sm:text-base font-mono mt-0.5" id="owner-address-display">
+                0x... (Connecting wallet...)
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="w-2.5 h-2.5 bg-secondary-container rounded-full animate-pulse" id="owner-dot"></span>
+              <span class="font-bold text-primary" id="owner-status-badge">[ CONNECTED & READY ]</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- STEP 2: SELECT SECURITY VALIDATOR MODULE -->
+        <div class="bg-surface-container-lowest border-2 border-primary p-space-lg shadow-sm">
+          <div class="flex items-center justify-between pb-space-sm mb-space-md border-b border-primary/20">
+            <div class="flex items-center gap-space-xs font-code-meta text-code-meta font-bold uppercase">
+              <span class="bg-primary text-on-primary px-2 py-0.5">02</span>
+              <span class="text-primary text-base">Select Security Validator Engine</span>
+            </div>
+            <span class="text-on-surface-variant font-code-meta text-[11px] font-bold">
+              SWITCHABLE AT ANY TIME
+            </span>
+          </div>
+
+          <p class="font-body-sm text-body-sm text-on-surface-variant mb-space-md">
+            Choose the cryptographic signature module that validates transactions for your smart account:
+          </p>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+            <!-- OPTION A: POST-QUANTUM W-OTS+ -->
+            <div id="card-pq" class="p-space-md border-2 border-primary bg-secondary-container/15 cursor-pointer hover:bg-secondary-container/25 transition-none relative group ring-2 ring-primary">
+              <div class="flex items-center justify-between mb-space-xs">
+                <span class="bg-secondary-container text-primary font-code-meta text-[11px] font-bold px-2 py-0.5 border border-primary uppercase">
+                  RECOMMENDED // QUANTUM-SAFE
+                </span>
+                <span class="w-4 h-4 rounded-full border-2 border-primary bg-secondary-container flex items-center justify-center text-[10px] font-bold" id="pq-check">✓</span>
+              </div>
+              <h3 class="font-headline-md text-headline-md text-primary uppercase font-bold mt-1">
+                Post-Quantum Guard (W-OTS+)
+              </h3>
+              <p class="font-body-sm text-body-sm text-on-surface mt-space-xs">
+                Winternitz One-Time Signatures over keccak256 hash chains. Mathematically immune to Shor's algorithm and future quantum computers.
+              </p>
+              <div class="mt-space-md pt-space-xs border-t border-primary/20 flex items-center justify-between font-code-meta text-[11px]">
+                <span class="text-on-surface-variant">SECURITY: NIST LEVEL 1</span>
+                <span class="text-primary font-bold">IMMUNE TO SHOR'S</span>
+              </div>
+            </div>
+
+            <!-- OPTION B: STANDARD ECDSA -->
+            <div id="card-ecdsa" class="p-space-md border-2 border-primary bg-surface-container-low cursor-pointer hover:bg-surface-container transition-none relative group">
+              <div class="flex items-center justify-between mb-space-xs">
+                <span class="bg-surface-container-high text-on-surface-variant font-code-meta text-[11px] font-bold px-2 py-0.5 border border-primary/40 uppercase">
+                  CLASSICAL EVM
+                </span>
+                <span class="w-4 h-4 rounded-full border-2 border-primary/40 flex items-center justify-center text-[10px] font-bold text-transparent" id="ecdsa-check">✓</span>
+              </div>
+              <h3 class="font-headline-md text-headline-md text-primary uppercase font-bold mt-1">
+                Standard EVM (ECDSA)
+              </h3>
+              <p class="font-body-sm text-body-sm text-on-surface mt-space-xs">
+                Classical secp256k1 signature validation. Standard MetaMask-compatible signatures with minimal gas overhead.
+              </p>
+              <div class="mt-space-md pt-space-xs border-t border-primary/20 flex items-center justify-between font-code-meta text-[11px]">
+                <span class="text-on-surface-variant">SECURITY: CLASSICAL</span>
+                <span class="text-on-surface-variant font-bold">21,000 GAS</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- STEP 3: PREVIEW & DEPLOY -->
+        <div class="bg-surface-container-lowest border-2 border-primary p-space-lg shadow-sm space-y-space-md">
+          <div class="flex items-center justify-between pb-space-sm border-b border-primary/20">
+            <div class="flex items-center gap-space-xs font-code-meta text-code-meta font-bold uppercase">
+              <span class="bg-primary text-on-primary px-2 py-0.5">03</span>
+              <span class="text-primary text-base">Account Preview & Deployment</span>
+            </div>
+            <span class="bg-secondary-container text-primary font-code-meta text-[11px] font-bold px-2 py-0.5 border border-primary">
+              READY TO BROADCAST
+            </span>
+          </div>
+
+          <!-- ADDRESS PREVIEW BOX -->
+          <div class="bg-surface-container-low border-2 border-primary p-space-md space-y-space-xs font-code-meta text-code-meta">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pb-2 border-b border-outline-variant/30">
+              <span class="text-on-surface-variant text-[12px]">DETERMINISTIC SMART ACCOUNT ADDRESS:</span>
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-primary font-mono text-sm sm:text-base" id="target-account-address">
+                  0x... (Calculating deterministic address)
+                </span>
+                <button type="button" id="copy-addr-btn" class="bg-primary text-on-primary hover:bg-secondary-container hover:text-primary px-2 py-0.5 text-[11px] font-bold uppercase border border-primary transition-none cursor-pointer">
+                  [ COPY ]
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px]">
+              <div>
+                <span class="text-on-surface-variant">FACTORY CONTRACT:</span>
+                <div class="font-bold text-primary">0x95c9...244C</div>
+              </div>
+              <div>
+                <span class="text-on-surface-variant">GAS SUBSIDY:</span>
+                <div class="font-bold text-secondary">100% FREE (PAYMASTER)</div>
+              </div>
+              <div>
+                <span class="text-on-surface-variant">NETWORK:</span>
+                <div class="font-bold text-primary">QMS TESTNET (19480)</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- PRIMARY ACTION BUTTON -->
+          <button type="button" id="deploy-btn" class="w-full bg-secondary-container hover:bg-primary text-primary hover:text-on-primary border-2 border-primary py-space-md font-code-meta text-base uppercase font-bold tracking-wider transition-none flex items-center justify-center gap-space-sm cursor-pointer shadow-md">
+            <span class="w-3 h-3 bg-primary inline-block border border-primary"></span>
+            <span id="deploy-btn-text">[ CONFIRM & DEPLOY SMART ACCOUNT ON QMS TESTNET ]</span>
+            <span class="material-symbols-outlined text-[20px]">arrow_forward</span>
+          </button>
+
+          <!-- POST-DEPLOYMENT NAVIGATION ROW (SHOWN ON SUCCESS) -->
+          <div id="post-deploy-actions" class="hidden flex flex-col sm:flex-row items-center gap-space-md pt-2">
+            <a data-path="validator-switch" href="#" class="w-full sm:w-1/2 bg-primary text-on-primary hover:bg-secondary-container hover:text-primary border-2 border-primary py-space-sm text-center font-code-meta text-code-meta font-bold uppercase transition-none">
+              [ PROCEED TO VALIDATOR SWITCH → ]
+            </a>
+            <a data-path="dashboard" href="#" class="w-full sm:w-1/2 bg-surface-container hover:bg-primary hover:text-on-primary border-2 border-primary py-space-sm text-center font-code-meta text-code-meta font-bold uppercase transition-none">
+              [ GO TO DASHBOARD → ]
+            </a>
+          </div>
+
+          <!-- LIVE TERMINAL CONSOLE -->
+          <div class="bg-primary text-on-primary p-space-md border-2 border-primary font-code-meta text-[12px] h-32 overflow-y-auto space-y-1" id="status-console">
+            <p class="text-secondary-container">&gt;&gt; QS_KERNEL_INIT: Ready to deploy QuantumSafe smart account.</p>
+            <p class="text-on-primary">&gt;&gt; Select your validator above and click deploy to broadcast to QMS Testnet.</p>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="w-full bg-primary text-on-primary border-t-2 border-primary">
+  <div class="w-full border-b border-tertiary-container px-gutter py-space-sm flex flex-wrap items-center justify-between font-code-meta text-code-meta text-on-tertiary-container">
+    <div class="flex items-center gap-space-lg">
+      <span>PROTOCOL: QUANTUMSAFE_ERC4337</span>
+      <span>NETWORK: QMS_TESTNET (19480)</span>
+      <span>ENTRYPOINT: 0x238f...2152</span>
+    </div>
+    <div class="flex items-center gap-space-sm">
+      <span class="text-secondary-container">● RPC ONLINE</span>
+      <span>UPTIME: 100.0%</span>
+    </div>
+  </div>
+  <div class="w-full px-gutter py-space-lg flex flex-col sm:flex-row items-center justify-between gap-space-sm text-on-tertiary-container font-code-meta text-code-meta">
+    <div>© 2026 QUANTUMSAFE WALLET. POST-QUANTUM SMART ACCOUNTS.</div>
+    <div>[ 12-COL INDUSTRIAL BRUTALIST // ERC-4337 NATIVE ]</div>
+  </div>
+</footer>
