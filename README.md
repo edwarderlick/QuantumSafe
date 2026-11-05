@@ -2,6 +2,10 @@
 
 QuantumSafe is a modular, post-quantum ERC-4337 Account Abstraction smart wallet built on **QMS Testnet** (`Chain ID: 19480`).
 
+- **Live Production App**: [https://quantumsafe-wallet.vercel.app](https://quantumsafe-wallet.vercel.app)
+- **GitHub Repository**: [https://github.com/edwarderlick/QuantumSafe](https://github.com/edwarderlick/QuantumSafe)
+- **Automated Redeploy**: Because QMS Testnet undergoes scheduled resets (e.g. early December), `contracts/deploy.ps1` serves as the one-command redeployment and verification suite.
+
 It allows users to hold and transact native assets on QMS with classical EVM wallets (MetaMask / WalletConnect) today, while providing the capability to hot-swap their signature verification engine to quantum-resistant hash-based cryptography (W-OTS+ Merkle Tree batches) with zero downtime.
 
 ---
