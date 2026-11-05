@@ -210,3 +210,4 @@ export function signWotsUserOp(accountAddress, batchNumber, leafIndex, messageHa
 
   return toHex(concat(allParts));
 }
+

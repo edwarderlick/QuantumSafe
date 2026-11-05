@@ -107,7 +107,7 @@ export function WalletProvider({ children }) {
 
       // Check if targetAcct is bricked with the legacy prototype dummy root
       const isBricked = await isLegacyBrickedAccount(targetAcct);
-      if (isBricked && currentSalt === 0n) {
+      if (isBricked) {
         console.warn('Legacy unspendable dummy root account detected. Switching to Salt #1...');
         currentSalt = 1n;
         localStorage.setItem(`quantumsafe_salt_${address.toLowerCase()}`, '1');
@@ -115,7 +115,7 @@ export function WalletProvider({ children }) {
         localStorage.setItem(`quantumsafe_smart_account_${address.toLowerCase()}`, targetAcct);
         setIsLegacyBricked(true);
       } else {
-        setIsLegacyBricked(isBricked);
+        setIsLegacyBricked(false);
       }
 
       setAccountSalt(currentSalt);

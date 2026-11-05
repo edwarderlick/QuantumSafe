@@ -81,77 +81,42 @@ export default function SendTransferPage() {
         : 'Unlimited Signatures';
     }
 
-    // Update real on-chain smart account balance display
-    const availContainer = root.querySelector('.bg-surface-container-high .text-primary.font-bold');
+    // Update real on-chain smart account balance displays
+    const availContainer = root.querySelector('#smart-account-available-amt');
     if (availContainer) {
       availContainer.innerText = smartAccountBalance || '0.0000 QMS';
     }
 
-    // Add / Update Quick Funding Banner if Smart Account balance is 0 or low
-    let fundBanner = root.querySelector('#smart-account-funding-banner');
-    if (!fundBanner) {
-      fundBanner = document.createElement('div');
-      fundBanner.id = 'smart-account-funding-banner';
-      const step2Box = root.querySelectorAll('.bg-surface-container-lowest')[1];
-      if (step2Box) {
-        step2Box.insertBefore(fundBanner, step2Box.children[2] || null);
-      }
+    const cardSmartBal = root.querySelector('#card-smart-balance-val');
+    if (cardSmartBal) {
+      cardSmartBal.innerText = smartAccountBalance || '0.0000 QMS';
     }
 
-    if (fundBanner) {
-      if (rawSmartAccountBalance <= 0) {
-        fundBanner.className = 'mb-space-md p-space-sm bg-secondary-container/20 border-2 border-primary text-primary flex flex-col sm:flex-row items-center justify-between gap-space-sm font-code-meta text-code-meta';
-        fundBanner.innerHTML = `
-          <div>
-            <span class="font-bold text-error uppercase">[ NOTICE ]</span> Smart Account has <strong class="text-primary font-bold">0.0000 QMS</strong> (EOA has ${balance || '0.00 QMS'}). Deposit funds to execute transfers.
-          </div>
-          <button id="quick-deposit-btn" type="button" class="bg-primary text-on-primary hover:bg-secondary-container hover:text-primary px-space-md py-1 font-bold uppercase transition-none border border-primary shrink-0">
-            [ + FUND 0.5 QMS ]
-          </button>
-        `;
-        const depBtn = fundBanner.querySelector('#quick-deposit-btn');
-        if (depBtn) {
-          depBtn.onclick = async () => {
-            depBtn.disabled = true;
-            depBtn.innerText = '[ DEPOSITING... ]';
-            try {
-              await depositAction('0.5');
-              alert('Successfully funded Smart Account with 0.5 QMS!');
-            } catch (err) {
-              alert(`Deposit failed: ${err?.shortMessage || err?.message}`);
-            } finally {
-              depBtn.disabled = false;
-              depBtn.innerText = '[ + FUND 0.5 QMS ]';
-            }
-          };
+    const cardEoaBal = root.querySelector('#card-eoa-balance-val');
+    if (cardEoaBal) {
+      cardEoaBal.innerText = balance || '0.0000 QMS';
+    }
+
+    const cardSmartAddr = root.querySelector('#card-smart-addr-short');
+    if (cardSmartAddr) {
+      cardSmartAddr.innerText = shortSmartAddress || '0x...';
+    }
+
+    const depBtn = root.querySelector('#card-deposit-smart-btn');
+    if (depBtn) {
+      depBtn.onclick = async () => {
+        depBtn.disabled = true;
+        depBtn.innerText = '[ DEPOSITING 0.5 QMS... ]';
+        try {
+          await depositAction('0.5');
+          alert('Successfully funded Smart Account with 0.5 QMS!');
+        } catch (err) {
+          alert(`Deposit failed: ${err?.shortMessage || err?.message}`);
+        } finally {
+          depBtn.disabled = false;
+          depBtn.innerText = '[ + DEPOSIT 0.5 QMS ]';
         }
-      } else {
-        fundBanner.className = 'mb-space-sm p-space-xs bg-surface-container-low border border-primary text-primary flex items-center justify-between font-code-meta text-[11px]';
-        fundBanner.innerHTML = `
-          <div>
-            <span class="text-secondary font-bold">SMART ACCOUNT READY:</span> Available Balance: <strong class="font-bold">${smartAccountBalance}</strong>
-          </div>
-          <button id="quick-deposit-more-btn" type="button" class="bg-surface-container hover:bg-primary hover:text-on-primary px-2 py-0.5 font-bold uppercase transition-none border border-primary">
-            + Top Up 0.5 QMS
-          </button>
-        `;
-        const topBtn = fundBanner.querySelector('#quick-deposit-more-btn');
-        if (topBtn) {
-          topBtn.onclick = async () => {
-            topBtn.disabled = true;
-            topBtn.innerText = '[ DEPOSITING... ]';
-            try {
-              await depositAction('0.5');
-              alert('Successfully topped up Smart Account!');
-            } catch (err) {
-              alert(`Top-up failed: ${err?.shortMessage || err?.message}`);
-            } finally {
-              topBtn.disabled = false;
-              topBtn.innerText = '+ Top Up 0.5 QMS';
-            }
-          };
-        }
-      }
+      };
     }
 
     window.selectAsset = function (ticker, balanceStr, subtitle) {
@@ -297,7 +262,14 @@ export default function SendTransferPage() {
 
       if (parseFloat(amount) > rawSmartAccountBalance) {
         alert(
-          `Insufficient Smart Account Balance!\n\nYour Smart Account only has ${smartAccountBalance}, but you entered ${amount} QMS.\n\nPlease click "[ + FUND 0.5 QMS ]" to deposit funds into your Smart Account before sending.`
+          `Insufficient Smart Account Balance!\n\nYour Smart Account has: ${smartAccountBalance}\nRequested transfer: ${amount} QMS\n\nIn ERC-4337 Account Abstraction, transfers are executed directly by your Smart Account contract, not your MetaMask wallet.\n\nPlease click "[ + DEPOSIT 0.5 QMS ]" above to fund your Smart Account before sending.`
+        );
+        return;
+      }
+
+      if (isPq && signaturesLeft <= 0) {
+        alert(
+          `Post-Quantum One-Time Signatures Depleted!\n\nAll 16 signatures in the current W-OTS+ key batch have been consumed.\n\nPlease click "Reseed Key Batch" on the Validator Switch or Settings page to activate a fresh tree.`
         );
         return;
       }
