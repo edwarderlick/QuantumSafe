@@ -4,6 +4,8 @@ import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
 import { getExplorerTxUrl } from '../contracts/addresses';
 import { Alert, Badge, Button, CopyButton, Icon, SetupStepper } from '../components/ui';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Stagger, StaggerItem, TxSteps, SuccessBurst, ErrorMark, useTxStages, SPRING, EASE } from '../motion';
 
 export default function CreateAccountPage() {
   const navigate = useNavigate();
@@ -19,6 +21,12 @@ export default function CreateAccountPage() {
     { tone: 'grey', msg: 'Pick your security above, then press Create smart account.' },
   ]);
   const logRef = useRef(null);
+  const deployStage = useTxStages(status === 'pending', 3, [1500, 3400]);
+  const deploySteps = [
+    { label: 'Confirm in your wallet', sub: 'Approve the createAccount transaction' },
+    { label: 'Creating account via factory', sub: 'Factory 0x95c9...244C deploys your account' },
+    { label: 'Confirming on QMS', sub: 'Waiting for the block (chain 19480)' },
+  ];
 
   const log = (msg, tone = 'grey') => setLogs((l) => [...l, { msg, tone }]);
 
@@ -113,7 +121,8 @@ export default function CreateAccountPage() {
             </div>
           )}
 
-          <div className="card">
+          <Stagger onMount stagger={0.1}>
+          <StaggerItem className="card">
             {/* 1. Owner */}
             <div className="step-section">
               <span className="step-badge">1</span>
@@ -142,6 +151,7 @@ export default function CreateAccountPage() {
                 <p className="text-muted mt-0">This picks how your transactions are signed. You can change it later.</p>
                 <div className="grid grid-2">
                   <button type="button" id="card-pq" className={'option ' + (scheme === 'pq' ? 'selected' : '')} onClick={() => chooseScheme('pq')}>
+                    {scheme === 'pq' && <motion.span layoutId="create-sel" className="sel-ring" transition={SPRING} />}
                     <div className="option-head">
                       <div>
                         <Badge tone="pink">Recommended</Badge>
@@ -158,6 +168,7 @@ export default function CreateAccountPage() {
                     </div>
                   </button>
                   <button type="button" id="card-ecdsa" className={'option ' + (scheme === 'ecdsa' ? 'selected' : '')} onClick={() => chooseScheme('ecdsa')}>
+                    {scheme === 'ecdsa' && <motion.span layoutId="create-sel" className="sel-ring" transition={SPRING} />}
                     <div className="option-head">
                       <div>
                         <Badge>Classic</Badge>
@@ -196,13 +207,22 @@ export default function CreateAccountPage() {
                 </div>
                 <p className="text-muted">This address is fixed in advance, so it's safe to share before the account is deployed.</p>
 
-                {status === 'error' && (
-                  <div className="mt-16">
-                    <Alert tone="error" title="Couldn't create the account">{errorMsg}</Alert>
-                  </div>
-                )}
+                <AnimatePresence mode="wait">
+                  {status === 'pending' && (
+                    <motion.div key="p" className="card-soft mt-16" style={{ padding: 18 }} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.3, ease: EASE }}>
+                      <TxSteps steps={deploySteps} stage={deployStage} status="pending" />
+                    </motion.div>
+                  )}
+                  {status === 'error' && (
+                    <motion.div key="e" className="mt-16" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                      <div className="center" style={{ marginBottom: 8 }}><ErrorMark size={64} /></div>
+                      <Alert tone="error" title="Couldn't create the account">{errorMsg}</Alert>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
                 {status === 'success' && result && (
                   <div className="mt-16" id="post-deploy-actions">
+                    <div className="center" style={{ marginBottom: 8 }}><SuccessBurst size={76} /></div>
                     <Alert tone="success" title="Smart account created">
                       Live at <span className="mono">{result.accountAddress}</span>.{' '}
                       <a href={getExplorerTxUrl(result.txHash)} target="_blank" rel="noreferrer">View transaction ↗</a>
@@ -241,22 +261,23 @@ export default function CreateAccountPage() {
                 </div>
               </div>
             </div>
-          </div>
+          </StaggerItem>
 
-          <div className="card mt-24">
+          <StaggerItem className="card mt-24">
             <div className="card-title">
               <h3>Activity</h3>
               <span className="text-muted text-xs">Live progress of your setup</span>
             </div>
             <div className="log" ref={logRef} id="status-console">
               {logs.map((l, i) => (
-                <div className="log-item" key={i}>
+                <motion.div className="log-item" key={i} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, ease: EASE }}>
                   <span className={'dot ' + (l.tone === 'grey' ? 'grey' : l.tone === 'green' ? '' : l.tone === 'red' ? 'red' : 'amber')} />
                   <span>{l.msg}</span>
-                </div>
+                </motion.div>
               ))}
             </div>
-          </div>
+          </StaggerItem>
+          </Stagger>
         </div>
       </div>
     </Layout>

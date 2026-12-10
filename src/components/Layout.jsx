@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { SPRING, EASE } from '../motion';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useWallet } from '../context/WalletContext';
 import { Icon, LogoMark } from './ui';
@@ -69,9 +71,28 @@ export function NavBar() {
   const location = useLocation();
   const navigate = useNavigate();
   useEffect(() => setOpen(false), [location.pathname]);
+  const [hidden, setHidden] = useState(false);
+  const lastY = useRef(0);
+  useEffect(() => {
+    let raf = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const y = window.scrollY;
+        setHidden(y > 140 && y > lastY.current + 4);
+        if (y < lastY.current - 4 || y <= 140) setHidden(false);
+        lastY.current = y;
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(raf);
+    };
+  }, []);
 
   return (
-    <div className="qs-nav-wrap">
+    <div className={'qs-nav-wrap' + (hidden && !open ? ' nav-hidden' : '')}>
       <nav className="qs-nav" aria-label="Main">
         <button type="button" className="brand" onClick={() => navigate('/')} aria-label="QuantumSafe home">
           <LogoMark />
@@ -80,7 +101,12 @@ export function NavBar() {
         <div className="nav-links">
           {LINKS.map((l) => (
             <NavLink key={l.to} to={l.to} end={l.end} className={({ isActive }) => 'nav-link' + (isActive ? ' active' : '')}>
-              {l.label}
+              {({ isActive }) => (
+                <>
+                  {isActive && <motion.span layoutId="nav-pill" className="nav-pill" transition={SPRING} />}
+                  <span className="nav-label">{l.label}</span>
+                </>
+              )}
             </NavLink>
           ))}
         </div>
@@ -92,13 +118,26 @@ export function NavBar() {
           </button>
         </div>
       </nav>
-      <div className={'mobile-menu' + (open ? ' open' : '')}>
-        {LINKS.map((l) => (
-          <NavLink key={l.to} to={l.to} end={l.end} className={({ isActive }) => 'nav-link' + (isActive ? ' active' : '')}>
-            {l.label}
-          </NavLink>
-        ))}
-      </div>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            className="mobile-menu open"
+            initial={{ opacity: 0, y: -12, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.98 }}
+            transition={{ duration: 0.35, ease: EASE }}
+            style={{ transformOrigin: 'top center' }}
+          >
+            {LINKS.map((l, i) => (
+              <motion.div key={l.to} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.4, ease: EASE, delay: 0.03 * i }}>
+                <NavLink to={l.to} end={l.end} className={({ isActive }) => 'nav-link' + (isActive ? ' active-m' : '')}>
+                  {l.label}
+                </NavLink>
+              </motion.div>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -141,12 +180,7 @@ export function Footer() {
   );
 }
 
+// Pages keep wrapping themselves in <Layout>; the nav and footer now live once in App so route transitions only animate the page body.
 export default function Layout({ children }) {
-  return (
-    <div className="qs-app">
-      <NavBar />
-      <main className="qs-main">{children}</main>
-      <Footer />
-    </div>
-  );
+  return <>{children}</>;
 }

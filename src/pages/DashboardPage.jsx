@@ -4,6 +4,8 @@ import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
 import { Alert, Badge, Button, CopyButton, Icon, PageHead } from '../components/ui';
 import { getExplorerTxUrl, getExplorerAddressUrl } from '../contracts/addresses';
+import { motion } from 'framer-motion';
+import { AnimatedNumber, Stagger, StaggerItem, TiltCard, Skeleton, EASE } from '../motion';
 
 export default function DashboardPage() {
   const navigate = useNavigate();
@@ -129,18 +131,19 @@ export default function DashboardPage() {
           )}
 
           {/* Next step */}
-          <div className="card card-pink row-wrap between" style={{ marginBottom: 20 }}>
+          <Stagger onMount stagger={0.07}>
+          <StaggerItem className="card card-pink row-wrap between" style={{ marginBottom: 20 }}>
             <div style={{ maxWidth: 620 }}>
               <h3 className="mb-0">{main.title}</h3>
               <p className="text-body" style={{ margin: '6px 0 0' }}>{main.text}</p>
             </div>
             <Button size="lg" arrow onClick={main.onClick}>{main.cta}</Button>
-          </div>
+          </StaggerItem>
 
           <div className="grid grid-main">
             <div className="stack">
               {/* Balance */}
-              <div className="card">
+              <StaggerItem className="card">
                 <div className="card-title">
                   <span className="label">Smart account balance</span>
                   <Badge tone={isConnected && isAccountDeployed ? 'green' : ''} dot={isConnected && isAccountDeployed ? '' : 'grey'}>
@@ -148,11 +151,15 @@ export default function DashboardPage() {
                   </Badge>
                 </div>
                 <div className="stat-value">
-                  {balanceAmt}
+                  {isConnected && balance == null ? (
+                    <Skeleton w={220} h={46} />
+                  ) : (
+                    <AnimatedNumber value={parseFloat(balanceAmt) || 0} decimals={4} duration={1.2} startOnView={false} />
+                  )}
                   <span className="stat-unit">QMS</span>
                 </div>
                 <p className="text-muted" style={{ margin: '10px 0 0' }}>
-                  Wallet (owner) balance: <strong>{isConnected ? balance || '0.0000 QMS' : '—'}</strong>. Transfers are paid from the smart
+                  Wallet (owner) balance: <strong>{isConnected ? balance || <Skeleton w={90} h={14} /> : '—'}</strong>. Transfers are paid from the smart
                   account, so fund it first if it's empty.
                 </p>
                 <div className="row-wrap mt-24">
@@ -162,34 +169,34 @@ export default function DashboardPage() {
                   </Button>
                   <Button variant="secondary" icon="plus" onClick={() => navigate('/send-transfer')}>Add funds</Button>
                 </div>
-              </div>
+              </StaggerItem>
 
               {/* Quick actions */}
-              <div className="grid grid-4">
-                <button type="button" className="action-tile" id="btn-deploy" onClick={() => navigate('/create-account')}>
+              <StaggerItem className="grid grid-4">
+                <TiltCard as="button" type="button" className="action-tile" id="btn-deploy" onClick={() => navigate('/create-account')}>
                   <span className="icon-tile"><Icon name="plus" size={20} /></span>
                   <span className="t">Create account</span>
                   <span className="s">Deploy your smart account</span>
-                </button>
-                <button type="button" className="action-tile" id="btn-switch" onClick={() => navigate('/validator-switch')}>
+                </TiltCard>
+                <TiltCard as="button" type="button" className="action-tile" id="btn-switch" onClick={() => navigate('/validator-switch')}>
                   <span className="icon-tile"><Icon name="swap" size={20} /></span>
                   <span className="t">Switch security</span>
                   <span className="s">ECDSA or W-OTS+</span>
-                </button>
-                <button type="button" className="action-tile" onClick={() => navigate('/send-transfer')}>
+                </TiltCard>
+                <TiltCard as="button" type="button" className="action-tile" onClick={() => navigate('/send-transfer')}>
                   <span className="icon-tile"><Icon name="send" size={20} /></span>
                   <span className="t">Send</span>
                   <span className="s">Transfer QMS</span>
-                </button>
-                <button type="button" className="action-tile" id="btn-settings" onClick={() => navigate('/settings')}>
+                </TiltCard>
+                <TiltCard as="button" type="button" className="action-tile" id="btn-settings" onClick={() => navigate('/settings')}>
                   <span className="icon-tile"><Icon name="settings" size={20} /></span>
                   <span className="t">Settings</span>
                   <span className="s">Keys & paymaster</span>
-                </button>
-              </div>
+                </TiltCard>
+              </StaggerItem>
 
               {/* Account */}
-              <div className="card">
+              <StaggerItem className="card">
                 <div className="card-title">
                   <h3>Account</h3>
                   {isConnected && smartAccountAddress && (
@@ -219,12 +226,12 @@ export default function DashboardPage() {
                     <span>ERC-4337 modular smart account</span>
                   </div>
                 </div>
-              </div>
+              </StaggerItem>
             </div>
 
             <div className="stack">
               {/* Security */}
-              <div className="card">
+              <StaggerItem className="card">
                 <div className="card-title">
                   <h3>Security</h3>
                   <Badge tone={isPq ? 'green' : 'amber'} dot={isPq ? 'pulse' : 'amber'}>
@@ -256,7 +263,7 @@ export default function DashboardPage() {
                 </div>
                 {isPq && (
                   <div className={'progress mt-8 ' + (isKeyLowWarning ? 'low' : '')}>
-                    <span style={{ width: sigPct + '%' }} />
+                    <motion.span initial={{ scaleX: 0 }} animate={{ scaleX: sigPct / 100 }} transition={{ duration: 1.2, ease: EASE, delay: 0.3 }} />
                   </div>
                 )}
                 <div className="row between mt-16">
@@ -276,10 +283,10 @@ export default function DashboardPage() {
                     {reseeding ? 'Reseeding…' : 'Reseed keys'}
                   </Button>
                 </div>
-              </div>
+              </StaggerItem>
 
               {/* Paymaster */}
-              <div className="card">
+              <StaggerItem className="card">
                 <div className="card-title">
                   <h3>Gas paymaster</h3>
                   <Badge tone="pink">Sponsored</Badge>
@@ -295,15 +302,16 @@ export default function DashboardPage() {
                   </div>
                   <div className="kv-row">
                     <span>Paymaster deposit</span>
-                    <span>{parseFloat(paymasterDeposit || '0.017').toFixed(4)} QMS</span>
+                    <span><AnimatedNumber value={parseFloat(paymasterDeposit || '0.017')} decimals={4} startOnView={false} /> QMS</span>
                   </div>
                 </div>
                 <button type="button" className="link-btn mt-16" onClick={() => navigate('/settings')}>
                   Manage in settings →
                 </button>
-              </div>
+              </StaggerItem>
             </div>
           </div>
+          </Stagger>
         </div>
       </div>
     </Layout>

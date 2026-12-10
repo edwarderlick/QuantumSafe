@@ -4,6 +4,8 @@ import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
 import { getExplorerTxUrl } from '../contracts/addresses';
 import { Alert, Badge, Button, SetupStepper, shortHash } from '../components/ui';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Stagger, StaggerItem, TxSteps, SuccessBurst, ErrorMark, useTxStages, SPRING, EASE } from '../motion';
 
 export default function ValidatorSwitchPage() {
   const navigate = useNavigate();
@@ -15,6 +17,12 @@ export default function ValidatorSwitchPage() {
   const isPaymasterSponsored = true;
   const [switchState, setSwitchState] = useState({ status: 'idle' }); // idle | pending | success | error
   const [reseed, setReseed] = useState({ status: 'idle' });
+  const switchStage = useTxStages(switchState.status === 'pending', 3, [1400, 3200]);
+  const switchSteps = [
+    { label: scheme === 'pq' ? 'Signing the UserOp' : 'Signing in your wallet', sub: 'Approve setValidator on your smart account' },
+    { label: 'Submitting UserOp', sub: 'handleOps to the EntryPoint, paymaster sponsored' },
+    { label: 'Confirming on QMS', sub: 'Waiting for the block' },
+  ];
 
   useEffect(() => {
     setScheme(activeValidator || 'pq');
@@ -99,11 +107,13 @@ export default function ValidatorSwitchPage() {
             </div>
           )}
 
-          <div className="card">
+          <Stagger onMount stagger={0.1}>
+          <StaggerItem className="card">
             <h3>1. Select a security engine</h3>
             <p className="text-muted mt-0">You can switch at any time, with no downtime.</p>
             <div className="stack-sm">
               <button type="button" id="card-mldsa" className={'option ' + (scheme === 'pq' ? 'selected' : '')} onClick={() => setScheme('pq')}>
+                {scheme === 'pq' && <motion.span layoutId="validator-sel" className="sel-ring" transition={SPRING} />}
                 <div className="option-head">
                   <div>
                     <div className="row-wrap" style={{ gap: 6 }}>
@@ -127,6 +137,7 @@ export default function ValidatorSwitchPage() {
               </button>
 
               <button type="button" id="card-ecdsa" className={'option ' + (scheme === 'ecdsa' ? 'selected' : '')} onClick={() => setScheme('ecdsa')}>
+                {scheme === 'ecdsa' && <motion.span layoutId="validator-sel" className="sel-ring" transition={SPRING} />}
                 <div className="option-head">
                   <div>
                     <div className="row-wrap" style={{ gap: 6 }}>
@@ -179,9 +190,9 @@ export default function ValidatorSwitchPage() {
                 <Alert tone="error" title="Reseed failed" onClose={() => setReseed({ status: 'idle' })}>{reseed.msg}</Alert>
               </div>
             )}
-          </div>
+          </StaggerItem>
 
-          <div className="grid grid-2 mt-24">
+          <StaggerItem className="grid grid-2 mt-24">
             <div className="card">
               <h3>2. Confirm the switch</h3>
               <p className="text-muted mt-0">
@@ -189,15 +200,18 @@ export default function ValidatorSwitchPage() {
               </p>
               <div className="kv">
                 <div className="kv-row"><span>Switch to</span><span>{scheme === 'pq' ? 'Quantum-safe W-OTS+' : 'Standard ECDSA'}</span></div>
-                <div className="kv-row"><span>Gas per signature</span><span id="metric-base">{estimate.base}</span></div>
-                <div className="kv-row"><span>Paymaster covers</span><span id="metric-subsidy">{estimate.subsidy}</span></div>
-                <div className="kv-row"><span>You pay (execution)</span><span id="metric-net">{estimate.net}</span></div>
+                <div className="kv-row"><span>Gas per signature</span><motion.span id="metric-base" key={'base' + scheme} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>{estimate.base}</motion.span></div>
+                <div className="kv-row"><span>Paymaster covers</span><motion.span id="metric-subsidy" key={'subsidy' + scheme} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>{estimate.subsidy}</motion.span></div>
+                <div className="kv-row"><span>You pay (execution)</span><motion.span id="metric-net" key={'net' + scheme} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>{estimate.net}</motion.span></div>
               </div>
 
               <div id="switch-feedback-box" className="mt-16">
                 {switchState.status === 'pending' && (
-                  <Alert tone="pink" icon="wallet" title="Confirm in your wallet">Broadcasting the setValidator UserOperation…</Alert>
+                  <motion.div className="card-soft" style={{ padding: 16 }} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>
+                    <TxSteps steps={switchSteps} stage={switchStage} status="pending" />
+                  </motion.div>
                 )}
+                {switchState.status === 'success' && <div className="center" style={{ marginBottom: 8 }}><SuccessBurst size={72} /></div>}
                 {switchState.status === 'success' && (
                   <Alert tone="success" title="Validator switch confirmed on QMS Testnet ✓">
                     {switchState.txHash && (
@@ -216,6 +230,7 @@ export default function ValidatorSwitchPage() {
                     <div className="text-sm mt-8">Paymaster: sponsored UserOp (direct relay). Taking you to Send…</div>
                   </Alert>
                 )}
+                {switchState.status === 'error' && <div className="center" style={{ marginBottom: 8 }}><ErrorMark size={60} /></div>}
                 {switchState.status === 'error' && (
                   <Alert tone="error" title="Switch failed" onClose={() => setSwitchState({ status: 'idle' })}>
                     <span id="switch-status-msg">{switchState.msg}</span>
@@ -261,7 +276,8 @@ export default function ValidatorSwitchPage() {
                 paymaster sponsors the UserOp execution.
               </p>
             </div>
-          </div>
+          </StaggerItem>
+          </Stagger>
         </div>
       </div>
     </Layout>

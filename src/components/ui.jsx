@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useWallet } from '../context/WalletContext';
+import { motion } from 'framer-motion';
+import { EASE, SPRING } from '../motion';
 
 /* Small inline icon set (stroke icons) */
 const paths = {
@@ -93,7 +95,13 @@ export function Badge({ tone = '', children, dot }) {
 export function Alert({ tone = 'info', title, children, onClose, icon }) {
   const ic = icon || (tone === 'success' ? 'check' : tone === 'error' ? 'warn' : tone === 'warn' ? 'warn' : 'info');
   return (
-    <div className={'alert alert-' + tone} role={tone === 'error' ? 'alert' : 'status'}>
+    <motion.div
+      className={'alert alert-' + tone}
+      role={tone === 'error' ? 'alert' : 'status'}
+      initial={{ opacity: 0, y: -8, scale: 0.98 }}
+      animate={tone === 'error' ? { opacity: 1, y: 0, scale: 1, x: [0, -6, 6, -4, 4, 0] } : { opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.45, ease: EASE }}
+    >
       <Icon name={ic} size={20} />
       <div className="grow">
         {title && <div className="alert-title">{title}</div>}
@@ -104,7 +112,7 @@ export function Alert({ tone = 'info', title, children, onClose, icon }) {
           <Icon name="close" size={14} />
         </button>
       )}
-    </div>
+    </motion.div>
   );
 }
 
@@ -147,6 +155,7 @@ export function PageHead({ eyebrow, title, children, right }) {
 
 export function Stepper({ current, steps, onGo, done = [] }) {
   return (
+    <div className="stepper-wrap">
     <div className="stepper" aria-label="Setup progress">
       {steps.map((s, i) => {
         const n = i + 1;
@@ -154,7 +163,7 @@ export function Stepper({ current, steps, onGo, done = [] }) {
         const state = n === current ? 'current' : isDone ? 'done' : '';
         const inner = (
           <>
-            <span className="step-num">{state === 'done' ? <Icon name="check" size={14} stroke={3} /> : n}</span>
+            <motion.span className="step-num" key={state} initial={{ scale: 0.6 }} animate={{ scale: state === 'current' ? 1.08 : 1 }} transition={SPRING}>{state === 'done' ? <Icon name="check" size={14} stroke={3} /> : n}</motion.span>
             <span className="step-text">{s.label}</span>
           </>
         );
@@ -170,6 +179,14 @@ export function Stepper({ current, steps, onGo, done = [] }) {
           </div>
         );
       })}
+    </div>
+    <div className="stepper-track">
+      <motion.span
+        initial={{ scaleX: 0 }}
+        animate={{ scaleX: Math.max(0.04, (current - 0.5) / steps.length) }}
+        transition={{ duration: 1, ease: EASE, delay: 0.15 }}
+      />
+    </div>
     </div>
   );
 }

@@ -4,6 +4,8 @@ import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
 import { getExplorerTxUrl } from '../contracts/addresses';
 import { Alert, Badge, Button, CopyButton, PageHead } from '../components/ui';
+import { motion } from 'framer-motion';
+import { AnimatedNumber, Stagger, StaggerItem, EASE } from '../motion';
 
 export default function SettingsPage() {
   const navigate = useNavigate();
@@ -121,17 +123,17 @@ export default function SettingsPage() {
             </div>
           )}
 
-          <div className="grid grid-2">
+          <Stagger onMount className="grid grid-2" stagger={0.1}>
             {/* Key health */}
-            <div className="card">
+            <StaggerItem className="card">
               <div className="card-title">
                 <h3>Key health</h3>
                 <Badge tone={low ? 'red' : 'green'} dot={low ? 'red' : ''}>{low ? 'Low' : 'Healthy'}</Badge>
               </div>
               <div className="stat-value" style={{ fontSize: 44 }}>
-                {signaturesLeft}<span className="stat-unit">of 16 left</span>
+                <AnimatedNumber value={Number(signaturesLeft) || 0} decimals={0} startOnView={false} /><span className="stat-unit">of 16 left</span>
               </div>
-              <div className={'progress mt-16 ' + (low ? 'low' : '')}><span style={{ width: sigPct + '%' }} /></div>
+              <div className={'progress mt-16 ' + (low ? 'low' : '')}><motion.span initial={{ scaleX: 0 }} animate={{ scaleX: sigPct / 100 }} transition={{ duration: 1.2, ease: EASE, delay: 0.3 }} /></div>
               <p className="text-muted">
                 {signaturesLeft} of 16 Signatures Available (Batch #{keyBatch}). Each W-OTS+ key signs once. Refresh before you run out.
               </p>
@@ -163,17 +165,17 @@ export default function SettingsPage() {
                   <Alert tone="error" title="Key reseed error" onClose={() => setReseed({ status: 'idle' })}>{reseed.msg}</Alert>
                 </div>
               )}
-            </div>
+            </StaggerItem>
 
             {/* Paymaster */}
-            <div className="card">
+            <StaggerItem className="card">
               <div className="card-title">
                 <h3>Paymaster deposit</h3>
                 <Badge tone="pink">Sponsor</Badge>
               </div>
               <p className="text-muted mt-0">The on-chain fee pool deposited in the EntryPoint for the BasicPaymaster. It pays for sponsored UserOps.</p>
               <div className="stat-value" style={{ fontSize: 44 }} id="settings-paymaster-deposit-val">
-                {pmValue}<span className="stat-unit">QMS</span>
+                <AnimatedNumber value={parseFloat(pmValue)} decimals={4} startOnView={false} /><span className="stat-unit">QMS</span>
               </div>
               <div className="mt-24">
                 <Button block variant="outline" icon="plus" id="settings-topup-paymaster-btn" loading={topUp.status === 'pending'} onClick={handleTopUp}>
@@ -186,8 +188,8 @@ export default function SettingsPage() {
               {topUp.status === 'error' && (
                 <div className="mt-16"><Alert tone="error" title="Paymaster top-up failed" onClose={() => setTopUp({ status: 'idle' })}>{topUp.msg}</Alert></div>
               )}
-            </div>
-          </div>
+            </StaggerItem>
+          </Stagger>
 
           {/* Account */}
           <div className="card mt-24">

@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useWallet } from '../context/WalletContext';
 import { Icon, Badge, Alert, Button } from './ui';
+import { AnimatePresence, motion } from 'framer-motion';
+import { QuantumLoader, SuccessBurst, EASE } from '../motion';
 
 export default function WalletModal() {
   const {
@@ -27,6 +29,16 @@ export default function WalletModal() {
   const [localError, setLocalError] = useState('');
   const [activeRelay, setActiveRelay] = useState('');
   const [copied, setCopied] = useState(false);
+  const [justConnected, setJustConnected] = useState(false);
+
+  // Brief success moment before the modal closes (UI only, the connect call is unchanged)
+  const finishConnect = () => {
+    setJustConnected(true);
+    setTimeout(() => {
+      closeModal();
+      setJustConnected(false);
+    }, 950);
+  };
 
   // Detect injected browser wallet
   useEffect(() => {
@@ -59,14 +71,12 @@ export default function WalletModal() {
     return () => window.removeEventListener('keydown', onKey);
   }, [isModalOpen, closeModal]);
 
-  if (!isModalOpen) return null;
-
   const handleConnectInjected = async () => {
     setLocalError('');
     setActiveRelay(injectedName);
     try {
       await connectBrowser();
-      closeModal();
+      finishConnect();
     } catch (err) {
       console.error('Injected connect error:', err);
       const msg = err?.message || 'Connection failed';
@@ -85,7 +95,7 @@ export default function WalletModal() {
     setActiveRelay('WalletConnect');
     try {
       await connectWalletConnect();
-      closeModal();
+      finishConnect();
     } catch (err) {
       console.error('WalletConnect error:', err);
       setLocalError(err?.message || 'WalletConnect session cancelled or rejected.');
@@ -108,8 +118,26 @@ export default function WalletModal() {
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeModal()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="wallet-modal-title">
+    <AnimatePresence>
+    {isModalOpen && (
+    <motion.div
+      className="modal-backdrop"
+      onMouseDown={(e) => e.target === e.currentTarget && closeModal()}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, transition: { duration: 0.2 } }}
+      transition={{ duration: 0.22 }}
+    >
+      <motion.div
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="wallet-modal-title"
+        initial={{ opacity: 0, y: 26, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 14, scale: 0.98, transition: { duration: 0.16 } }}
+        transition={{ type: 'spring', stiffness: 400, damping: 30, mass: 0.8 }}
+      >
         <div className="modal-head">
           <h2 id="wallet-modal-title">{isConnected ? 'Your wallet' : 'Connect a wallet'}</h2>
           <button type="button" className="close-btn" onClick={closeModal} aria-label="Close">
@@ -118,7 +146,13 @@ export default function WalletModal() {
         </div>
 
         {isConnected ? (
-          <div>
+          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>
+            {justConnected && (
+              <div className="center" style={{ marginBottom: 6 }}>
+                <SuccessBurst size={72} />
+                <div style={{ fontWeight: 600, marginTop: 4 }}>Wallet connected</div>
+              </div>
+            )}
             <p className="text-muted mt-0">You're connected to QuantumSafe on the QMS Testnet.</p>
 
             <div className="card-soft kv" style={{ padding: '6px 18px' }}>
@@ -176,7 +210,7 @@ export default function WalletModal() {
                 Disconnect
               </Button>
             </div>
-          </div>
+          </motion.div>
         ) : (
           <div>
             <p className="text-muted mt-0">
@@ -184,7 +218,8 @@ export default function WalletModal() {
             </p>
 
             {isConnecting && (
-              <div className="mt-16">
+              <motion.div className="mt-16" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>
+                <div className="loader-stage"><QuantumLoader size={64} label="Waiting for your wallet" /></div>
                 <Alert tone="pink" icon="wallet" title="Waiting for your wallet…">
                   Approve the request in {activeRelay || 'your wallet'}.{' '}
                   <button
@@ -198,7 +233,7 @@ export default function WalletModal() {
                     Cancel
                   </button>
                 </Alert>
-              </div>
+              </motion.div>
             )}
 
             {(localError || connectError) && (
@@ -243,7 +278,9 @@ export default function WalletModal() {
             </p>
           </div>
         )}
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
+    )}
+    </AnimatePresence>
   );
 }

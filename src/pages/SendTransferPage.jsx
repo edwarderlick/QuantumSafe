@@ -5,6 +5,9 @@ import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
 import { getExplorerTxUrl, CONTRACT_ADDRESSES } from '../contracts/addresses';
 import { Alert, Badge, Button, CopyButton, Icon, SetupStepper, shortHash } from '../components/ui';
+import TxModal from '../components/TxModal';
+import { AnimatedNumber, Stagger, StaggerItem, useTxStages } from '../motion';
+import { AnimatePresence, motion } from 'framer-motion';
 
 export default function SendTransferPage() {
   const navigate = useNavigate();
@@ -31,11 +34,18 @@ export default function SendTransferPage() {
   const [receipt, setReceipt] = useState(null);
   const [depositing, setDepositing] = useState(false);
   const [depositMsg, setDepositMsg] = useState(null);
+  const [modalError, setModalError] = useState(null); // same error, shown in the tx modal until dismissed
 
   const isPq = activeValidator === 'pq';
   const currentGasInfo = isPq ? gasEstimates.pq : gasEstimates.ecdsa;
   const isPaymasterActive = true; // unchanged default: sponsored UserOp
   const ticker = 'QMS';
+  const txStage = useTxStages(sending, 3, [1300, 3000]);
+  const txSteps = [
+    { label: isPq ? 'Signing with W-OTS+' : 'Signing in your wallet', sub: isPq ? 'One-time hash-based key, generated on this device' : 'Approve the UserOp in MetaMask' },
+    { label: 'Submitting UserOp', sub: 'handleOps to the EntryPoint' },
+    { label: 'Confirming on QMS', sub: 'Waiting for the block to include it' },
+  ];
   const currentBalance = rawSmartAccountBalance || 0;
 
   const recTrim = recipient.trim();
@@ -62,6 +72,7 @@ export default function SendTransferPage() {
   // ERC-4337 UserOp signing & dispatch (same checks and call as before)
   const triggerTransactionSigning = async () => {
     setError(null);
+    setModalError(null);
 
     if (!isConnected) {
       openModal();
@@ -122,11 +133,13 @@ export default function SendTransferPage() {
       console.error('Transfer execution error:', err);
       const errMsg = err?.shortMessage || err?.message || 'Transfer failed';
       const isRevert = err?.isUserOpReverted || errMsg.includes('reverted');
-      setError({
+      const errObj = {
         title: isRevert ? 'UserOp reverted on-chain (inner call failed)' : 'Transaction failed',
         msg: errMsg,
         txHash: err?.txHash,
-      });
+      };
+      setError(errObj);
+      setModalError({ ...errObj, href: err?.txHash ? getExplorerTxUrl(err.txHash) : null });
     } finally {
       setSending(false);
     }
@@ -154,14 +167,16 @@ export default function SendTransferPage() {
             </div>
           </div>
 
-          <div className="grid grid-main">
-            <div className="stack">
+          <Stagger onMount className="grid grid-main" stagger={0.1}>
+            <StaggerItem className="stack">
               {/* Funding */}
               <div className="card card-pink" id="smart-account-funding-card">
                 <div className="row-wrap between">
                   <div>
                     <div className="label">Smart account balance</div>
-                    <div className="stat-value" style={{ fontSize: 40 }} id="card-smart-balance-val">{smartAccountBalance || '0.0000 QMS'}</div>
+                    <div className="stat-value" style={{ fontSize: 40 }} id="card-smart-balance-val">
+                      <AnimatedNumber value={parseFloat(smartAccountBalance) || 0} decimals={4} startOnView={false} suffix=" QMS" />
+                    </div>
                     <div className="text-muted mt-8">
                       Sent from your smart account (<span className="mono" id="card-smart-addr-short">{shortSmartAddress || '0x...'}</span>). Your
                       wallet has <strong id="card-eoa-balance-val">{balance || '0.0000 QMS'}</strong>.
@@ -241,10 +256,10 @@ export default function SendTransferPage() {
                   <Icon name="lock" size={14} className="inline" /> Testnet prototype: W-OTS+ private seeds are kept in this browser's storage.
                 </p>
               </div>
-            </div>
+            </StaggerItem>
 
             {/* Review */}
-            <div className="stack">
+            <StaggerItem className="stack">
               <div className="card">
                 <h3>3. Review & send</h3>
                 <div className="kv">
@@ -273,8 +288,9 @@ export default function SendTransferPage() {
                   </div>
                 </div>
 
+                <AnimatePresence>
                 {error && (
-                  <div className="mt-16" id="userop-error-banner">
+                  <motion.div className="mt-16" id="userop-error-banner" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
                     <Alert tone="error" title={error.title} onClose={() => setError(null)}>
                       <span className="text-sm">{error.msg}</span>
                       {error.txHash && (
@@ -283,8 +299,9 @@ export default function SendTransferPage() {
                         </div>
                       )}
                     </Alert>
-                  </div>
+                  </motion.div>
                 )}
+                </AnimatePresence>
 
                 <div className="mt-24">
                   <Button size="lg" block arrow={!sending} id="broadcast-cta-button" loading={sending} onClick={triggerTransactionSigning}>
@@ -314,71 +331,75 @@ export default function SendTransferPage() {
                   <div><strong>3. Settle.</strong> Your smart account sends the QMS, and the paymaster sponsors the execution gas.</div>
                 </div>
               </details>
-            </div>
-          </div>
+            </StaggerItem>
+          </Stagger>
         </div>
       </div>
 
-      {receipt && (
-        <div className="modal-backdrop" id="tx-receipt-modal">
-          <div className="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="receipt-title">
-            <div className="modal-head">
-              <span />
-              <button type="button" className="close-btn" onClick={closeReceipt} aria-label="Close">
-                <Icon name="close" size={16} />
-              </button>
-            </div>
-            <div className="center">
-              <div className="success-check"><Icon name="check" size={30} stroke={3} /></div>
-              <h2 id="receipt-title" style={{ fontSize: 28, margin: 0 }}>Sent!</h2>
-              <div className="stat-value mt-8" style={{ fontSize: 44 }} id="modal-receipt-amount">
-                {receipt.amount}<span className="stat-unit">{ticker}</span>
+      <TxModal
+        id="tx-receipt-modal"
+        labelledBy="receipt-title"
+        open={sending || !!receipt || !!modalError}
+        status={receipt ? 'success' : modalError ? 'error' : 'pending'}
+        steps={txSteps}
+        stage={txStage}
+        pendingTitle={isPq ? 'Signing quantum-safe…' : 'Confirm in your wallet…'}
+        pendingNote={'Sending ' + (amount || '0.001') + ' ' + ticker + ' to ' + (recTrim.length > 18 ? recTrim.slice(0, 8) + '...' + recTrim.slice(-6) : recTrim)}
+        error={modalError}
+        onClose={receipt ? closeReceipt : () => setModalError(null)}
+      >
+        {receipt && (
+          <>
+              <div className="center">
+                <h2 id="receipt-title" style={{ fontSize: 28, margin: 0 }}>Sent!</h2>
+                <div className="stat-value mt-8" style={{ fontSize: 44 }} id="modal-receipt-amount">
+                  <AnimatedNumber value={parseFloat(receipt.amount) || 0} decimals={String(receipt.amount).split('.')[1]?.length || 0} duration={0.9} startOnView={false} /><span className="stat-unit">{ticker}</span>
+                </div>
+                <p className="text-muted mt-8">Mined on QMS Testnet{isPq ? ', signed with your quantum-safe key' : ''}.</p>
               </div>
-              <p className="text-muted mt-8">Mined on QMS Testnet{isPq ? ', signed with your quantum-safe key' : ''}.</p>
-            </div>
-            <div className="card-soft kv mt-16" style={{ padding: '6px 18px' }}>
-              <div className="kv-row"><span>To</span><span className="mono text-xs break" id="modal-receipt-recipient">{receipt.recipient}</span></div>
-              <div className="kv-row"><span>Network fee</span><span>Sponsored UserOp (BasicPaymaster)</span></div>
-              <div className="kv-row">
-                <span>Gas used</span>
-                <span id="modal-measured-gas">
-                  {receipt.actualGasUsed ? Number(receipt.actualGasUsed).toLocaleString() + ' gas (mined on-chain)' : isPq ? '185,000 gas (~8.8x)' : '21,000 gas'}
-                </span>
-              </div>
-              <div className="kv-row"><span>Key used</span><span className="text-sm" id="modal-expended-ots">{receipt.expended}</span></div>
-              {receipt.txHash && (
+              <div className="card-soft kv mt-16" style={{ padding: '6px 18px' }}>
+                <div className="kv-row"><span>To</span><span className="mono text-xs break" id="modal-receipt-recipient">{receipt.recipient}</span></div>
+                <div className="kv-row"><span>Network fee</span><span>Sponsored UserOp (BasicPaymaster)</span></div>
                 <div className="kv-row">
-                  <span>Tx hash</span>
-                  <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
-                    <a className="mono text-sm text-pink" id="modal-view-tx-link" href={getExplorerTxUrl(receipt.txHash)} target="_blank" rel="noreferrer">
-                      <span id="modal-tx-hash">{shortHash(receipt.txHash, 14, 8)}</span> ↗
-                    </a>
-                    <CopyButton value={receipt.txHash} />
+                  <span>Gas used</span>
+                  <span id="modal-measured-gas">
+                    {receipt.actualGasUsed ? Number(receipt.actualGasUsed).toLocaleString() + ' gas (mined on-chain)' : isPq ? '185,000 gas (~8.8x)' : '21,000 gas'}
                   </span>
                 </div>
-              )}
-              {receipt.userOpHash && (
-                <div className="kv-row">
-                  <span>UserOp hash</span>
-                  <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
-                    <span className="mono text-sm" id="modal-userop-hash">{shortHash(receipt.userOpHash, 14, 8)}</span>
-                    <CopyButton value={receipt.userOpHash} />
-                  </span>
-                </div>
-              )}
-            </div>
-            <div className="stack-sm mt-16">
-              {receipt.txHash && (
-                <Button block arrow onClick={() => window.open(getExplorerTxUrl(receipt.txHash), '_blank')}>View on explorer</Button>
-              )}
-              <div className="row">
-                <Button variant="secondary" block icon="printer" onClick={() => window.print()}>Print receipt</Button>
-                <Button variant="secondary" block onClick={closeReceipt}>Done</Button>
+                <div className="kv-row"><span>Key used</span><span className="text-sm" id="modal-expended-ots">{receipt.expended}</span></div>
+                {receipt.txHash && (
+                  <div className="kv-row">
+                    <span>Tx hash</span>
+                    <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                      <a className="mono text-sm text-pink" id="modal-view-tx-link" href={getExplorerTxUrl(receipt.txHash)} target="_blank" rel="noreferrer">
+                        <span id="modal-tx-hash">{shortHash(receipt.txHash, 14, 8)}</span> ↗
+                      </a>
+                      <CopyButton value={receipt.txHash} />
+                    </span>
+                  </div>
+                )}
+                {receipt.userOpHash && (
+                  <div className="kv-row">
+                    <span>UserOp hash</span>
+                    <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                      <span className="mono text-sm" id="modal-userop-hash">{shortHash(receipt.userOpHash, 14, 8)}</span>
+                      <CopyButton value={receipt.userOpHash} />
+                    </span>
+                  </div>
+                )}
               </div>
-            </div>
-          </div>
-        </div>
-      )}
+              <div className="stack-sm mt-16">
+                {receipt.txHash && (
+                  <Button block arrow onClick={() => window.open(getExplorerTxUrl(receipt.txHash), '_blank')}>View on explorer</Button>
+                )}
+                <div className="row">
+                  <Button variant="secondary" block icon="printer" onClick={() => window.print()}>Print receipt</Button>
+                  <Button variant="secondary" block onClick={closeReceipt}>Done</Button>
+                </div>
+              </div>
+          </>
+        )}
+      </TxModal>
     </Layout>
   );
 }

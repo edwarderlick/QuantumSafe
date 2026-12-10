@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
 import { Alert, Button, Icon, SetupStepper, Badge } from '../components/ui';
+import { motion } from 'framer-motion';
+import { Stagger, StaggerItem, QuantumLoader, EASE } from '../motion';
 
 export default function ConnectWalletPage() {
   const navigate = useNavigate();
@@ -59,7 +61,7 @@ export default function ConnectWalletPage() {
       <div className="page">
         <div className="container container-sm">
           <SetupStepper current={1} onGo={navigate} />
-          <div className="card">
+          <motion.div className="card" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE }}>
             <div className="eyebrow">Step 1 of 4</div>
             <h1 style={{ fontSize: 38, margin: '6px 0 8px' }}>Connect your wallet</h1>
             <p className="text-body mt-0">
@@ -69,6 +71,7 @@ export default function ConnectWalletPage() {
 
             {isConnecting && (
               <div className="mt-16">
+                <div className="loader-stage"><QuantumLoader size={60} label="Waiting for approval" /></div>
                 <Alert tone="pink" icon="wallet" title="Waiting for approval…">
                   Check {activeRelay || 'your wallet'} to approve the connection.{' '}
                   <button
@@ -112,8 +115,9 @@ export default function ConnectWalletPage() {
               </div>
             )}
 
-            <div className="stack-sm mt-24">
-              <button
+            <Stagger onMount delay={0.15} className="stack-sm mt-24">
+              <StaggerItem
+                as="button"
                 type="button"
                 className="wallet-option"
                 disabled={!!activeRelay}
@@ -125,16 +129,16 @@ export default function ConnectWalletPage() {
                   <span className="sub">MetaMask, Rabby, Brave and other installed wallets</span>
                 </span>
                 {activeRelay === 'MetaMask / Browser Extension' ? <span className="spinner" /> : <Icon name="arrow" />}
-              </button>
-              <button type="button" className="wallet-option" disabled={!!activeRelay} onClick={handleConnectWalletConnect}>
+              </StaggerItem>
+              <StaggerItem as="button" type="button" className="wallet-option" disabled={!!activeRelay} onClick={handleConnectWalletConnect}>
                 <span className="icon-tile grey"><Icon name="qr" size={22} /></span>
                 <span className="grow">
                   <span className="title">WalletConnect</span>
                   <span className="sub">Scan a QR code with any mobile wallet app</span>
                 </span>
                 {activeRelay === 'WalletConnect' ? <span className="spinner" /> : <Icon name="arrow" />}
-              </button>
-            </div>
+              </StaggerItem>
+            </Stagger>
 
             <div className="card-soft row-wrap between mt-24 text-sm">
               <span className="row" style={{ gap: 8 }}><span className="dot" /> QMS Testnet (19480)</span>
@@ -149,7 +153,7 @@ export default function ConnectWalletPage() {
                 Go to dashboard
               </Button>
             </div>
-          </div>
+          </motion.div>
         </div>
       </div>
     </Layout>
