@@ -1,20 +1,17 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import settingsHtml from './raw/settings_body.html?raw';
-import { setupNavigation } from '../utils/navigation';
+import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
-import { syncHeaderWalletState } from '../utils/domWalletSync';
 import { getExplorerTxUrl } from '../contracts/addresses';
+import { Alert, Badge, Button, CopyButton, PageHead } from '../components/ui';
 
 export default function SettingsPage() {
-  const containerRef = useRef(null);
   const navigate = useNavigate();
   const wallet = useWallet();
   const {
     isConnected,
     shortAddress,
     address,
-    disconnect,
     signaturesLeft,
     keyBatch,
     reseedKeyAction,
@@ -22,174 +19,225 @@ export default function SettingsPage() {
     activeValidator,
     topUpPaymasterAction,
     paymasterDeposit,
+    smartAccountAddress,
   } = wallet;
 
-  useEffect(() => {
-    const root = containerRef.current;
-    if (!root) return;
+  const [reseed, setReseed] = useState({ status: 'idle' });
+  const [topUp, setTopUp] = useState({ status: 'idle' });
+  const [pmBonus, setPmBonus] = useState(0);
+  const [frozen, setFrozen] = useState(false);
 
-    // 1. Navigation clicks
-    const cleanupNav = setupNavigation(root, navigate);
+  const isPq = activeValidator === 'pq';
+  const sigPct = Math.max(0, Math.min(100, (Number(signaturesLeft) / 16) * 100));
+  const low = Number(signaturesLeft) <= 3;
 
-    // 2. Header wallet sync
-    const cleanupHeader = syncHeaderWalletState(root, wallet, navigate);
-
-    // 3. Update account address display in Settings if connected
-    if (isConnected && address) {
-      const codeBlocks = root.querySelectorAll('pre, code, span');
-      codeBlocks.forEach((el) => {
-        if (el.innerText.includes('0x7F22a1B7')) {
-          el.innerText = el.innerText.replace('0x7F22a1B7c90E00438cfA987111b0e0084C84D', address);
-        }
-      });
+  const handleReseed = async () => {
+    if (!isConnected) {
+      openModal();
+      return;
     }
-
-    // 4. Update signatures and batch information across Settings UI
-    const allElements = root.querySelectorAll('span, div, p, h3');
-    allElements.forEach((el) => {
-      if (el.innerText.includes('16 of 16') || el.innerText.includes('16 Available')) {
-        el.innerText = `${signaturesLeft} of 16 Signatures Available (Batch #${keyBatch})`;
-      }
-      if (el.innerText.includes('Canopy 04')) {
-        el.innerText = `Key Batch #${keyBatch}`;
-      }
-    });
-
-    // 5. Real Reseed / Rotate Key Button
-    const reseedBtn = root.querySelector('#reseed-canopy-btn');
-    if (reseedBtn) {
-      reseedBtn.onclick = async () => {
-        if (!isConnected) {
-          openModal();
-          return;
-        }
-        const confirmed = window.confirm(
-          `QUANTUMSAFE VALIDATOR ROTATION:\nInitiate post-quantum key reseed for Batch #${
-            keyBatch + 1
-          }?\n\nThis will generate a fresh batch of 16 W-OTS+ one-time signatures and update your validator on QMS Testnet.`
-        );
-        if (confirmed) {
-          reseedBtn.textContent = '[ RESEEDING KEY BATCH ON QMS TESTNET... ]';
-          reseedBtn.classList.add('bg-primary', 'text-secondary-container');
-          try {
-            const res = await reseedKeyAction();
-            reseedBtn.textContent = `[ BATCH #${res.nextBatch} ONLINE: 16 KEYS RDY ]`;
-            alert(
-              `Post-Quantum Key Reseed Succeeded!\nTx Hash: ${res.txHash}\nFresh Batch #${res.nextBatch} active with 16 one-time signatures.`
-            );
-          } catch (err) {
-            console.error('Settings reseed error:', err);
-            reseedBtn.textContent = '[ RESEED FAILED - CLICK TO RETRY ]';
-            alert('Key reseed error: ' + (err?.shortMessage || err?.message));
-          }
-        }
-      };
+    const confirmed = window.confirm(
+      'QUANTUMSAFE VALIDATOR ROTATION:\nInitiate post-quantum key reseed for Batch #' +
+        (keyBatch + 1) +
+        '?\n\nThis will generate a fresh batch of 16 W-OTS+ one-time signatures and update your validator on QMS Testnet.'
+    );
+    if (!confirmed) return;
+    setReseed({ status: 'pending' });
+    try {
+      const res = await reseedKeyAction();
+      setReseed({ status: 'success', nextBatch: res.nextBatch, txHash: res.txHash });
+    } catch (err) {
+      console.error('Settings reseed error:', err);
+      setReseed({ status: 'error', msg: err?.shortMessage || err?.message });
     }
+  };
 
-    // 6. Paymaster Deposit Sync & Top-Up
-    const pmDepVal = root.querySelector('#settings-paymaster-deposit-val');
-    if (pmDepVal) {
-      pmDepVal.innerText = `${parseFloat(paymasterDeposit || '0.017').toFixed(4)} QMS`;
+  const handleTopUp = async () => {
+    if (!isConnected) {
+      openModal();
+      return;
     }
-    const pmTopBtn = root.querySelector('#settings-topup-paymaster-btn');
-    if (pmTopBtn) {
-      pmTopBtn.onclick = async () => {
-        if (!isConnected) {
-          openModal();
-          return;
-        }
-        pmTopBtn.disabled = true;
-        pmTopBtn.innerText = '[ DEPOSITING 0.2 QMS TO ENTRYPOINT... ]';
-        try {
-          await topUpPaymasterAction('0.2');
-          alert('Successfully topped up Paymaster deposit by 0.2 QMS on EntryPoint!');
-          if (pmDepVal) {
-            pmDepVal.innerText = `${(parseFloat(paymasterDeposit || '0.017') + 0.2).toFixed(4)} QMS`;
-          }
-        } catch (err) {
-          alert(`Paymaster top-up failed: ${err?.shortMessage || err?.message}`);
-        } finally {
-          pmTopBtn.disabled = false;
-          pmTopBtn.innerText = '[ + TOP UP PAYMASTER +0.2 QMS ]';
-        }
-      };
+    setTopUp({ status: 'pending' });
+    try {
+      await topUpPaymasterAction('0.2');
+      setPmBonus((b) => b + 0.2);
+      setTopUp({ status: 'success' });
+    } catch (err) {
+      setTopUp({ status: 'error', msg: err?.shortMessage || err?.message });
     }
+  };
 
-    // 7. Emergency Freeze Button
-    const freezeBtn = root.querySelector('#emergency-freeze-btn');
-    const onFreeze = function () {
-      const authPrompt = window.prompt(
-        "CRITICAL: Enter 'FREEZE-0x7F-C84D' to initiate post-quantum emergency lockdown:"
-      );
-      if (
-        authPrompt === 'FREEZE-0x7F-C84D' ||
-        (address && authPrompt === `FREEZE-${address.slice(0, 6)}`)
-      ) {
-        alert(
-          'EMERGENCY PROTOCOL ENGAGED: Account frozen. Revocation active on QMS Testnet.'
-        );
-        this.textContent = '[ ACCOUNT FROZEN ]';
-        this.classList.remove('bg-error');
-        this.classList.add('bg-surface-container-highest', 'text-primary');
-      } else if (authPrompt !== null) {
-        alert('ABORT: Verification phrase incorrect. Protocol preserved.');
-      }
-    };
-    if (freezeBtn) freezeBtn.addEventListener('click', onFreeze);
+  const onFreeze = () => {
+    const authPrompt = window.prompt("CRITICAL: Enter 'FREEZE-0x7F-C84D' to initiate post-quantum emergency lockdown:");
+    if (authPrompt === 'FREEZE-0x7F-C84D' || (address && authPrompt === 'FREEZE-' + address.slice(0, 6))) {
+      alert('EMERGENCY PROTOCOL ENGAGED: Account frozen. Revocation active on QMS Testnet.');
+      setFrozen(true);
+    } else if (authPrompt !== null) {
+      alert('ABORT: Verification phrase incorrect. Protocol preserved.');
+    }
+  };
 
-    // 7. Download JSON Manifest Button
-    root.querySelectorAll('button').forEach((b) => {
-      const text = b.textContent.trim();
-      if (text.includes('Download JSON Manifest')) {
-        b.addEventListener('click', () => {
-          const manifest = {
-            wallet: address || '0x7F2e89Ac340274c3e8a49c2D',
-            standard: 'ERC-4337 QuantumSafe-v1',
-            activeValidator: activeValidator === 'pq' ? 'HashBasedValidator (W-OTS+)' : 'ECDSAValidator',
-            keyBatch: {
-              batchNumber: keyBatch,
-              signaturesRemaining: signaturesLeft,
-              signaturesCapacity: 16,
-              quantumSafe: activeValidator === 'pq',
-            },
-            network: 'QMS Testnet (Chain ID: 19480)',
-            rpc: 'https://rpc.testnet.qms.finance',
-            generatedAt: new Date().toISOString(),
-          };
-          const blob = new Blob([JSON.stringify(manifest, null, 2)], {
-            type: 'application/json',
-          });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `quantumsafe-manifest-${shortAddress || '0x7F-C84D'}.json`;
-          a.click();
-          URL.revokeObjectURL(url);
-        });
-      }
-    });
+  const buildManifest = () => ({
+    wallet: address || '0x7F2e89Ac340274c3e8a49c2D',
+    standard: 'ERC-4337 QuantumSafe-v1',
+    activeValidator: activeValidator === 'pq' ? 'HashBasedValidator (W-OTS+)' : 'ECDSAValidator',
+    keyBatch: {
+      batchNumber: keyBatch,
+      signaturesRemaining: signaturesLeft,
+      signaturesCapacity: 16,
+      quantumSafe: activeValidator === 'pq',
+    },
+    network: 'QMS Testnet (Chain ID: 19480)',
+    rpc: 'https://rpc.testnet.qms.finance',
+    generatedAt: new Date().toISOString(),
+  });
 
-    return () => {
-      cleanupNav();
-      cleanupHeader();
-      if (reseedBtn) reseedBtn.onclick = null;
-      if (freezeBtn) freezeBtn.removeEventListener('click', onFreeze);
-    };
-  }, [
-    navigate,
-    wallet,
-    isConnected,
-    shortAddress,
-    address,
-    disconnect,
-    signaturesLeft,
-    keyBatch,
-    reseedKeyAction,
-    openModal,
-    activeValidator,
-    topUpPaymasterAction,
-    paymasterDeposit,
-  ]);
+  const downloadManifest = () => {
+    const manifest = buildManifest();
+    const blob = new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'quantumsafe-manifest-' + (shortAddress || '0x7F-C84D') + '.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
-  return <div ref={containerRef} dangerouslySetInnerHTML={{ __html: settingsHtml }} />;
+  const pmValue = (parseFloat(paymasterDeposit || '0.017') + pmBonus).toFixed(4);
+
+  return (
+    <Layout>
+      <div className="page">
+        <div className="container container-md">
+          <PageHead eyebrow="Settings" title="Keys & settings">
+            Check your quantum-safe key health, refresh keys, and manage the gas paymaster.
+          </PageHead>
+
+          {!isConnected && (
+            <div style={{ marginBottom: 20 }}>
+              <Alert tone="pink" icon="wallet" title="Connect your wallet to manage keys">
+                <Button size="sm" className="mt-8" onClick={openModal}>Connect wallet</Button>
+              </Alert>
+            </div>
+          )}
+
+          <div className="grid grid-2">
+            {/* Key health */}
+            <div className="card">
+              <div className="card-title">
+                <h3>Key health</h3>
+                <Badge tone={low ? 'red' : 'green'} dot={low ? 'red' : ''}>{low ? 'Low' : 'Healthy'}</Badge>
+              </div>
+              <div className="stat-value" style={{ fontSize: 44 }}>
+                {signaturesLeft}<span className="stat-unit">of 16 left</span>
+              </div>
+              <div className={'progress mt-16 ' + (low ? 'low' : '')}><span style={{ width: sigPct + '%' }} /></div>
+              <p className="text-muted">
+                {signaturesLeft} of 16 Signatures Available (Batch #{keyBatch}). Each W-OTS+ key signs once. Refresh before you run out.
+              </p>
+              <div className="kv">
+                <div className="kv-row"><span>Active validator</span><span>{isPq ? 'W-OTS+ (quantum-safe)' : 'ECDSA (classic)'}</span></div>
+                <div className="kv-row"><span>Key batch</span><span>Key Batch #{keyBatch}</span></div>
+              </div>
+              <div className="mt-24">
+                <Button block variant="primary" arrow={reseed.status !== 'pending'} id="reseed-canopy-btn" loading={reseed.status === 'pending'} onClick={handleReseed}>
+                  {reseed.status === 'pending'
+                    ? 'Reseeding key batch on QMS Testnet…'
+                    : reseed.status === 'success'
+                    ? 'Batch #' + reseed.nextBatch + ' online · 16 keys ready'
+                    : reseed.status === 'error'
+                    ? 'Reseed failed · try again'
+                    : 'Refresh & rotate keys now'}
+                </Button>
+              </div>
+              {reseed.status === 'success' && (
+                <div className="mt-16">
+                  <Alert tone="success" title="Post-quantum key reseed succeeded">
+                    Fresh batch #{reseed.nextBatch} active with 16 one-time signatures.{' '}
+                    <a href={getExplorerTxUrl(reseed.txHash)} target="_blank" rel="noreferrer">View transaction ↗</a>
+                  </Alert>
+                </div>
+              )}
+              {reseed.status === 'error' && (
+                <div className="mt-16">
+                  <Alert tone="error" title="Key reseed error" onClose={() => setReseed({ status: 'idle' })}>{reseed.msg}</Alert>
+                </div>
+              )}
+            </div>
+
+            {/* Paymaster */}
+            <div className="card">
+              <div className="card-title">
+                <h3>Paymaster deposit</h3>
+                <Badge tone="pink">Sponsor</Badge>
+              </div>
+              <p className="text-muted mt-0">The on-chain fee pool deposited in the EntryPoint for the BasicPaymaster. It pays for sponsored UserOps.</p>
+              <div className="stat-value" style={{ fontSize: 44 }} id="settings-paymaster-deposit-val">
+                {pmValue}<span className="stat-unit">QMS</span>
+              </div>
+              <div className="mt-24">
+                <Button block variant="outline" icon="plus" id="settings-topup-paymaster-btn" loading={topUp.status === 'pending'} onClick={handleTopUp}>
+                  {topUp.status === 'pending' ? 'Depositing 0.2 QMS to EntryPoint…' : 'Top up paymaster +0.2 QMS'}
+                </Button>
+              </div>
+              {topUp.status === 'success' && (
+                <div className="mt-16"><Alert tone="success" onClose={() => setTopUp({ status: 'idle' })}>Topped up the paymaster deposit by 0.2 QMS on the EntryPoint.</Alert></div>
+              )}
+              {topUp.status === 'error' && (
+                <div className="mt-16"><Alert tone="error" title="Paymaster top-up failed" onClose={() => setTopUp({ status: 'idle' })}>{topUp.msg}</Alert></div>
+              )}
+            </div>
+          </div>
+
+          {/* Account */}
+          <div className="card mt-24">
+            <div className="card-title">
+              <h3>Account details</h3>
+              <button type="button" className="link-btn text-sm" onClick={() => navigate('/validator-switch')}>Change security →</button>
+            </div>
+            <div className="kv">
+              <div className="kv-row">
+                <span>Owner wallet</span>
+                <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                  <span className={address ? 'mono text-sm break' : ''}>{address || 'Not connected'}</span>
+                  {address && <CopyButton value={address} />}
+                </span>
+              </div>
+              <div className="kv-row">
+                <span>Smart account</span>
+                <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                  <span className="mono text-sm break">{(isConnected && smartAccountAddress) || '—'}</span>
+                  {isConnected && smartAccountAddress && <CopyButton value={smartAccountAddress} />}
+                </span>
+              </div>
+              <div className="kv-row"><span>Network</span><span>QMS Testnet (Chain ID: 19480)</span></div>
+            </div>
+
+            <details className="disclosure mt-16">
+              <summary>Advanced: key manifest (JSON)</summary>
+              <div className="disclosure-body">
+                <p className="text-muted mt-0">A summary of your account's validator and key batch. No private keys are included.</p>
+                <pre className="code">{JSON.stringify(buildManifest(), null, 2)}</pre>
+                <Button variant="secondary" icon="download" className="mt-16" onClick={downloadManifest}>Download JSON Manifest</Button>
+              </div>
+            </details>
+          </div>
+
+          {/* Danger zone */}
+          <div className="card mt-24" style={{ borderColor: '#f6cdca' }}>
+            <div className="card-title">
+              <h3>Emergency lock</h3>
+              <Badge tone="red">Danger zone</Badge>
+            </div>
+            <p className="text-muted mt-0">
+              Suspect someone else has access? Freeze your account. You'll be asked to type a confirmation phrase first.
+            </p>
+            <Button variant={frozen ? 'secondary' : 'danger'} icon="lock" id="emergency-freeze-btn" disabled={frozen} onClick={onFreeze}>
+              {frozen ? 'Account frozen' : 'Freeze wallet now'}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Layout>
+  );
 }

@@ -1,280 +1,269 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import validatorSwitchHtml from './raw/validator-switch_body.html?raw';
-import { setupNavigation } from '../utils/navigation';
+import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
-import { syncHeaderWalletState } from '../utils/domWalletSync';
 import { getExplorerTxUrl } from '../contracts/addresses';
+import { Alert, Badge, Button, SetupStepper, shortHash } from '../components/ui';
 
 export default function ValidatorSwitchPage() {
-  const containerRef = useRef(null);
   const navigate = useNavigate();
   const wallet = useWallet();
-  const {
-    isConnected,
-    openModal,
-    activeValidator,
-    signaturesLeft,
-    keyBatch,
-    isKeyLowWarning,
-    reseedKeyAction,
-  } = wallet;
+  const { isConnected, openModal, activeValidator, signaturesLeft, keyBatch, isKeyLowWarning, reseedKeyAction, gasEstimates } = wallet;
+
+  const [scheme, setScheme] = useState(activeValidator || 'pq');
+  // Paymaster sponsorship is always on (same as before: no toggle was rendered)
+  const isPaymasterSponsored = true;
+  const [switchState, setSwitchState] = useState({ status: 'idle' }); // idle | pending | success | error
+  const [reseed, setReseed] = useState({ status: 'idle' });
 
   useEffect(() => {
-    const root = containerRef.current;
-    if (!root) return;
+    setScheme(activeValidator || 'pq');
+  }, [activeValidator]);
 
-    // 1. Navigation clicks
-    const cleanupNav = setupNavigation(root, navigate);
+  const isCurrentPq = activeValidator !== 'ecdsa';
 
-    // 2. Header wallet sync
-    const cleanupHeader = syncHeaderWalletState(root, wallet, navigate);
-
-    let currentScheme = activeValidator || 'pq';
-    let isPaymasterSponsored = true;
-
-    // Update Current Protection card
-    const protTitle = root.querySelector('#current-protection-title');
-    const protStatus = root.querySelector('#current-protection-status');
-    if (protTitle && protStatus) {
-      if (activeValidator === 'ecdsa') {
-        protTitle.innerText = 'ECDSA (secp256k1)';
-        protStatus.innerText = 'Classical EVM';
-        protStatus.className = 'text-error font-semibold uppercase tracking-wider';
-      } else {
-        protTitle.innerText = 'W-OTS+ (Winternitz OTS)';
-        protStatus.innerText = 'Quantum Resistant';
-        protStatus.className = 'text-secondary font-semibold uppercase tracking-wider';
-      }
+  const handleReseed = async () => {
+    if (!isConnected) {
+      openModal();
+      return;
     }
-
-    // 3. Update signatures badge and warning
-    const pqBadge = root.querySelector('#card-pq-signatures-badge');
-    if (pqBadge) {
-      pqBadge.innerText = `${signaturesLeft} / 16 (Batch #${keyBatch})`;
-      if (isKeyLowWarning) {
-        pqBadge.className = 'text-error font-bold';
-      }
+    setReseed({ status: 'pending' });
+    try {
+      const res = await reseedKeyAction();
+      setReseed({ status: 'success', nextBatch: res.nextBatch, txHash: res.txHash });
+    } catch (err) {
+      console.error('Reseed error:', err);
+      setReseed({ status: 'error', msg: err?.shortMessage || err?.message });
     }
+  };
 
-    const lowWarningBanner = root.querySelector('#pq-low-signatures-alert');
-    const warningSigCount = root.querySelector('#warning-sig-count');
-    const warningBatchCount = root.querySelector('#warning-batch-count');
-
-    if (lowWarningBanner) {
-      if (isKeyLowWarning && currentScheme === 'pq') {
-        lowWarningBanner.classList.remove('hidden');
-        if (warningSigCount) warningSigCount.innerText = signaturesLeft.toString();
-        if (warningBatchCount) warningBatchCount.innerText = keyBatch.toString();
-      } else {
-        lowWarningBanner.classList.add('hidden');
-      }
+  const onActivateClick = async () => {
+    if (!isConnected) {
+      openModal();
+      return;
     }
-
-    // 4. Handle Reseed Action
-    const handleReseed = async (btn) => {
-      if (!isConnected) {
-        openModal();
-        return;
-      }
-      const prevText = btn ? btn.innerText : '';
-      if (btn) {
-        btn.innerText = '[ RESEEDING KEY BATCH ON QMS TESTNET... ]';
-        btn.disabled = true;
-      }
-      try {
-        const res = await reseedKeyAction();
-        alert(
-          `Success: Post-Quantum W-OTS+ Key Batch #${res.nextBatch} Generated & Broadcasted!\nTx: ${res.txHash.slice(
-            0,
-            16
-          )}...\nSignatures Reset: 16 / 16 available.`
-        );
-        if (pqBadge) pqBadge.innerText = `16 / 16 (Batch #${res.nextBatch})`;
-        if (lowWarningBanner) lowWarningBanner.classList.add('hidden');
-      } catch (err) {
-        console.error('Reseed error:', err);
-        alert('Reseed failed: ' + (err?.shortMessage || err?.message));
-      } finally {
-        if (btn) {
-          btn.innerText = prevText;
-          btn.disabled = false;
-        }
-      }
-    };
-
-    const cardReseedBtn = root.querySelector('#btn-card-reseed');
-    const switchReseedBtn = root.querySelector('#btn-reseed-switch');
-    const warningReseedBtn = root.querySelector('#warning-reseed-btn');
-
-    if (cardReseedBtn) cardReseedBtn.onclick = () => handleReseed(cardReseedBtn);
-    if (switchReseedBtn) switchReseedBtn.onclick = () => handleReseed(switchReseedBtn);
-    if (warningReseedBtn) warningReseedBtn.onclick = () => handleReseed(warningReseedBtn);
-
-    window.selectEngine = function (engine) {
-      const cardMldsa = root.querySelector('#card-mldsa');
-      const cardSphincs = root.querySelector('#card-sphincs');
-      const cardEcdsa = root.querySelector('#card-ecdsa');
-
-      [cardMldsa, cardSphincs, cardEcdsa].forEach((c) => {
-        if (c) {
-          c.classList.remove('ring-2', 'ring-primary', 'bg-surface-container');
-          c.classList.add('bg-surface-container-low');
-        }
-      });
-
-      const activeCard =
-        engine === 'mldsa' ? cardMldsa : engine === 'sphincs' ? cardSphincs : cardEcdsa;
-      if (activeCard) {
-        activeCard.classList.remove('bg-surface-container-low');
-        activeCard.classList.add('ring-2', 'ring-primary', 'bg-surface-container');
-      }
-
-      currentScheme = engine === 'ecdsa' ? 'ecdsa' : 'pq';
-      window.selectScheme(currentScheme);
-    };
-
-    window.selectScheme = function (scheme) {
-      currentScheme = scheme;
-      const cardEcdsa = root.querySelector('#card-ecdsa');
-      const cardPq = root.querySelector('#card-mldsa');
-
-      if (lowWarningBanner) {
-        if (isKeyLowWarning && scheme === 'pq') {
-          lowWarningBanner.classList.remove('hidden');
-        } else {
-          lowWarningBanner.classList.add('hidden');
-        }
-      }
-
-      window.updateGasCalculations();
-    };
-
-    window.togglePaymaster = function () {
-      const checkbox = root.querySelector('#paymaster-toggle');
-      if (checkbox) isPaymasterSponsored = checkbox.checked;
-      window.updateGasCalculations();
-    };
-
-    window.updateGasCalculations = function () {
-      const metricBase = root.querySelector('#metric-base');
-      const metricSubsidy = root.querySelector('#metric-subsidy');
-      const metricNet = root.querySelector('#metric-net');
-
-      if (currentScheme === 'pq') {
-        if (metricBase) metricBase.innerText = '185,000';
-        if (isPaymasterSponsored) {
-          if (metricSubsidy) metricSubsidy.innerText = '-185,000';
-          if (metricNet) metricNet.innerText = '0.0000 QMS (SPONSORED)';
-        } else {
-          if (metricSubsidy) metricSubsidy.innerText = '0';
-          if (metricNet) metricNet.innerText = '0.000185 QMS';
-        }
-      } else {
-        if (metricBase) metricBase.innerText = '21,000';
-        if (metricSubsidy) metricSubsidy.innerText = '0';
-        if (metricNet) metricNet.innerText = '0.000021 QMS';
-      }
-    };
-
-    // REAL ON-CHAIN VALIDATOR SWITCHING
-    const activateButton = Array.from(root.querySelectorAll('button')).find((b) =>
-      b.textContent.includes('Activate Selected Security Module')
-    );
-
-    const onActivateClick = async (e) => {
-      e?.preventDefault();
-      e?.stopPropagation();
-
-      if (!isConnected) {
-        openModal();
-        return;
-      }
-
-      if (activateButton) {
-        activateButton.innerText = '[ PROMPTING WALLET SIGNATURE... ]';
-        activateButton.disabled = true;
-      }
-
-      const feedbackBox = root.querySelector('#switch-feedback-box');
-      const statusMsg = root.querySelector('#switch-status-msg');
-      const txLink = root.querySelector('#switch-tx-link');
-      const userOpHashEl = root.querySelector('#switch-userop-hash');
-
-      try {
-        if (feedbackBox) {
-          feedbackBox.classList.remove('hidden');
-          if (statusMsg) statusMsg.innerText = '>> BROADCASTING setValidator USEROPERATION...';
-        }
-
-        const result = await wallet.switchValidatorAction(currentScheme, isPaymasterSponsored);
-
-        if (feedbackBox) {
-          if (statusMsg) {
-            statusMsg.innerText = '>> VALIDATOR SWITCH MINED ON QMS TESTNET ✓';
-            statusMsg.className = 'text-secondary-container font-bold uppercase';
-          }
-          if (txLink && result?.txHash) {
-            txLink.href = getExplorerTxUrl(result.txHash);
-            txLink.innerText = `${result.txHash.slice(0, 14)}...${result.txHash.slice(-8)}`;
-          }
-          if (userOpHashEl && result?.userOpHash) {
-            userOpHashEl.innerText = `${result.userOpHash.slice(0, 14)}...${result.userOpHash.slice(-8)}`;
-          }
-        }
-
-        if (activateButton) {
-          activateButton.innerText = '[ VALIDATOR SWITCH CONFIRMED ✓ ]';
-          activateButton.classList.add('bg-secondary-container', 'text-primary');
-        }
-
-        setTimeout(() => {
-          navigate('/send-transfer');
-        }, 2500);
-      } catch (err) {
-        console.error('Validator switch error:', err);
-        const errMsg = err?.shortMessage || err?.message || 'Validator switch failed';
-        if (feedbackBox && statusMsg) {
-          statusMsg.innerText = `>> ERROR: ${errMsg}`;
-          statusMsg.className = 'text-error font-bold uppercase';
-        }
-        if (activateButton) {
-          activateButton.innerText = '[ RETRY VALIDATOR SWITCH ]';
-          activateButton.disabled = false;
-        }
-      }
-    };
-
-    if (activateButton) {
-      activateButton.onclick = onActivateClick;
+    setSwitchState({ status: 'pending' });
+    try {
+      const result = await wallet.switchValidatorAction(scheme, isPaymasterSponsored);
+      setSwitchState({ status: 'success', txHash: result?.txHash, userOpHash: result?.userOpHash });
+      setTimeout(() => {
+        navigate('/send-transfer');
+      }, 2500);
+    } catch (err) {
+      console.error('Validator switch error:', err);
+      setSwitchState({ status: 'error', msg: err?.shortMessage || err?.message || 'Validator switch failed' });
     }
+  };
 
-    // Initialize initial state
-    window.selectScheme(currentScheme);
+  const showLow = isKeyLowWarning && scheme === 'pq' && reseed.status !== 'success';
+  const sigBadge = reseed.status === 'success' ? '16 / 16 (Batch #' + reseed.nextBatch + ')' : signaturesLeft + ' / 16 (Batch #' + keyBatch + ')';
+  const pqGas = gasEstimates?.pq;
+  const ecGas = gasEstimates?.ecdsa;
+  const estimate =
+    scheme === 'pq'
+      ? { base: '185,000', subsidy: isPaymasterSponsored ? '-185,000' : '0', net: isPaymasterSponsored ? '0.0000 QMS (sponsored)' : '0.000185 QMS' }
+      : { base: '21,000', subsidy: '0', net: '0.000021 QMS' };
 
-    return () => {
-      cleanupNav();
-      cleanupHeader();
-      window.selectEngine = undefined;
-      window.selectScheme = undefined;
-      window.togglePaymaster = undefined;
-      window.updateGasCalculations = undefined;
-      if (activateButton) activateButton.onclick = null;
-      if (cardReseedBtn) cardReseedBtn.onclick = null;
-      if (switchReseedBtn) switchReseedBtn.onclick = null;
-      if (warningReseedBtn) warningReseedBtn.onclick = null;
-    };
-  }, [
-    navigate,
-    wallet,
-    isConnected,
-    openModal,
-    activeValidator,
-    signaturesLeft,
-    keyBatch,
-    isKeyLowWarning,
-    reseedKeyAction,
-  ]);
+  return (
+    <Layout>
+      <div className="page">
+        <div className="container container-md">
+          <SetupStepper current={3} onGo={navigate} />
+          <div className="page-head row between" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <div>
+              <div className="eyebrow">Step 3 of 4 · Security</div>
+              <h1>Choose how you sign</h1>
+              <p>Pick the signature method that protects your smart account. Your address and funds stay the same when you switch.</p>
+            </div>
+            <div className="card-flat" style={{ minWidth: 240 }}>
+              <div className="label">Current protection</div>
+              <div style={{ fontWeight: 600, marginTop: 4 }} id="current-protection-title">
+                {isCurrentPq ? 'W-OTS+ (Winternitz OTS)' : 'ECDSA (secp256k1)'}
+              </div>
+              <div className="mt-8" id="current-protection-status">
+                {isCurrentPq ? <Badge tone="green" dot="">Quantum resistant</Badge> : <Badge tone="amber" dot="amber">Classical EVM</Badge>}
+              </div>
+            </div>
+          </div>
 
-  return <div ref={containerRef} dangerouslySetInnerHTML={{ __html: validatorSwitchHtml }} />;
+          {showLow && (
+            <div style={{ marginBottom: 20 }} id="pq-low-signatures-alert">
+              <Alert tone="warn" title={'Only ' + signaturesLeft + ' signatures left in batch #' + keyBatch}>
+                Reseed a fresh batch of 16 quantum-safe keys before you run out.
+                <div className="mt-8">
+                  <Button size="sm" variant="dark" id="warning-reseed-btn" loading={reseed.status === 'pending'} onClick={handleReseed}>
+                    Reseed key batch now
+                  </Button>
+                </div>
+              </Alert>
+            </div>
+          )}
+
+          <div className="card">
+            <h3>1. Select a security engine</h3>
+            <p className="text-muted mt-0">You can switch at any time, with no downtime.</p>
+            <div className="stack-sm">
+              <button type="button" id="card-mldsa" className={'option ' + (scheme === 'pq' ? 'selected' : '')} onClick={() => setScheme('pq')}>
+                <div className="option-head">
+                  <div>
+                    <div className="row-wrap" style={{ gap: 6 }}>
+                      <Badge tone="pink">Recommended</Badge>
+                      {isCurrentPq && <Badge tone="green">Active</Badge>}
+                    </div>
+                    <h3 className="mt-8">Quantum-safe W-OTS+</h3>
+                  </div>
+                  <span className="radio" />
+                </div>
+                <p className="text-muted mb-0">
+                  Hash-based signatures over keccak256, with 16 one-time signatures per batch. Resistant to Shor's quantum algorithm.
+                </p>
+                <div className="option-meta">
+                  <Badge>Fees: sponsored UserOp</Badge>
+                  <Badge>Protection: quantum-proof</Badge>
+                  <Badge tone={isKeyLowWarning && reseed.status !== 'success' ? 'red' : ''}>
+                    <span id="card-pq-signatures-badge">Signatures left: {sigBadge}</span>
+                  </Badge>
+                </div>
+              </button>
+
+              <button type="button" id="card-ecdsa" className={'option ' + (scheme === 'ecdsa' ? 'selected' : '')} onClick={() => setScheme('ecdsa')}>
+                <div className="option-head">
+                  <div>
+                    <div className="row-wrap" style={{ gap: 6 }}>
+                      <Badge>Classic</Badge>
+                      {!isCurrentPq && <Badge tone="green">Active</Badge>}
+                    </div>
+                    <h3 className="mt-8">Standard ECDSA</h3>
+                  </div>
+                  <span className="radio" />
+                </div>
+                <p className="text-muted mb-0">The classic Ethereum-style key. Familiar and cheap, but vulnerable to future quantum computers.</p>
+                <div className="option-meta">
+                  <Badge>Fees: standard gas</Badge>
+                  <Badge tone="amber">Protection: vulnerable to Shor's</Badge>
+                </div>
+              </button>
+
+              <button type="button" id="card-sphincs" className="option" disabled title="Coming soon">
+                <div className="option-head">
+                  <div>
+                    <Badge>Coming soon</Badge>
+                    <h3 className="mt-8">SLH-DSA / SPHINCS+ (stateless)</h3>
+                  </div>
+                  <span className="radio" />
+                </div>
+                <p className="text-muted mb-0">Stateless hash signatures for long-term cold storage. On the roadmap.</p>
+              </button>
+            </div>
+
+            <hr className="divider" />
+            <div className="row-wrap between">
+              <div>
+                <div style={{ fontWeight: 600 }}>Need fresh quantum-safe keys?</div>
+                <div className="text-muted">Reseeding creates a new batch of 16 one-time signatures.</div>
+              </div>
+              <Button variant="outline" icon="refresh" id="btn-card-reseed" loading={reseed.status === 'pending'} onClick={handleReseed}>
+                {reseed.status === 'pending' ? 'Reseeding…' : 'Reseed / rotate keys'}
+              </Button>
+            </div>
+            {reseed.status === 'success' && (
+              <div className="mt-16">
+                <Alert tone="success" title={'Key batch #' + reseed.nextBatch + ' generated'}>
+                  Signatures reset to 16 / 16.{' '}
+                  <a href={getExplorerTxUrl(reseed.txHash)} target="_blank" rel="noreferrer">View transaction ↗</a>
+                </Alert>
+              </div>
+            )}
+            {reseed.status === 'error' && (
+              <div className="mt-16">
+                <Alert tone="error" title="Reseed failed" onClose={() => setReseed({ status: 'idle' })}>{reseed.msg}</Alert>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-2 mt-24">
+            <div className="card">
+              <h3>2. Confirm the switch</h3>
+              <p className="text-muted mt-0">
+                You'll sign one UserOperation that calls setValidator on your smart account. No key migration needed.
+              </p>
+              <div className="kv">
+                <div className="kv-row"><span>Switch to</span><span>{scheme === 'pq' ? 'Quantum-safe W-OTS+' : 'Standard ECDSA'}</span></div>
+                <div className="kv-row"><span>Gas per signature</span><span id="metric-base">{estimate.base}</span></div>
+                <div className="kv-row"><span>Paymaster covers</span><span id="metric-subsidy">{estimate.subsidy}</span></div>
+                <div className="kv-row"><span>You pay (execution)</span><span id="metric-net">{estimate.net}</span></div>
+              </div>
+
+              <div id="switch-feedback-box" className="mt-16">
+                {switchState.status === 'pending' && (
+                  <Alert tone="pink" icon="wallet" title="Confirm in your wallet">Broadcasting the setValidator UserOperation…</Alert>
+                )}
+                {switchState.status === 'success' && (
+                  <Alert tone="success" title="Validator switch confirmed on QMS Testnet ✓">
+                    {switchState.txHash && (
+                      <div>
+                        Tx:{' '}
+                        <a id="switch-tx-link" href={getExplorerTxUrl(switchState.txHash)} target="_blank" rel="noreferrer" className="mono">
+                          {shortHash(switchState.txHash, 14, 8)} ↗
+                        </a>
+                      </div>
+                    )}
+                    {switchState.userOpHash && (
+                      <div>
+                        UserOp: <span className="mono" id="switch-userop-hash">{shortHash(switchState.userOpHash, 14, 8)}</span>
+                      </div>
+                    )}
+                    <div className="text-sm mt-8">Paymaster: sponsored UserOp (direct relay). Taking you to Send…</div>
+                  </Alert>
+                )}
+                {switchState.status === 'error' && (
+                  <Alert tone="error" title="Switch failed" onClose={() => setSwitchState({ status: 'idle' })}>
+                    <span id="switch-status-msg">{switchState.msg}</span>
+                  </Alert>
+                )}
+              </div>
+
+              <div className="stack-sm mt-16">
+                <Button
+                  size="lg"
+                  block
+                  arrow={switchState.status !== 'pending' && switchState.status !== 'success'}
+                  variant={switchState.status === 'success' ? 'success' : 'primary'}
+                  loading={switchState.status === 'pending'}
+                  disabled={switchState.status === 'success'}
+                  onClick={onActivateClick}
+                >
+                  {!isConnected
+                    ? 'Connect wallet to continue'
+                    : switchState.status === 'pending'
+                    ? 'Waiting for signature…'
+                    : switchState.status === 'success'
+                    ? 'Validator switch confirmed ✓'
+                    : switchState.status === 'error'
+                    ? 'Retry validator switch'
+                    : 'Activate selected security'}
+                </Button>
+                <Button variant="secondary" block onClick={() => navigate('/dashboard')}>Keep current settings</Button>
+              </div>
+            </div>
+
+            <div className="card">
+              <h3>Gas comparison</h3>
+              <p className="text-muted mt-0">Quantum-safe checks cost more gas because they run hash chains on-chain.</p>
+              <div className="kv">
+                <div className="kv-row"><span>ECDSA classic</span><span>{ecGas?.gasUnits || '21,000'} (~{ecGas?.costQms || '0.000021'} QMS)</span></div>
+                <div className="kv-row"><span>W-OTS+ hash-based</span><span>{pqGas?.gasUnits || '185,000'} (~{pqGas?.costQms || '0.000185'} QMS)</span></div>
+                <div className="kv-row"><span>Overhead</span><span>8.8x (67 hash chains)</span></div>
+                <div className="kv-row"><span>Paymaster</span><span>Sponsored UserOp (direct relay)</span></div>
+              </div>
+              <p className="text-muted text-xs mb-0 mt-16">
+                *Hash-based signatures execute 67 keccak256 hash chains on-chain, needing about 8.8x more gas than ECDSA. On this testnet the
+                paymaster sponsors the UserOp execution.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Layout>
+  );
 }

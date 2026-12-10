@@ -1,243 +1,264 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import createAccountHtml from './raw/create-account_body.html?raw';
-import { setupNavigation } from '../utils/navigation';
+import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
-import { syncHeaderWalletState } from '../utils/domWalletSync';
 import { getExplorerTxUrl } from '../contracts/addresses';
+import { Alert, Badge, Button, CopyButton, Icon, SetupStepper } from '../components/ui';
 
 export default function CreateAccountPage() {
-  const containerRef = useRef(null);
   const navigate = useNavigate();
   const wallet = useWallet();
-  const {
-    smartAccountAddress,
-    isConnected,
-    address,
-    openModal,
-    isAccountDeployed,
-    activeValidator,
-  } = wallet;
+  const { smartAccountAddress, isConnected, address, openModal, isAccountDeployed, activeValidator, isLegacyBricked } = wallet;
+
+  const [scheme, setScheme] = useState(activeValidator === 'ecdsa' ? 'ecdsa' : 'pq');
+  const [status, setStatus] = useState('idle'); // idle | pending | success | error
+  const [errorMsg, setErrorMsg] = useState('');
+  const [result, setResult] = useState(null);
+  const [logs, setLogs] = useState([
+    { tone: 'grey', msg: 'Ready to deploy your QuantumSafe smart account.' },
+    { tone: 'grey', msg: 'Pick your security above, then press Create smart account.' },
+  ]);
+  const logRef = useRef(null);
+
+  const log = (msg, tone = 'grey') => setLogs((l) => [...l, { msg, tone }]);
 
   useEffect(() => {
-    const root = containerRef.current;
-    if (!root) return;
+    setScheme(activeValidator === 'ecdsa' ? 'ecdsa' : 'pq');
+  }, [activeValidator]);
 
-    // 1. Setup standard nav clicks
-    const cleanupNav = setupNavigation(root, navigate);
-
-    // 2. Setup header wallet sync
-    const cleanupHeader = syncHeaderWalletState(root, wallet, navigate);
-
-    let currentScheme = activeValidator === 'ecdsa' ? 'ecdsa' : 'pq';
-
-    const consoleBox = root.querySelector('#status-console');
-    const log = (msg, colorClass = 'text-on-primary') => {
-      if (!consoleBox) return;
-      const p = document.createElement('p');
-      p.className = colorClass;
-      p.innerHTML = `&gt;&gt; ${msg}`;
-      consoleBox.appendChild(p);
-      consoleBox.scrollTop = consoleBox.scrollHeight;
-    };
-
-    // Update Owner display
-    const ownerDisplay = root.querySelector('#owner-address-display');
-    const ownerBadge = root.querySelector('#owner-status-badge');
-    const ownerDot = root.querySelector('#owner-dot');
-
-    if (ownerDisplay) {
-      if (isConnected && address) {
-        ownerDisplay.innerText = address;
-        if (ownerBadge) {
-          ownerBadge.innerText = '[ CONNECTED & READY ]';
-          ownerBadge.className = 'font-bold text-primary';
-        }
-        if (ownerDot) {
-          ownerDot.className = 'w-2.5 h-2.5 bg-secondary-container rounded-full animate-pulse';
-        }
-      } else {
-        ownerDisplay.innerHTML =
-          '<span class="text-error font-bold">No wallet connected. Click here to connect.</span>';
-        ownerDisplay.style.cursor = 'pointer';
-        ownerDisplay.onclick = () => openModal();
-        if (ownerBadge) {
-          ownerBadge.innerText = '[ DISCONNECTED ]';
-          ownerBadge.className = 'font-bold text-error';
-        }
-        if (ownerDot) {
-          ownerDot.className = 'w-2.5 h-2.5 bg-error rounded-full';
-        }
-      }
+  useEffect(() => {
+    if (isAccountDeployed && smartAccountAddress) {
+      log('Smart account verified on-chain at ' + smartAccountAddress, 'green');
+    } else if (isLegacyBricked && smartAccountAddress) {
+      log('Legacy notice: upgraded to a clean smart account (salt #1) at ' + smartAccountAddress, 'amber');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAccountDeployed, isLegacyBricked, smartAccountAddress]);
 
-    // Update predicted smart account address
-    const targetAddr = root.querySelector('#target-account-address');
-    if (targetAddr) {
-      targetAddr.innerText = smartAccountAddress || '0x...';
+  useEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
+  }, [logs]);
+
+  const chooseScheme = (s) => {
+    setScheme(s);
+    log('Selected security: ' + (s === 'pq' ? 'Post-Quantum Guard (W-OTS+)' : 'Standard EVM (ECDSA secp256k1)'));
+  };
+
+  const handleDeploy = async () => {
+    if (!isConnected) {
+      log('Wallet not connected. Opening wallet connection…', 'amber');
+      openModal();
+      return;
     }
+    setStatus('pending');
+    setErrorMsg('');
+    log('Connecting to account factory 0x95c9666200751695fDa00db6D41e22565464244C…');
+    log('Target validator: ' + (scheme === 'pq' ? 'HashBasedValidator (0x454a...)' : 'ECDSAValidator (0x932D...)'));
+    try {
+      log('Broadcasting createAccount to QMS Testnet (chain ID 19480). Confirm in your wallet.', 'pink');
+      const res = await wallet.deployAccountAction(scheme);
+      setResult(res);
+      setStatus('success');
+      log(
+        <>
+          Transaction mined.{' '}
+          <a href={getExplorerTxUrl(res.txHash)} target="_blank" rel="noreferrer">
+            Tx {res.txHash.slice(0, 14)}… ↗
+          </a>
+        </>,
+        'green'
+      );
+      log('Paymaster status: sponsored UserOp (direct relay)', 'green');
+      log('Smart account online: ' + res.accountAddress, 'green');
 
-    // Check if account already deployed on-chain
-    const alreadyDeployedBanner = root.querySelector('#already-deployed-banner');
-    if (alreadyDeployedBanner) {
-      if (isAccountDeployed) {
-        alreadyDeployedBanner.classList.remove('hidden');
-        log('STATUS: Smart account verified on-chain at ' + smartAccountAddress, 'text-secondary-container font-bold');
-      } else {
-        alreadyDeployedBanner.classList.add('hidden');
-        if (wallet.isLegacyBricked) {
-          log('LEGACY NOTICE: Upgraded to clean Smart Account (Salt #1) at ' + smartAccountAddress, 'text-secondary font-bold');
-        }
-      }
+      // Auto-advance after 2 seconds
+      setTimeout(() => {
+        navigate('/validator-switch');
+      }, 2000);
+    } catch (err) {
+      console.error('Deployment error:', err);
+      const msg = err?.shortMessage || err?.message || 'Deployment rejected or failed';
+      setErrorMsg(msg);
+      setStatus('error');
+      log('Error: ' + msg, 'red');
     }
+  };
 
-    // Validator selection cards
-    const cardPq = root.querySelector('#card-pq');
-    const cardEcdsa = root.querySelector('#card-ecdsa');
-    const pqCheck = root.querySelector('#pq-check');
-    const ecdsaCheck = root.querySelector('#ecdsa-check');
+  const predicted = isConnected ? smartAccountAddress || '' : '';
 
-    const updateSchemeUI = (scheme) => {
-      currentScheme = scheme;
-      if (scheme === 'pq') {
-        if (cardPq) {
-          cardPq.className =
-            'p-space-md border-2 border-primary bg-secondary-container/15 cursor-pointer transition-none relative group ring-2 ring-primary';
-        }
-        if (cardEcdsa) {
-          cardEcdsa.className =
-            'p-space-md border-2 border-primary bg-surface-container-low cursor-pointer hover:bg-surface-container transition-none relative group';
-        }
-        if (pqCheck) {
-          pqCheck.className =
-            'w-4 h-4 rounded-full border-2 border-primary bg-secondary-container flex items-center justify-center text-[10px] font-bold text-primary';
-        }
-        if (ecdsaCheck) {
-          ecdsaCheck.className =
-            'w-4 h-4 rounded-full border-2 border-primary/40 flex items-center justify-center text-[10px] font-bold text-transparent';
-        }
-        log('Selected Security Engine: <strong class="text-secondary-container">Post-Quantum Guard (W-OTS+)</strong>');
-      } else {
-        if (cardEcdsa) {
-          cardEcdsa.className =
-            'p-space-md border-2 border-primary bg-secondary-container/15 cursor-pointer transition-none relative group ring-2 ring-primary';
-        }
-        if (cardPq) {
-          cardPq.className =
-            'p-space-md border-2 border-primary bg-surface-container-low cursor-pointer hover:bg-surface-container transition-none relative group';
-        }
-        if (ecdsaCheck) {
-          ecdsaCheck.className =
-            'w-4 h-4 rounded-full border-2 border-primary bg-secondary-container flex items-center justify-center text-[10px] font-bold text-primary';
-        }
-        if (pqCheck) {
-          pqCheck.className =
-            'w-4 h-4 rounded-full border-2 border-primary/40 flex items-center justify-center text-[10px] font-bold text-transparent';
-        }
-        log('Selected Security Engine: <strong class="text-secondary-container">Standard EVM (ECDSA secp256k1)</strong>');
-      }
-    };
+  return (
+    <Layout>
+      <div className="page">
+        <div className="container container-md">
+          <SetupStepper current={isConnected ? 2 : 1} onGo={navigate} />
 
-    if (cardPq) {
-      cardPq.onclick = () => updateSchemeUI('pq');
-    }
-    if (cardEcdsa) {
-      cardEcdsa.onclick = () => updateSchemeUI('ecdsa');
-    }
+          <div className="page-head">
+            <div className="eyebrow">Step 2 of 4</div>
+            <h1>Create your smart account</h1>
+            <p>
+              Deploy your own smart account on QMS Testnet. Your connected wallet is the owner, and you can switch between classic and
+              quantum-safe security any time.
+            </p>
+          </div>
 
-    // Set initial selection
-    updateSchemeUI(currentScheme);
+          {isAccountDeployed && (
+            <div style={{ marginBottom: 20 }} id="already-deployed-banner">
+              <Alert tone="success" title="Your smart account is already live">
+                It's deployed and verified on QMS Testnet. You can change security or send a transfer.
+                <div className="row-wrap mt-8">
+                  <Button size="sm" variant="dark" onClick={() => navigate('/validator-switch')}>Choose security</Button>
+                  <Button size="sm" variant="secondary" onClick={() => navigate('/send-transfer')}>Send a transfer</Button>
+                </div>
+              </Alert>
+            </div>
+          )}
 
-    // Copy address button
-    const copyBtn = root.querySelector('#copy-addr-btn');
-    if (copyBtn) {
-      copyBtn.onclick = () => {
-        const addrToCopy = smartAccountAddress || targetAddr?.innerText || '';
-        if (addrToCopy && !addrToCopy.includes('...')) {
-          navigator.clipboard?.writeText(addrToCopy);
-          copyBtn.innerText = '[ COPIED! ]';
-          setTimeout(() => {
-            copyBtn.innerText = '[ COPY ]';
-          }, 1500);
-        }
-      };
-    }
+          <div className="card">
+            {/* 1. Owner */}
+            <div className="step-section">
+              <span className="step-badge">1</span>
+              <div className="grow">
+                <h3>Owner wallet</h3>
+                <p className="text-muted mt-0">This wallet controls your smart account and approves every change.</p>
+                {isConnected && address ? (
+                  <div className="row-wrap">
+                    <span className="addr" id="owner-address-display"><span className="dot" /> {address}</span>
+                    <Badge tone="green" id="owner-status-badge">Connected & ready</Badge>
+                  </div>
+                ) : (
+                  <div className="row-wrap">
+                    <Badge tone="red" dot="red">Not connected</Badge>
+                    <Button size="sm" icon="wallet" onClick={openModal}>Connect wallet</Button>
+                  </div>
+                )}
+              </div>
+            </div>
 
-    // Primary Deploy button handler
-    const deployBtn = root.querySelector('#deploy-btn');
-    const deployBtnText = root.querySelector('#deploy-btn-text');
-    const postDeployActions = root.querySelector('#post-deploy-actions');
+            {/* 2. Security */}
+            <div className="step-section">
+              <span className="step-badge">2</span>
+              <div className="grow">
+                <h3>Choose your security</h3>
+                <p className="text-muted mt-0">This picks how your transactions are signed. You can change it later.</p>
+                <div className="grid grid-2">
+                  <button type="button" id="card-pq" className={'option ' + (scheme === 'pq' ? 'selected' : '')} onClick={() => chooseScheme('pq')}>
+                    <div className="option-head">
+                      <div>
+                        <Badge tone="pink">Recommended</Badge>
+                        <h3 className="mt-8">Quantum-safe (W-OTS+)</h3>
+                      </div>
+                      <span className="radio" id="pq-check" />
+                    </div>
+                    <p className="text-muted mb-0">
+                      Winternitz one-time signatures over keccak256 hash chains. Resistant to Shor's algorithm and future quantum computers.
+                    </p>
+                    <div className="option-meta">
+                      <Badge>NIST level 1</Badge>
+                      <Badge>~185,000 gas</Badge>
+                    </div>
+                  </button>
+                  <button type="button" id="card-ecdsa" className={'option ' + (scheme === 'ecdsa' ? 'selected' : '')} onClick={() => chooseScheme('ecdsa')}>
+                    <div className="option-head">
+                      <div>
+                        <Badge>Classic</Badge>
+                        <h3 className="mt-8">Standard (ECDSA)</h3>
+                      </div>
+                      <span className="radio" id="ecdsa-check" />
+                    </div>
+                    <p className="text-muted mb-0">
+                      Normal secp256k1 signatures, like MetaMask. Cheapest gas, but not safe against future quantum computers.
+                    </p>
+                    <div className="option-meta">
+                      <Badge>Classical</Badge>
+                      <Badge>21,000 gas</Badge>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </div>
 
-    const handleDeploy = async () => {
-      if (!isConnected) {
-        log('WALLET NOT CONNECTED: Prompting Web3 connection...', 'text-secondary-container');
-        openModal();
-        return;
-      }
+            {/* 3. Review */}
+            <div className="step-section">
+              <span className="step-badge">3</span>
+              <div className="grow">
+                <h3>Review & create</h3>
+                <div className="kv">
+                  <div className="kv-row">
+                    <span>Your account address</span>
+                    <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                      <span className="mono text-sm break" id="target-account-address">{predicted || (isConnected ? '0x...' : 'Connect your wallet to see it')}</span>
+                      <CopyButton value={predicted} disabled={!predicted || predicted.includes('...')} />
+                    </span>
+                  </div>
+                  <div className="kv-row"><span>Factory contract</span><span className="mono">0x95c9...244C</span></div>
+                  <div className="kv-row"><span>Setup fee</span><span>Sponsored by paymaster</span></div>
+                  <div className="kv-row"><span>Network</span><span>QMS Testnet (19480)</span></div>
+                </div>
+                <p className="text-muted">This address is fixed in advance, so it's safe to share before the account is deployed.</p>
 
-      if (deployBtn) {
-        deployBtn.disabled = true;
-        deployBtn.classList.add('pointer-events-none', 'opacity-85');
-      }
-      if (deployBtnText) {
-        deployBtnText.innerText = '[ PROMPTING WALLET CONFIRMATION... ]';
-      }
+                {status === 'error' && (
+                  <div className="mt-16">
+                    <Alert tone="error" title="Couldn't create the account">{errorMsg}</Alert>
+                  </div>
+                )}
+                {status === 'success' && result && (
+                  <div className="mt-16" id="post-deploy-actions">
+                    <Alert tone="success" title="Smart account created">
+                      Live at <span className="mono">{result.accountAddress}</span>.{' '}
+                      <a href={getExplorerTxUrl(result.txHash)} target="_blank" rel="noreferrer">View transaction ↗</a>
+                      <div className="text-sm mt-8">Taking you to the security step…</div>
+                      <div className="row-wrap mt-8">
+                        <Button size="sm" variant="dark" onClick={() => navigate('/validator-switch')}>Continue to security</Button>
+                        <Button size="sm" variant="secondary" onClick={() => navigate('/dashboard')}>Go to dashboard</Button>
+                      </div>
+                    </Alert>
+                  </div>
+                )}
 
-      log('CONNECTING TO ACCOUNT FACTORY: 0x95c9666200751695fDa00db6D41e22565464244C...', 'text-on-primary');
-      log(`TARGET VALIDATOR: ${currentScheme === 'pq' ? 'HashBasedValidator (0x454a...)' : 'ECDSAValidator (0x932D...)'}`, 'text-on-primary');
+                <div className="mt-24">
+                  <Button
+                    size="lg"
+                    block
+                    arrow={status !== 'pending' && status !== 'success'}
+                    variant={status === 'success' ? 'success' : 'primary'}
+                    id="deploy-btn"
+                    loading={status === 'pending'}
+                    disabled={status === 'success'}
+                    onClick={handleDeploy}
+                  >
+                    <span id="deploy-btn-text">
+                      {!isConnected
+                        ? 'Connect wallet to continue'
+                        : status === 'pending'
+                        ? 'Confirm in your wallet…'
+                        : status === 'success'
+                        ? 'Smart account deployed ✓'
+                        : status === 'error'
+                        ? 'Try again'
+                        : 'Create smart account'}
+                    </span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
 
-      try {
-        log('BROADCASTING createAccount TO QMS TESTNET (CHAIN ID: 19480)...', 'text-secondary-container');
-        const result = await wallet.deployAccountAction(currentScheme);
-
-        log(`TRANSACTION MINED! <a href="${getExplorerTxUrl(result.txHash)}" target="_blank" class="underline text-secondary-container font-bold">TX: ${result.txHash.slice(0, 14)}...</a>`, 'text-secondary font-bold');
-        log(`PAYMASTER STATUS: <strong class="text-secondary font-bold">SPONSORED USEROP (DIRECT RELAY)</strong>`, 'text-secondary-container font-bold');
-        log(`SMART ACCOUNT ONLINE: <strong class="text-secondary-container">${result.accountAddress}</strong>`, 'text-secondary-container font-bold');
-        log(`EXPLORER LINK: <a href="${getExplorerTxUrl(result.txHash)}" target="_blank" class="underline text-on-primary font-bold">[ VIEW TX ON QMSSCAN ]</a>`, 'text-on-primary font-bold');
-
-        if (deployBtnText) {
-          deployBtnText.innerText = '[ SMART ACCOUNT DEPLOYED ON-CHAIN ✓ ]';
-        }
-        if (deployBtn) {
-          deployBtn.classList.remove('bg-secondary-container');
-          deployBtn.classList.add('bg-secondary', 'text-on-primary');
-        }
-
-        if (postDeployActions) {
-          postDeployActions.classList.remove('hidden');
-        }
-
-        // Auto-advance after 2 seconds
-        setTimeout(() => {
-          navigate('/validator-switch');
-        }, 2000);
-      } catch (err) {
-        console.error('Deployment error:', err);
-        const errMsg = err?.shortMessage || err?.message || 'Deployment rejected or failed';
-        log(`ERROR: ${errMsg}`, 'text-error font-bold');
-        if (deployBtnText) {
-          deployBtnText.innerText = '[ FAILED: CLICK TO RETRY DEPLOYMENT ]';
-        }
-        if (deployBtn) {
-          deployBtn.disabled = false;
-          deployBtn.classList.remove('pointer-events-none', 'opacity-85');
-        }
-      }
-    };
-
-    if (deployBtn) {
-      deployBtn.onclick = handleDeploy;
-    }
-
-    return () => {
-      cleanupNav();
-      cleanupHeader();
-      if (deployBtn) deployBtn.onclick = null;
-      if (cardPq) cardPq.onclick = null;
-      if (cardEcdsa) cardEcdsa.onclick = null;
-      if (copyBtn) copyBtn.onclick = null;
-    };
-  }, [navigate, wallet, smartAccountAddress, isConnected, address, openModal, isAccountDeployed, activeValidator]);
-
-  return <div ref={containerRef} dangerouslySetInnerHTML={{ __html: createAccountHtml }} />;
+          <div className="card mt-24">
+            <div className="card-title">
+              <h3>Activity</h3>
+              <span className="text-muted text-xs">Live progress of your setup</span>
+            </div>
+            <div className="log" ref={logRef} id="status-console">
+              {logs.map((l, i) => (
+                <div className="log-item" key={i}>
+                  <span className={'dot ' + (l.tone === 'grey' ? 'grey' : l.tone === 'green' ? '' : l.tone === 'red' ? 'red' : 'amber')} />
+                  <span>{l.msg}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </Layout>
+  );
 }

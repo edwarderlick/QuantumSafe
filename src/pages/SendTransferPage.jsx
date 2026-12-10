@@ -1,23 +1,18 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import sendTransferHtml from './raw/send-transfer_body.html?raw';
-import { setupNavigation } from '../utils/navigation';
-import { useWallet } from '../context/WalletContext';
-import { syncHeaderWalletState } from '../utils/domWalletSync';
 import { isAddress, getAddress } from 'viem';
-import { getExplorerTxUrl } from '../contracts/addresses';
+import Layout from '../components/Layout';
+import { useWallet } from '../context/WalletContext';
+import { getExplorerTxUrl, CONTRACT_ADDRESSES } from '../contracts/addresses';
+import { Alert, Badge, Button, CopyButton, Icon, SetupStepper, shortHash } from '../components/ui';
 
 export default function SendTransferPage() {
-  const containerRef = useRef(null);
   const navigate = useNavigate();
   const wallet = useWallet();
   const {
     isConnected,
-    shortAddress,
-    address,
     openModal,
     balance,
-    smartAccountAddress,
     shortSmartAddress,
     activeValidator,
     gasEstimates,
@@ -29,429 +24,361 @@ export default function SendTransferPage() {
     depositAction,
   } = wallet;
 
-  useEffect(() => {
-    const root = containerRef.current;
-    if (!root) return;
+  const [recipient, setRecipient] = useState('');
+  const [amount, setAmount] = useState('0.10');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState(null); // { title, msg, txHash }
+  const [receipt, setReceipt] = useState(null);
+  const [depositing, setDepositing] = useState(false);
+  const [depositMsg, setDepositMsg] = useState(null);
 
-    // 1. Navigation clicks
-    const cleanupNav = setupNavigation(root, navigate);
+  const isPq = activeValidator === 'pq';
+  const currentGasInfo = isPq ? gasEstimates.pq : gasEstimates.ecdsa;
+  const isPaymasterActive = true; // unchanged default: sponsored UserOp
+  const ticker = 'QMS';
+  const currentBalance = rawSmartAccountBalance || 0;
 
-    // 2. Header wallet sync
-    const cleanupHeader = syncHeaderWalletState(root, wallet, navigate);
+  const recTrim = recipient.trim();
+  const recValid = recTrim ? isAddress(recTrim, { strict: false }) : null;
+  const overBalance = parseFloat(amount || '0') > currentBalance;
 
-    let currentBalance = rawSmartAccountBalance || 0;
-    let selectedAssetTicker = 'QMS';
-    let isPaymasterActive = true;
-    let latestTxHash = '';
-    let latestUserOpHash = '';
+  const setQuickAmount = (fraction) => {
+    setAmount((currentBalance * fraction).toFixed(3));
+  };
 
-    const isPq = activeValidator === 'pq';
-    const currentGasInfo = isPq ? gasEstimates.pq : gasEstimates.ecdsa;
+  const handleDeposit = async () => {
+    setDepositing(true);
+    setDepositMsg(null);
+    try {
+      await depositAction('0.5');
+      setDepositMsg({ tone: 'success', text: 'Smart account funded with 0.5 QMS.' });
+    } catch (err) {
+      setDepositMsg({ tone: 'error', text: 'Deposit failed: ' + (err?.shortMessage || err?.message) });
+    } finally {
+      setDepositing(false);
+    }
+  };
 
-    // 3. Update top mode badges and summary review card
-    const summaryVal = root.querySelector('#summary-validator');
-    const summaryGas = root.querySelector('#summary-gas-cost');
-    const summaryOverhead = root.querySelector('#summary-gas-overhead');
-    const summarySigs = root.querySelector('#summary-signatures-remaining');
-    const topSigsCard = root.querySelector('.xl\\:justify-end .font-headline-md');
+  // ERC-4337 UserOp signing & dispatch (same checks and call as before)
+  const triggerTransactionSigning = async () => {
+    setError(null);
 
-    if (summaryVal) {
-      summaryVal.innerText = isPq ? 'W-OTS+ (Post-Quantum Ready)' : 'ECDSA (Classical EVM)';
-      summaryVal.className = isPq ? 'text-secondary-container font-bold' : 'text-primary font-bold';
+    if (!isConnected) {
+      openModal();
+      return;
     }
 
-    if (summaryGas) {
-      summaryGas.innerText = `${currentGasInfo.gasUnits} gas (~${currentGasInfo.costQms} QMS)`;
-    }
+    const amt = amount || '0.001';
 
-    if (summaryOverhead) {
-      summaryOverhead.innerText = currentGasInfo.overhead;
-    }
-
-    if (summarySigs) {
-      summarySigs.innerHTML = isPq
-        ? `${signaturesLeft} / 16 (Batch #${keyBatch}) ${
-            isKeyLowWarning ? '<span class="text-error font-bold">[ LOW ]</span>' : ''
-          }`
-        : 'Unlimited (Classical EVM)';
-    }
-
-    if (topSigsCard) {
-      topSigsCard.innerText = isPq
-        ? `${signaturesLeft} Signatures Left`
-        : 'Unlimited Signatures';
-    }
-
-    // Update real on-chain smart account balance displays
-    const availContainer = root.querySelector('#smart-account-available-amt');
-    if (availContainer) {
-      availContainer.innerText = smartAccountBalance || '0.0000 QMS';
-    }
-
-    const cardSmartBal = root.querySelector('#card-smart-balance-val');
-    if (cardSmartBal) {
-      cardSmartBal.innerText = smartAccountBalance || '0.0000 QMS';
-    }
-
-    const cardEoaBal = root.querySelector('#card-eoa-balance-val');
-    if (cardEoaBal) {
-      cardEoaBal.innerText = balance || '0.0000 QMS';
-    }
-
-    const cardSmartAddr = root.querySelector('#card-smart-addr-short');
-    if (cardSmartAddr) {
-      cardSmartAddr.innerText = shortSmartAddress || '0x...';
-    }
-
-    const depBtn = root.querySelector('#card-deposit-smart-btn');
-    if (depBtn) {
-      depBtn.onclick = async () => {
-        depBtn.disabled = true;
-        depBtn.innerText = '[ DEPOSITING 0.5 QMS... ]';
-        try {
-          await depositAction('0.5');
-          alert('Successfully funded Smart Account with 0.5 QMS!');
-        } catch (err) {
-          alert(`Deposit failed: ${err?.shortMessage || err?.message}`);
-        } finally {
-          depBtn.disabled = false;
-          depBtn.innerText = '[ + DEPOSIT 0.5 QMS ]';
-        }
-      };
-    }
-
-    window.selectAsset = function (ticker, balanceStr, subtitle) {
-      selectedAssetTicker = ticker;
-      currentBalance = ticker === 'QMS' ? rawSmartAccountBalance : parseFloat(balanceStr.replace(',', ''));
-
-      const activeTickerEl = root.querySelector('#active-asset-ticker');
-      if (activeTickerEl) activeTickerEl.innerText = ticker;
-
-      const summaryTickerEl = root.querySelector('#summary-ticker');
-      if (summaryTickerEl) summaryTickerEl.innerText = ticker;
-
-      const indicatorLabel = root.querySelector('#asset-indicator-label');
-      if (indicatorLabel) indicatorLabel.innerText = 'Asset: ' + ticker + ' (' + subtitle + ')';
-
-      // Reset asset buttons
-      ['btn-asset-qms', 'btn-asset-usdc', 'btn-asset-wbtc'].forEach((id) => {
-        const btn = root.querySelector('#' + id);
-        if (btn) {
-          btn.classList.remove('bg-primary', 'text-on-primary');
-          btn.classList.add('bg-surface-container-low', 'text-primary');
-        }
+    if (parseFloat(amt) > rawSmartAccountBalance) {
+      setError({
+        title: 'Not enough in your smart account',
+        msg:
+          'Your smart account holds ' + smartAccountBalance + ', but you want to send ' + amt + ' QMS. Transfers come from the smart account, not ' +
+          'your MetaMask wallet. Add funds first with "Deposit 0.5 QMS".',
       });
+      return;
+    }
 
-      const activeBtn = root.querySelector('#btn-asset-' + ticker.toLowerCase());
-      if (activeBtn) {
-        activeBtn.classList.remove('bg-surface-container-low');
-        activeBtn.classList.add('bg-primary', 'text-on-primary');
-      }
-    };
-
-    window.setQuickAmount = function (fraction) {
-      const computed = (currentBalance * fraction).toFixed(3);
-      const input = root.querySelector('#transfer-amount-input');
-      if (input) input.value = computed;
-      const summaryAmt = root.querySelector('#summary-amount');
-      if (summaryAmt) summaryAmt.innerText = computed;
-    };
-
-    window.togglePaymaster = function (isActive) {
-      isPaymasterActive = isActive;
-    };
-
-    window.openReceiptModal = function (txHash, amt, rec, userOpHash, actualGasUsed) {
-      const tickerEl = root.querySelector('#active-asset-ticker');
-      const ticker = tickerEl?.innerText || 'QMS';
-
-      const modalAmt = root.querySelector('#modal-receipt-amount');
-      if (modalAmt) modalAmt.innerText = amt + ' ' + ticker;
-
-      let estUsd = (parseFloat(amt) * 0.15).toLocaleString('en-US', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
+    if (isPq && signaturesLeft <= 0) {
+      setError({
+        title: 'Out of quantum-safe signatures',
+        msg: 'All 16 signatures in this W-OTS+ key batch are used. Reseed a fresh batch on the Security or Settings page.',
       });
-      const modalFiat = root.querySelector('#modal-receipt-fiat');
-      if (modalFiat) modalFiat.innerText = '(~$' + estUsd + ' USD)';
+      return;
+    }
 
-      const modalRec = root.querySelector('#modal-receipt-recipient');
-      if (modalRec) modalRec.innerText = rec;
+    if (!recTrim) {
+      setError({ title: 'Add a recipient', msg: 'Enter the 0x address you want to send to (for example 0x1234...5678).' });
+      return;
+    }
 
-      latestTxHash = txHash || '';
-      latestUserOpHash = userOpHash || '';
+    if (!isAddress(recTrim, { strict: false })) {
+      setError({ title: 'That address looks wrong', msg: '"' + recTrim + '" is not a valid 42-character 0x address.' });
+      return;
+    }
 
-      const modalTxHashEl = root.querySelector('#modal-tx-hash');
-      if (modalTxHashEl && txHash) {
-        modalTxHashEl.innerText = `${txHash.slice(0, 14)}...${txHash.slice(-8)}`;
-      }
+    const normalizedRecipient = getAddress(recTrim.toLowerCase());
+    const sigsBefore = signaturesLeft;
 
-      const modalTxLink = root.querySelector('#modal-view-tx-link');
-      if (modalTxLink && txHash) {
-        modalTxLink.href = getExplorerTxUrl(txHash);
-      }
+    setSending(true);
+    try {
+      const result = await wallet.sendTransferAction({
+        recipient: normalizedRecipient,
+        amount: amt,
+        usePaymaster: isPaymasterActive,
+      });
+      setReceipt({
+        txHash: result.txHash,
+        userOpHash: result.userOpHash,
+        actualGasUsed: result.actualGasUsed,
+        amount: amt,
+        recipient: normalizedRecipient,
+        expended: isPq
+          ? 'Leaf consumed — ' + Math.max(0, sigsBefore - 1) + ' signatures remaining in Batch #' + keyBatch
+          : 'Classical secp256k1 signature — unlimited remaining',
+      });
+    } catch (err) {
+      console.error('Transfer execution error:', err);
+      const errMsg = err?.shortMessage || err?.message || 'Transfer failed';
+      const isRevert = err?.isUserOpReverted || errMsg.includes('reverted');
+      setError({
+        title: isRevert ? 'UserOp reverted on-chain (inner call failed)' : 'Transaction failed',
+        msg: errMsg,
+        txHash: err?.txHash,
+      });
+    } finally {
+      setSending(false);
+    }
+  };
 
-      const modalUserOpEl = root.querySelector('#modal-userop-hash');
-      if (modalUserOpEl && userOpHash) {
-        modalUserOpEl.innerText = `${userOpHash.slice(0, 14)}...${userOpHash.slice(-8)}`;
-      }
+  const closeReceipt = () => {
+    setReceipt(null);
+    navigate('/dashboard');
+  };
 
-      const modalExpendedOts = root.querySelector('#modal-expended-ots');
-      if (modalExpendedOts) {
-        modalExpendedOts.innerText = isPq
-          ? `Leaf consumed — ${Math.max(0, signaturesLeft - 1)} signatures remaining in Batch #${keyBatch}`
-          : 'Classical secp256k1 signature — unlimited remaining';
-      }
-
-      const modalMeasuredGas = root.querySelector('#modal-measured-gas');
-      if (modalMeasuredGas) {
-        modalMeasuredGas.innerText = actualGasUsed
-          ? `${Number(actualGasUsed).toLocaleString()} gas (Mined on-chain)`
-          : (isPq ? '185,000 gas (~8.8x)' : '21,000 gas');
-      }
-
-      // Also connect modal bottom action button
-      const explorerBtn = Array.from(root.querySelectorAll('#tx-receipt-modal button')).find((b) =>
-        b.textContent.includes('VIEW ON EXPLORER')
-      );
-      if (explorerBtn && txHash) {
-        explorerBtn.onclick = () => window.open(getExplorerTxUrl(txHash), '_blank');
-      }
-
-      const copyUserOpBtn = root.querySelector('#modal-copy-userop-btn');
-      if (copyUserOpBtn && userOpHash) {
-        copyUserOpBtn.onclick = () => {
-          navigator.clipboard?.writeText(userOpHash);
-          copyUserOpBtn.innerText = '[ COPIED! ]';
-          setTimeout(() => {
-            copyUserOpBtn.innerText = '[ COPY ]';
-          }, 1500);
-        };
-      }
-
-      const modal = root.querySelector('#tx-receipt-modal');
-      if (modal) modal.classList.remove('hidden');
-    };
-
-    window.closeReceiptModal = function () {
-      const modal = root.querySelector('#tx-receipt-modal');
-      if (modal) modal.classList.add('hidden');
-      navigate('/dashboard');
-    };
-
-    window.copyProofDigest = function (btn) {
-      const digestToCopy = latestTxHash || '0x238fcCE01e9dC3279C0b0868fCfb2cA3e1Ed2152';
-      navigator.clipboard?.writeText(digestToCopy);
-      if (btn) {
-        const prev = btn.innerText;
-        btn.innerText = '[ COPIED! ]';
-        setTimeout(() => {
-          btn.innerText = prev;
-        }, 1500);
-      }
-    };
-
-    window.printDispatchTicket = function () {
-      window.print();
-    };
-
-    // REAL ERC-4337 USEROP SIGNING & DISPATCH
-    window.triggerTransactionSigning = async function () {
-      const btn = root.querySelector('#broadcast-cta-button');
-      if (!btn) return;
-
-      const errBanner = root.querySelector('#userop-error-banner');
-      if (errBanner) {
-        errBanner.classList.add('hidden');
-        errBanner.innerHTML = '';
-      }
-
-      if (!isConnected) {
-        openModal();
-        return;
-      }
-
-      const amtInput = root.querySelector('#transfer-amount-input');
-      const amount = amtInput?.value || '0.001';
-
-      if (parseFloat(amount) > rawSmartAccountBalance) {
-        if (errBanner) {
-          errBanner.classList.remove('hidden');
-          errBanner.innerHTML = `
-            <div class="text-error font-bold uppercase">[ INSUFFICIENT SMART ACCOUNT BALANCE ]</div>
-            <div class="text-[11px] text-primary mt-1">Your Smart Account currently holds <strong>${smartAccountBalance}</strong>, but you requested to transfer <strong>${amount} QMS</strong>. In Account Abstraction, funds are sent directly from your Smart Account contract. Please fund it first.</div>
-          `;
-        }
-        alert(
-          `Insufficient Smart Account Balance!\n\nYour Smart Account has: ${smartAccountBalance}\nRequested transfer: ${amount} QMS\n\nIn ERC-4337 Account Abstraction, transfers are executed directly by your Smart Account contract, not your MetaMask wallet.\n\nPlease click "[ + DEPOSIT 0.5 QMS ]" above to fund your Smart Account before sending.`
-        );
-        return;
-      }
-
-      if (isPq && signaturesLeft <= 0) {
-        alert(
-          `Post-Quantum One-Time Signatures Depleted!\n\nAll 16 signatures in the current W-OTS+ key batch have been consumed.\n\nPlease click "Reseed Key Batch" on the Validator Switch or Settings page to activate a fresh tree.`
-        );
-        return;
-      }
-
-      const recInput = root.querySelector('#recipient-input');
-      const recipient = recInput?.value?.trim();
-
-      if (!recipient) {
-        alert('Missing Recipient:\n\nPlease enter a recipient 20-byte EVM address starting with "0x" (e.g. 0x1234...5678).');
-        return;
-      }
-
-      if (!isAddress(recipient, { strict: false })) {
-        alert(
-          `Invalid Recipient Address: "${recipient}"\n\nRecipient must be a valid 42-character hexadecimal EVM address starting with "0x".`
-        );
-        return;
-      }
-
-      const normalizedRecipient = getAddress(recipient.toLowerCase());
-
-      btn.disabled = true;
-      btn.classList.add('pointer-events-none');
-      btn.innerHTML = isPq
-        ? '<span class="animate-pulse">[ GENERATING W-OTS+ LOCAL SIGNATURE (2,304 BYTES)... ]</span>'
-        : '<span class="animate-pulse">[ PROMPTING METAMASK: SIGN USEROP... ]</span>';
-
-      try {
-        const result = await wallet.sendTransferAction({
-          recipient: normalizedRecipient,
-          amount,
-          usePaymaster: isPaymasterActive,
-        });
-
-        btn.innerHTML =
-          '<span class="text-secondary font-bold">[ USEROP MINED ON QMS TESTNET! ]</span>';
-
-        window.openReceiptModal(
-          result.txHash,
-          amount,
-          normalizedRecipient,
-          result.userOpHash,
-          result.actualGasUsed
-        );
-      } catch (err) {
-        console.error('Transfer execution error:', err);
-        const errMsg = err?.shortMessage || err?.message || 'Transfer failed';
-        
-        if (errBanner) {
-          errBanner.classList.remove('hidden');
-          const isRevert = err?.isUserOpReverted || errMsg.includes('reverted');
-          errBanner.innerHTML = `
-            <div class="space-y-1">
-              <div class="text-error font-bold tracking-wide flex items-center gap-1">
-                <span>[ ✕ ${isRevert ? 'USEROP REVERTED ON-CHAIN (INNER CALL FAILED)' : 'TRANSACTION FAILED'} ]</span>
-              </div>
-              <div class="text-[11px] text-primary font-mono leading-relaxed">${errMsg}</div>
-              ${err?.txHash ? `<div class="pt-1"><a href="${getExplorerTxUrl(err.txHash)}" target="_blank" class="underline text-error font-bold">[ VIEW REVERTED TRANSACTION ON QMSSCAN ↗ ]</a></div>` : ''}
+  return (
+    <Layout>
+      <div className="page">
+        <div className="container">
+          <SetupStepper current={4} onGo={navigate} />
+          <div className="page-head row between" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <div>
+              <div className="eyebrow">Step 4 of 4 · Send</div>
+              <h1>Send QMS</h1>
+              <p>Enter who to pay and how much. We'll sign it {isPq ? 'with your quantum-safe key' : 'with your wallet'} and show you the receipt.</p>
             </div>
-          `;
-        }
+            <div className="row-wrap">
+              <Badge tone={isPq ? 'green' : 'amber'} dot={isPq ? '' : 'amber'}>{isPq ? 'Quantum-safe signing' : 'Classic signing'}</Badge>
+              <Badge>{isPq ? signaturesLeft + ' signatures left' : 'Unlimited signatures'}</Badge>
+            </div>
+          </div>
 
-        btn.innerHTML =
-          '<span class="text-error font-bold">[ ✕ USEROP FAILED / REVERTED ]</span>';
-        alert(`UserOp Execution Error:\n\n${errMsg}`);
-      } finally {
-        btn.disabled = false;
-        btn.classList.remove('pointer-events-none');
-      }
-    };
+          <div className="grid grid-main">
+            <div className="stack">
+              {/* Funding */}
+              <div className="card card-pink" id="smart-account-funding-card">
+                <div className="row-wrap between">
+                  <div>
+                    <div className="label">Smart account balance</div>
+                    <div className="stat-value" style={{ fontSize: 40 }} id="card-smart-balance-val">{smartAccountBalance || '0.0000 QMS'}</div>
+                    <div className="text-muted mt-8">
+                      Sent from your smart account (<span className="mono" id="card-smart-addr-short">{shortSmartAddress || '0x...'}</span>). Your
+                      wallet has <strong id="card-eoa-balance-val">{balance || '0.0000 QMS'}</strong>.
+                    </div>
+                  </div>
+                  <Button variant="outline" icon="plus" id="card-deposit-smart-btn" loading={depositing} onClick={handleDeposit}>
+                    {depositing ? 'Depositing 0.5 QMS…' : 'Deposit 0.5 QMS'}
+                  </Button>
+                </div>
+                {depositMsg && (
+                  <div className="mt-16">
+                    <Alert tone={depositMsg.tone} onClose={() => setDepositMsg(null)}>{depositMsg.text}</Alert>
+                  </div>
+                )}
+              </div>
 
-    // Dynamic input sync
-    const amtInput = root.querySelector('#transfer-amount-input');
-    const onAmtInput = (e) => {
-      const val = e.target.value || '0.00';
-      const summaryAmt = root.querySelector('#summary-amount');
-      if (summaryAmt) summaryAmt.innerText = val;
+              <div className="card">
+                {/* Recipient */}
+                <div className="field">
+                  <label className="field-label" htmlFor="recipient-input">1. Recipient address</label>
+                  <input
+                    id="recipient-input"
+                    className={'input mono ' + (recValid === true ? 'ok' : recValid === false ? 'bad' : '')}
+                    type="text"
+                    placeholder="0x…"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={recipient}
+                    onChange={(e) => setRecipient(e.target.value)}
+                  />
+                  <span className="field-help" id="resolved-badge">
+                    {recValid === null && 'Paste a 0x wallet address (42 characters).'}
+                    {recValid === true && <span className="text-green">✓ Valid address</span>}
+                    {recValid === false && <span className="text-red">This doesn't look like a valid 0x address yet.</span>}
+                  </span>
+                </div>
 
-      const errBanner = root.querySelector('#userop-error-banner');
-      if (parseFloat(val) > (rawSmartAccountBalance || 0)) {
-        if (errBanner) {
-          errBanner.classList.remove('hidden');
-          errBanner.innerHTML = `
-            <div class="text-error font-bold tracking-wide">[ ⚠ AMOUNT EXCEEDS SMART ACCOUNT BALANCE ]</div>
-            <div class="text-[11px] text-primary mt-0.5">Smart Account holds <strong>${smartAccountBalance}</strong>, requested <strong>${val} QMS</strong>. The inner call will revert if submitted.</div>
-          `;
-        }
-      } else if (errBanner && !errBanner.innerHTML.includes('REVERTED')) {
-        errBanner.classList.add('hidden');
-      }
-    };
-    if (amtInput) amtInput.addEventListener('input', onAmtInput);
+                <hr className="divider" />
 
-    const recInput = root.querySelector('#recipient-input');
-    const onRecInput = (e) => {
-      const val = e.target.value?.trim() || '';
-      const summaryRec = root.querySelector('#summary-recipient');
-      if (summaryRec) {
-        summaryRec.innerText = val
-          ? (val.length > 18 ? `${val.slice(0, 10)}...${val.slice(-6)}` : val)
-          : 'Not set (0x...)';
-      }
+                {/* Amount */}
+                <div className="field">
+                  <div className="row between">
+                    <label className="field-label" htmlFor="transfer-amount-input">2. Amount</label>
+                    <span className="text-muted">
+                      Available: <strong id="smart-account-available-amt">{smartAccountBalance || '0.0000 QMS'}</strong>
+                    </span>
+                  </div>
+                  <div className="input-wrap">
+                    <input
+                      id="transfer-amount-input"
+                      className={'input input-amount ' + (overBalance ? 'bad' : '')}
+                      type="number"
+                      min="0"
+                      step="any"
+                      placeholder="0.00"
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                    />
+                    <span className="input-suffix" id="active-asset-ticker">{ticker}</span>
+                  </div>
+                  <div className="chips">
+                    {[0.25, 0.5, 0.75].map((f) => (
+                      <button type="button" key={f} className="chip" onClick={() => setQuickAmount(f)}>{f * 100}%</button>
+                    ))}
+                    <button type="button" className="chip" onClick={() => setQuickAmount(1)}>Max</button>
+                  </div>
+                  {overBalance && (
+                    <Alert tone="warn" title="Amount is more than your smart account balance">
+                      Smart account holds <strong>{smartAccountBalance}</strong>, you entered <strong>{amount || '0'} QMS</strong>. The transfer would
+                      fail, so deposit more first.
+                    </Alert>
+                  )}
+                </div>
 
-      const resolvedText = root.querySelector('#resolved-target-text');
-      const resolvedBadge = root.querySelector('#resolved-badge');
-      if (resolvedText && resolvedBadge) {
-        if (!val) {
-          resolvedText.innerText = 'Awaiting 0x address...';
-          resolvedBadge.innerText = '20-BYTE EVM';
-          resolvedBadge.className = 'bg-surface-container-high text-primary px-space-xs font-bold border border-primary';
-        } else if (isAddress(val, { strict: false })) {
-          resolvedText.innerText = val;
-          resolvedBadge.innerText = '✓ VALID 20-BYTE';
-          resolvedBadge.className = 'bg-secondary-container text-on-secondary-fixed px-space-xs font-bold border border-primary';
-        } else {
-          resolvedText.innerText = val;
-          resolvedBadge.innerText = 'INVALID FORMAT';
-          resolvedBadge.className = 'bg-error text-white px-space-xs font-bold border border-primary';
-        }
-      }
-    };
-    if (recInput) {
-      recInput.addEventListener('input', onRecInput);
-      if (recInput.value) {
-        onRecInput({ target: recInput });
-      }
-    }
+                <hr className="divider" />
+                <p className="text-muted mt-0">
+                  <Icon name="lock" size={14} className="inline" /> Testnet prototype: W-OTS+ private seeds are kept in this browser's storage.
+                </p>
+              </div>
+            </div>
 
-    return () => {
-      cleanupNav();
-      cleanupHeader();
-      window.selectAsset = undefined;
-      window.setQuickAmount = undefined;
-      window.togglePaymaster = undefined;
-      window.openReceiptModal = undefined;
-      window.closeReceiptModal = undefined;
-      window.copyProofDigest = undefined;
-      window.printDispatchTicket = undefined;
-      window.triggerTransactionSigning = undefined;
-      if (amtInput) amtInput.removeEventListener('input', onAmtInput);
-      if (recInput) recInput.removeEventListener('input', onRecInput);
-    };
-  }, [
-    navigate,
-    wallet,
-    isConnected,
-    shortAddress,
-    address,
-    openModal,
-    balance,
-    smartAccountAddress,
-    shortSmartAddress,
-    activeValidator,
-    gasEstimates,
-    signaturesLeft,
-    keyBatch,
-    isKeyLowWarning,
-    smartAccountBalance,
-    rawSmartAccountBalance,
-    depositAction,
-  ]);
+            {/* Review */}
+            <div className="stack">
+              <div className="card">
+                <h3>3. Review & send</h3>
+                <div className="kv">
+                  <div className="kv-row"><span>You send</span><span><strong id="summary-amount">{amount || '0.00'}</strong> <span id="summary-ticker">{ticker}</span></span></div>
+                  <div className="kv-row">
+                    <span>To</span>
+                    <span className={recTrim ? 'mono text-sm' : 'text-muted'} id="summary-recipient">
+                      {recTrim ? (recTrim.length > 18 ? recTrim.slice(0, 10) + '...' + recTrim.slice(-6) : recTrim) : 'Not set'}
+                    </span>
+                  </div>
+                  <div className="kv-row"><span>Signed with</span><span id="summary-validator">{isPq ? 'W-OTS+ (post-quantum)' : 'ECDSA (classic)'}</span></div>
+                  <div className="kv-row"><span>Computation gas</span><span id="summary-gas-cost">{currentGasInfo.gasUnits} gas (~{currentGasInfo.costQms} QMS)</span></div>
+                  <div className="kv-row"><span>Gas overhead</span><span id="summary-gas-overhead" className="text-sm">{currentGasInfo.overhead}</span></div>
+                  <div className="kv-row"><span>Fees</span><span>Paymaster-sponsored UserOp</span></div>
+                  <div className="kv-row">
+                    <span>Signatures left</span>
+                    <span id="summary-signatures-remaining">
+                      {isPq ? (
+                        <>
+                          {signaturesLeft} / 16 (Batch #{keyBatch}) {isKeyLowWarning && <Badge tone="red">Low</Badge>}
+                        </>
+                      ) : (
+                        'Unlimited (Classical EVM)'
+                      )}
+                    </span>
+                  </div>
+                </div>
 
-  return <div ref={containerRef} dangerouslySetInnerHTML={{ __html: sendTransferHtml }} />;
+                {error && (
+                  <div className="mt-16" id="userop-error-banner">
+                    <Alert tone="error" title={error.title} onClose={() => setError(null)}>
+                      <span className="text-sm">{error.msg}</span>
+                      {error.txHash && (
+                        <div className="mt-8">
+                          <a href={getExplorerTxUrl(error.txHash)} target="_blank" rel="noreferrer">View reverted transaction on QMSScan ↗</a>
+                        </div>
+                      )}
+                    </Alert>
+                  </div>
+                )}
+
+                <div className="mt-24">
+                  <Button size="lg" block arrow={!sending} id="broadcast-cta-button" loading={sending} onClick={triggerTransactionSigning}>
+                    {!isConnected
+                      ? 'Connect wallet to send'
+                      : sending
+                      ? isPq
+                        ? 'Signing with W-OTS+ (2,304 bytes)…'
+                        : 'Confirm in MetaMask…'
+                      : 'Confirm & send'}
+                  </Button>
+                  <p className="text-muted text-xs center mt-8 mb-0">
+                    {isPq ? 'Your post-quantum signature is generated locally on this device.' : 'You will confirm the UserOp in your wallet.'}
+                  </p>
+                </div>
+                <p className="text-muted text-xs mt-16 mb-0">
+                  *Testnet direct relay: your wallet broadcasts handleOps (outer gas paid by the caller); the paymaster contract sponsors the inner
+                  UserOp execution.
+                </p>
+              </div>
+
+              <details className="disclosure">
+                <summary>What happens when I press send?</summary>
+                <div className="disclosure-body text-body text-sm stack-sm">
+                  <div><strong>1. Sign.</strong> {isPq ? 'A one-time W-OTS+ key signs your transfer locally.' : 'Your wallet signs the UserOp with ECDSA.'}</div>
+                  <div><strong>2. Submit.</strong> The signed UserOperation goes to the EntryPoint ({CONTRACT_ADDRESSES.entryPoint.slice(0, 6)}...{CONTRACT_ADDRESSES.entryPoint.slice(-4)}).</div>
+                  <div><strong>3. Settle.</strong> Your smart account sends the QMS, and the paymaster sponsors the execution gas.</div>
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {receipt && (
+        <div className="modal-backdrop" id="tx-receipt-modal">
+          <div className="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="receipt-title">
+            <div className="modal-head">
+              <span />
+              <button type="button" className="close-btn" onClick={closeReceipt} aria-label="Close">
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+            <div className="center">
+              <div className="success-check"><Icon name="check" size={30} stroke={3} /></div>
+              <h2 id="receipt-title" style={{ fontSize: 28, margin: 0 }}>Sent!</h2>
+              <div className="stat-value mt-8" style={{ fontSize: 44 }} id="modal-receipt-amount">
+                {receipt.amount}<span className="stat-unit">{ticker}</span>
+              </div>
+              <p className="text-muted mt-8">Mined on QMS Testnet{isPq ? ', signed with your quantum-safe key' : ''}.</p>
+            </div>
+            <div className="card-soft kv mt-16" style={{ padding: '6px 18px' }}>
+              <div className="kv-row"><span>To</span><span className="mono text-xs break" id="modal-receipt-recipient">{receipt.recipient}</span></div>
+              <div className="kv-row"><span>Network fee</span><span>Sponsored UserOp (BasicPaymaster)</span></div>
+              <div className="kv-row">
+                <span>Gas used</span>
+                <span id="modal-measured-gas">
+                  {receipt.actualGasUsed ? Number(receipt.actualGasUsed).toLocaleString() + ' gas (mined on-chain)' : isPq ? '185,000 gas (~8.8x)' : '21,000 gas'}
+                </span>
+              </div>
+              <div className="kv-row"><span>Key used</span><span className="text-sm" id="modal-expended-ots">{receipt.expended}</span></div>
+              {receipt.txHash && (
+                <div className="kv-row">
+                  <span>Tx hash</span>
+                  <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                    <a className="mono text-sm text-pink" id="modal-view-tx-link" href={getExplorerTxUrl(receipt.txHash)} target="_blank" rel="noreferrer">
+                      <span id="modal-tx-hash">{shortHash(receipt.txHash, 14, 8)}</span> ↗
+                    </a>
+                    <CopyButton value={receipt.txHash} />
+                  </span>
+                </div>
+              )}
+              {receipt.userOpHash && (
+                <div className="kv-row">
+                  <span>UserOp hash</span>
+                  <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                    <span className="mono text-sm" id="modal-userop-hash">{shortHash(receipt.userOpHash, 14, 8)}</span>
+                    <CopyButton value={receipt.userOpHash} />
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className="stack-sm mt-16">
+              {receipt.txHash && (
+                <Button block arrow onClick={() => window.open(getExplorerTxUrl(receipt.txHash), '_blank')}>View on explorer</Button>
+              )}
+              <div className="row">
+                <Button variant="secondary" block icon="printer" onClick={() => window.print()}>Print receipt</Button>
+                <Button variant="secondary" block onClick={closeReceipt}>Done</Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </Layout>
+  );
 }
