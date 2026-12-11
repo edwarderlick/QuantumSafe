@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useWallet } from '../context/WalletContext';
 import { Icon, Badge, Alert, Button, WalletLogo, WalletLogoRow, LiveNet, detectInjectedWallet } from './ui';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -105,7 +106,7 @@ export default function WalletModal() {
     closeModal();
   };
 
-  return (
+  return createPortal(
     <AnimatePresence>
     {isModalOpen && (
     <motion.div
@@ -275,6 +276,7 @@ export default function WalletModal() {
       </motion.div>
     </motion.div>
     )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }

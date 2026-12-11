@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Icon } from './ui';
 import { QuantumLoader, SuccessBurst, ErrorMark, TxSteps, EASE } from '../motion';
@@ -15,7 +16,7 @@ export default function TxModal({ open, status = 'pending', steps = [], stage = 
     return () => window.removeEventListener('keydown', onKey);
   }, [open, status, onClose]);
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -77,6 +78,7 @@ export default function TxModal({ open, status = 'pending', steps = [], stage = 
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }
