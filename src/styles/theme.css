@@ -40,7 +40,11 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { text-rendering: optimizeLegibility; }
+html {
+  text-rendering: optimizeLegibility;
+  /* Default layout matches Chrome 90% zoom at the browser's 100% setting. */
+  zoom: 0.9;
+}
 html, body { margin: 0; padding: 0; overflow-x: clip; }
 body {
   background:
