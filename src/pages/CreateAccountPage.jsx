@@ -2,15 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
-import { getExplorerTxUrl } from '../contracts/addresses';
-import { Alert, Badge, Button, CopyButton, Icon, SetupStepper } from '../components/ui';
+import { getExplorerTxUrl, getExplorerAddressUrl, CONTRACT_ADDRESSES } from '../contracts/addresses';
+import { Alert, Badge, Button, CopyButton, Icon, SetupStepper, WalletLogo, WalletLogoRow, LiveNet, detectInjectedWallet } from '../components/ui';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Stagger, StaggerItem, TxSteps, SuccessBurst, ErrorMark, useTxStages, SPRING, EASE } from '../motion';
+import { PageAura } from '../components/Atmosphere';
 
 export default function CreateAccountPage() {
   const navigate = useNavigate();
   const wallet = useWallet();
-  const { smartAccountAddress, isConnected, address, openModal, isAccountDeployed, activeValidator, isLegacyBricked } = wallet;
+  const { smartAccountAddress, isConnected, address, openModal, isAccountDeployed, activeValidator, isLegacyBricked, stuckFallback } = wallet;
 
   const [scheme, setScheme] = useState(activeValidator === 'ecdsa' ? 'ecdsa' : 'pq');
   const [status, setStatus] = useState('idle'); // idle | pending | success | error
@@ -67,17 +68,24 @@ export default function CreateAccountPage() {
       const res = await wallet.deployAccountAction(scheme);
       setResult(res);
       setStatus('success');
-      log(
-        <>
-          Transaction mined.{' '}
-          <a href={getExplorerTxUrl(res.txHash)} target="_blank" rel="noreferrer">
-            Tx {res.txHash.slice(0, 14)}… ↗
-          </a>
-        </>,
-        'green'
-      );
-      log('Paymaster status: sponsored UserOp (direct relay)', 'green');
-      log('Smart account online: ' + res.accountAddress, 'green');
+      if (res?.alreadyDeployed) {
+        log('Smart account was already live at ' + res.accountAddress, 'green');
+      } else if (res?.txHash) {
+        log(
+          <>
+            Factory createAccount mined.{' '}
+            <a href={getExplorerTxUrl(res.txHash)} target="_blank" rel="noreferrer">
+              Tx {res.txHash.slice(0, 14)}… ↗
+            </a>
+          </>,
+          'green'
+        );
+      }
+      log('Your wallet paid the factory transaction. The paymaster sponsors later UserOps, not this create.', 'green');
+      log('Smart account online (ECDSA): ' + res.accountAddress, 'green');
+      if (scheme === 'pq') {
+        log('Turn on W-OTS+ on the next step. The account address stays the same.', 'amber');
+      }
 
       // Auto-advance after 2 seconds
       setTimeout(() => {
@@ -97,17 +105,27 @@ export default function CreateAccountPage() {
   return (
     <Layout>
       <div className="page">
-        <div className="container container-md">
+        <PageAura />
+        <div className="container">
           <SetupStepper current={isConnected ? 2 : 1} onGo={navigate} />
 
           <div className="page-head">
             <div className="eyebrow">Step 2 of 4</div>
             <h1>Create your smart account</h1>
             <p>
-              Deploy your own smart account on QMS Testnet. Your connected wallet is the owner, and you can switch between classic and
-              quantum-safe security any time.
+              Deploy your own smart account on QMS Testnet. It is created with classic ECDSA so the address stays fixed. You turn on
+              W-OTS+ in the next step. Your wallet pays the factory transaction.
             </p>
           </div>
+
+          {stuckFallback && (
+            <div style={{ marginBottom: 20 }}>
+              <Alert tone="warn" title={`${stuckFallback.amountQms} QMS is stuck on a guessed address`}>
+                {stuckFallback.amountQms} QMS sits at <span className="mono">{stuckFallback.address}</span>, which is not a CREATE2
+                smart account. UserOps cannot spend it. Create the real account below and deposit to the predicted address.
+              </Alert>
+            </div>
+          )}
 
           {isAccountDeployed && (
             <div style={{ marginBottom: 20 }} id="already-deployed-banner">
@@ -131,14 +149,17 @@ export default function CreateAccountPage() {
                 <p className="text-muted mt-0">This wallet controls your smart account and approves every change.</p>
                 {isConnected && address ? (
                   <div className="row-wrap">
-                    <span className="addr" id="owner-address-display"><span className="dot" /> {address}</span>
+                    <span className="addr" id="owner-address-display"><WalletLogo id={detectInjectedWallet().id} size={16} /> {address}</span>
                     <Badge tone="green" id="owner-status-badge">Connected & ready</Badge>
                   </div>
                 ) : (
-                  <div className="row-wrap">
-                    <Badge tone="red" dot="red">Not connected</Badge>
-                    <Button size="sm" icon="wallet" onClick={openModal}>Connect wallet</Button>
-                  </div>
+                  <>
+                    <div className="row-wrap">
+                      <Badge tone="red" dot="red">Not connected</Badge>
+                      <Button size="sm" icon="wallet" onClick={openModal}>Connect wallet</Button>
+                    </div>
+                    <div className="mt-8"><WalletLogoRow size={22} /></div>
+                  </>
                 )}
               </div>
             </div>
@@ -160,10 +181,10 @@ export default function CreateAccountPage() {
                       <span className="radio" id="pq-check" />
                     </div>
                     <p className="text-muted mb-0">
-                      Winternitz one-time signatures over keccak256 hash chains. Resistant to Shor's algorithm and future quantum computers.
+                      Recommended after create. The factory still deploys with ECDSA so this address stays the same; you activate W-OTS+ on the next screen.
                     </p>
                     <div className="option-meta">
-                      <Badge>NIST level 1</Badge>
+                      <Badge>Hash-based W-OTS+</Badge>
                       <Badge>~185,000 gas</Badge>
                     </div>
                   </button>
@@ -201,9 +222,14 @@ export default function CreateAccountPage() {
                       <CopyButton value={predicted} disabled={!predicted || predicted.includes('...')} />
                     </span>
                   </div>
-                  <div className="kv-row"><span>Factory contract</span><span className="mono">0x95c9...244C</span></div>
-                  <div className="kv-row"><span>Setup fee</span><span>Sponsored by paymaster</span></div>
-                  <div className="kv-row"><span>Network</span><span>QMS Testnet (19480)</span></div>
+                  <div className="kv-row">
+                    <span>Factory contract</span>
+                    <a className="mono text-sm" href={getExplorerAddressUrl(CONTRACT_ADDRESSES.accountFactory)} target="_blank" rel="noreferrer">
+                      0x95c9…244C ↗
+                    </a>
+                  </div>
+                  <div className="kv-row"><span>Setup fee</span><span>Paid by your wallet (createAccount)</span></div>
+                  <div className="kv-row"><span>Network</span><LiveNet extra="(19480)" /></div>
                 </div>
                 <p className="text-muted">This address is fixed in advance, so it's safe to share before the account is deployed.</p>
 
@@ -223,9 +249,11 @@ export default function CreateAccountPage() {
                 {status === 'success' && result && (
                   <div className="mt-16" id="post-deploy-actions">
                     <div className="center" style={{ marginBottom: 8 }}><SuccessBurst size={76} /></div>
-                    <Alert tone="success" title="Smart account created">
+                    <Alert tone="success" title={result.alreadyDeployed ? 'Smart account already live' : 'Smart account created'}>
                       Live at <span className="mono">{result.accountAddress}</span>.{' '}
-                      <a href={getExplorerTxUrl(result.txHash)} target="_blank" rel="noreferrer">View transaction ↗</a>
+                      {result.txHash && (
+                        <a href={getExplorerTxUrl(result.txHash)} target="_blank" rel="noreferrer">View transaction ↗</a>
+                      )}
                       <div className="text-sm mt-8">Taking you to the security step…</div>
                       <div className="row-wrap mt-8">
                         <Button size="sm" variant="dark" onClick={() => navigate('/validator-switch')}>Continue to security</Button>

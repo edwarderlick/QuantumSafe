@@ -8,16 +8,17 @@ export const SPRING = { type: 'spring', stiffness: 420, damping: 32, mass: 0.7 }
 export const SOFT_SPRING = { type: 'spring', stiffness: 220, damping: 24 };
 
 /* Fade/slide in when scrolled into view */
-export function Reveal({ children, delay = 0, y = 26, x = 0, className, style, amount = 0.2, as = 'div', ...rest }) {
+export function Reveal({ children, delay = 0, y = 18, x = 0, className, style, amount = 0.12, as = 'div', ...rest }) {
   const C = motion[as] || motion.div;
   return (
     <C
       className={className}
       style={style}
-      initial={{ opacity: 0, y, x }}
+      initial={{ opacity: 1, y, x }}
       whileInView={{ opacity: 1, y: 0, x: 0 }}
       viewport={{ once: true, amount }}
-      transition={{ duration: 0.85, ease: EASE, delay }}
+      transition={{ duration: 0.7, ease: EASE, delay }}
+      inherit={false}
       {...rest}
     >
       {children}
@@ -26,7 +27,7 @@ export function Reveal({ children, delay = 0, y = 26, x = 0, className, style, a
 }
 
 export const fadeUpChild = {
-  hidden: { opacity: 0, y: 24 },
+  hidden: { opacity: 1, y: 18 },
   show: { opacity: 1, y: 0, transition: { duration: 0.75, ease: EASE } },
 };
 
@@ -35,7 +36,7 @@ export function Stagger({ children, className, style, stagger = 0.07, delay = 0,
   const variants = { hidden: {}, show: { transition: { staggerChildren: stagger, delayChildren: delay } } };
   const trigger = onMount ? { animate: 'show' } : { whileInView: 'show', viewport: { once: true, amount } };
   return (
-    <motion.div className={className} style={style} variants={variants} initial="hidden" {...trigger}>
+    <motion.div className={className} style={style} variants={variants} initial="hidden" inherit={false} {...trigger}>
       {children}
     </motion.div>
   );
@@ -44,7 +45,7 @@ export function Stagger({ children, className, style, stagger = 0.07, delay = 0,
 export function StaggerItem({ children, className, style, as = 'div', ...rest }) {
   const C = motion[as] || motion.div;
   return (
-    <C className={className} style={style} variants={fadeUpChild} {...rest}>
+    <C className={className} style={style} variants={fadeUpChild} inherit={false} {...rest}>
       {children}
     </C>
   );
@@ -60,7 +61,7 @@ export function WordReveal({ text, className, delay = 0, stagger = 0.06 }) {
         <span className="wr-mask" aria-hidden="true">
           <motion.span
             className="wr-word"
-            initial={{ y: '110%', opacity: 0 }}
+            initial={{ y: '110%', opacity: 1 }}
             animate={{ y: '0%', opacity: 1 }}
             transition={{ duration: 0.9, ease: EASE, delay: delay + i * stagger }}
           >

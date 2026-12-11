@@ -8,6 +8,10 @@ import { WalletProvider } from './context/WalletContext';
 import App from './App';
 import './styles/theme.css';
 
+const onVis = () => document.documentElement.classList.toggle('tab-hidden', document.hidden);
+onVis();
+document.addEventListener('visibilitychange', onVis);
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <WagmiProvider config={config}>

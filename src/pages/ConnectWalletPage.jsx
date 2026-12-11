@@ -2,9 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
-import { Alert, Button, Icon, SetupStepper, Badge } from '../components/ui';
+import { Alert, Button, Icon, SetupStepper, Badge, WalletLogo, WalletLogoRow, LiveNet, detectInjectedWallet } from '../components/ui';
 import { motion } from 'framer-motion';
 import { Stagger, StaggerItem, QuantumLoader, EASE } from '../motion';
+import { PageAura } from '../components/Atmosphere';
 
 export default function ConnectWalletPage() {
   const navigate = useNavigate();
@@ -12,6 +13,7 @@ export default function ConnectWalletPage() {
   const { isConnected, isConnecting, shortAddress, address, connectBrowser, connectWalletConnect, disconnect } = wallet;
   const [errorMsg, setErrorMsg] = useState('');
   const [activeRelay, setActiveRelay] = useState('');
+  const injected = detectInjectedWallet();
 
   // If already connected, auto-navigate to Dashboard
   useEffect(() => {
@@ -59,12 +61,14 @@ export default function ConnectWalletPage() {
   return (
     <Layout>
       <div className="page">
-        <div className="container container-sm">
+        <PageAura />
+        <div className="container">
           <SetupStepper current={1} onGo={navigate} />
-          <motion.div className="card" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE }}>
+          <div className="grid grid-main">
+          <motion.div className="card" initial={{ y: 12 }} animate={{ y: 0 }} transition={{ duration: 0.4, ease: EASE }}>
             <div className="eyebrow">Step 1 of 4</div>
-            <h1 style={{ fontSize: 38, margin: '6px 0 8px' }}>Connect your wallet</h1>
-            <p className="text-body mt-0">
+            <h1 style={{ margin: '8px 0 10px' }}>Connect your wallet</h1>
+            <p className="lead" style={{ margin: 0 }}>
               Your wallet becomes the owner of your QuantumSafe smart account. You'll approve the connection in your wallet. Nothing is
               sent or signed yet.
             </p>
@@ -121,17 +125,20 @@ export default function ConnectWalletPage() {
                 type="button"
                 className="wallet-option"
                 disabled={!!activeRelay}
-                onClick={() => handleConnectBrowser('MetaMask / Browser Extension')}
+                onClick={() => handleConnectBrowser(injected.detected ? injected.name : 'MetaMask / Browser Extension')}
               >
-                <span className="icon-tile"><Icon name="wallet" size={22} /></span>
+                <span className="icon-tile brand"><WalletLogo id={injected.id} size={48} /></span>
                 <span className="grow">
-                  <span className="title">MetaMask / Browser extension <Badge tone="pink">Recommended</Badge></span>
-                  <span className="sub">MetaMask, Rabby, Brave and other installed wallets</span>
+                  <span className="title">
+                    {injected.detected ? injected.name : 'MetaMask / Browser extension'}
+                    {injected.detected ? <Badge tone="green">Detected</Badge> : <Badge tone="pink">Recommended</Badge>}
+                  </span>
+                  <span className="sub">MetaMask, Rabby, Brave, Coinbase and other installed wallets</span>
                 </span>
-                {activeRelay === 'MetaMask / Browser Extension' ? <span className="spinner" /> : <Icon name="arrow" />}
+                {activeRelay && activeRelay !== 'WalletConnect' ? <span className="spinner" /> : <Icon name="arrow" />}
               </StaggerItem>
               <StaggerItem as="button" type="button" className="wallet-option" disabled={!!activeRelay} onClick={handleConnectWalletConnect}>
-                <span className="icon-tile grey"><Icon name="qr" size={22} /></span>
+                <span className="icon-tile brand"><WalletLogo id="walletconnect" size={48} /></span>
                 <span className="grow">
                   <span className="title">WalletConnect</span>
                   <span className="sub">Scan a QR code with any mobile wallet app</span>
@@ -140,9 +147,13 @@ export default function ConnectWalletPage() {
               </StaggerItem>
             </Stagger>
 
+            <div className="row-wrap mt-16" style={{ alignItems: 'center', gap: 12 }}>
+              <span className="text-muted text-xs mb-0">Works with</span>
+              <WalletLogoRow />
+            </div>
             <div className="card-soft row-wrap between mt-24 text-sm">
-              <span className="row" style={{ gap: 8 }}><span className="dot" /> QMS Testnet (19480)</span>
-              <span className="text-muted">Smart account fees sponsored by paymaster</span>
+              <span className="row" style={{ gap: 8 }}><LiveNet extra="(19480)" /></span>
+              <span className="text-muted">Inner UserOp gas: paymaster. Outer handleOps: your wallet.</span>
             </div>
 
             <div className="row-wrap mt-24">
@@ -154,6 +165,34 @@ export default function ConnectWalletPage() {
               </Button>
             </div>
           </motion.div>
+
+          <motion.aside
+            className="stack side-panel"
+            initial={{ y: 12 }}
+            animate={{ y: 0 }}
+            transition={{ duration: 0.45, ease: EASE }}
+          >
+            <div className="card card-pink">
+              <div className="loader-stage"><QuantumLoader size={72} label="Quantum-safe core" /></div>
+              <h3 className="center">What happens next</h3>
+              <p className="text-muted center mt-0">Your wallet becomes the owner. Nothing is signed until you create the account.</p>
+              <div className="kv">
+                <div className="kv-row"><span>1. Connect</span><span>You are here</span></div>
+                <div className="kv-row"><span>2. Create</span><span>Deploy ERC-4337</span></div>
+                <div className="kv-row"><span>3. Secure</span><span>W-OTS+ or ECDSA</span></div>
+                <div className="kv-row"><span>4. Send</span><span>One-time keys</span></div>
+              </div>
+            </div>
+            <div className="card">
+              <div className="row between">
+                <span className="icon-tile"><Icon name="shield" size={20} /></span>
+                <LiveNet />
+              </div>
+              <h3 className="mt-16">Same wallet, stronger keys</h3>
+              <p className="text-muted mb-0">No new seed phrase. Hash-based W-OTS+ keys are generated for this smart account, and you can switch security any time.</p>
+            </div>
+          </motion.aside>
+          </div>
         </div>
       </div>
     </Layout>

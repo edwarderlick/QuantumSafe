@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useWallet } from '../context/WalletContext';
-import { motion } from 'framer-motion';
-import { EASE, SPRING } from '../motion';
+import { LayoutGroup, motion } from 'framer-motion';
+import { EASE } from '../motion';
+import { QMS_FAUCET_URL } from '../contracts/addresses';
 
 /* Small inline icon set (stroke icons) */
 const paths = {
@@ -30,9 +31,25 @@ const paths = {
   printer: 'M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z',
   power: 'M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0',
   home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+  chevron: 'M6 9l6 6 6-6',
+  book: 'M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2V5zM6 3v16',
+  chain: 'M9 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4h2M15 8h2a4 4 0 0 1 4 4 4 4 0 0 1-4 4h-2M9 12h6',
+};
+
+const filled = {
+  github:
+    'M12 2C6.477 2 2 6.463 2 11.97c0 4.4 2.865 8.13 6.839 9.453.5.09.682-.216.682-.48 0-.237-.009-.866-.013-1.7-2.782.602-3.37-1.34-3.37-1.34-.454-1.156-1.11-1.463-1.11-1.463-.908-.62.069-.608.069-.608 1.003.07 1.53 1.03 1.53 1.03.892 1.529 2.341 1.087 2.91.832.091-.647.35-1.087.636-1.337-2.22-.252-4.555-1.11-4.555-4.943 0-1.091.39-1.984 1.03-2.682-.103-.253-.447-1.27.098-2.647 0 0 .84-.269 2.75 1.025A9.58 9.58 0 0 1 12 6.837a9.58 9.58 0 0 1 2.504.337c1.91-1.294 2.748-1.025 2.748-1.025.546 1.377.203 2.394.1 2.647.64.698 1.028 1.59 1.028 2.682 0 3.842-2.338 4.687-4.566 4.935.359.309.678.919.678 1.852 0 1.336-.012 2.415-.012 2.743 0 .267.18.577.688.48C19.138 20.093 22 16.367 22 11.97 22 6.463 17.523 2 12 2z',
+  x: 'M13.712 10.432 20.48 2.5h-1.604l-5.873 6.888L8.32 2.5H3.5l7.095 10.434L3.5 21.5h1.604l6.204-7.278L15.68 21.5H20.5l-6.788-11.068Zm-2.197 2.577-.719-.993L5.68 3.73h2.46l4.614 6.378.719.993 6.007 8.301h-2.46l-4.505-6.393Z',
 };
 
 export function Icon({ name, size = 18, stroke = 2, className = '' }) {
+  if (filled[name]) {
+    return (
+      <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d={filled[name]} />
+      </svg>
+    );
+  }
   return (
     <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={paths[name] || paths.info} />
@@ -41,19 +58,104 @@ export function Icon({ name, size = 18, stroke = 2, className = '' }) {
 }
 
 /* QuantumSafe mark: octagon vault + core diamond, in the light theme palette */
-export function LogoMark({ size = 30 }) {
+export function LogoMark({ size = 30, className = '' }) {
+  const uid = React.useId().replace(/:/g, '');
+  const gid = 'qsg-' + uid;
   return (
-    <svg className="brand-mark" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+    <svg className={'brand-mark ' + className} width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
       <defs>
-        <linearGradient id="qsg" x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#ff4fb8" />
           <stop offset="1" stopColor="#c9127f" />
         </linearGradient>
       </defs>
-      <polygon points="22,6 42,6 58,22 58,42 42,58 22,58 6,42 6,22" fill="none" stroke="url(#qsg)" strokeWidth="7" strokeLinejoin="round" />
+      <polygon points="22,6 42,6 58,22 58,42 42,58 22,58 6,42 6,22" fill="none" stroke={'url(#' + gid + ')'} strokeWidth="7" strokeLinejoin="round" />
       <polygon points="32,22 42,32 32,42 22,32" fill="#0b101b" />
-      <line x1="40" y1="40" x2="54" y2="54" stroke="url(#qsg)" strokeWidth="7" strokeLinecap="round" />
+      <line x1="40" y1="40" x2="54" y2="54" stroke={'url(#' + gid + ')'} strokeWidth="7" strokeLinecap="round" />
     </svg>
+  );
+}
+
+export function BrandLockup({ size = 72, wordmark = 'QuantumSafe' }) {
+  return (
+    <span className="brand-lockup">
+      <LogoMark size={size} />
+      {wordmark ? <span className="brand-word">{wordmark}</span> : null}
+    </span>
+  );
+}
+
+export function detectInjectedWallet() {
+  if (typeof window === 'undefined' || !window.ethereum) {
+    return { id: 'metamask', name: 'MetaMask', detected: false };
+  }
+  const e = window.ethereum;
+  if (e.isRabby) return { id: 'rabby', name: 'Rabby', detected: true };
+  if (e.isBraveWallet) return { id: 'brave', name: 'Brave Wallet', detected: true };
+  if (e.isCoinbaseWallet) return { id: 'coinbase', name: 'Coinbase Wallet', detected: true };
+  if (e.isMetaMask) return { id: 'metamask', name: 'MetaMask', detected: true };
+  return { id: 'browser', name: 'Browser wallet', detected: true };
+}
+
+const WALLET_ASSETS = {
+  metamask: { src: '/wallets/metamask.png', label: 'MetaMask' },
+  rabby: { src: '/wallets/rabby.png', label: 'Rabby' },
+  walletconnect: { src: '/wallets/walletconnect.svg', label: 'WalletConnect' },
+  coinbase: { src: '/wallets/coinbase.png', label: 'Coinbase Wallet' },
+  brave: { src: '/wallets/brave.svg', label: 'Brave Wallet' },
+  trust: { src: '/wallets/trust.svg', label: 'Trust Wallet' },
+  rainbow: { src: '/wallets/rainbow.png', label: 'Rainbow' },
+};
+
+export function WalletLogo({ id = 'metamask', size = 32, className = '' }) {
+  if (id === 'browser') {
+    return (
+      <svg className={'wallet-logo ' + className} style={{ width: size, height: size }} viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="#0B101B" />
+        <path fill="none" stroke="#FF7FCB" strokeWidth="1.8" d="M8 12h14a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3v-10z" />
+        <path fill="none" stroke="#FF7FCB" strokeWidth="1.8" d="M8 12l2-3h10v3" />
+        <circle cx="22" cy="18.5" r="1.3" fill="#FF7FCB" />
+      </svg>
+    );
+  }
+  const asset = WALLET_ASSETS[id] || WALLET_ASSETS.metamask;
+  return (
+    <span
+      className={'wallet-logo' + (className ? ' ' + className : '')}
+      data-wallet={id}
+      title={asset.label}
+      style={{ width: size, height: size }}
+    >
+      <img src={asset.src} alt="" width={size} height={size} draggable="false" decoding="async" />
+    </span>
+  );
+}
+
+export function WalletLogoRow({ size = 24 }) {
+  return (
+    <span className="wallet-logo-row" aria-hidden="true">
+      {['metamask', 'rabby', 'walletconnect', 'coinbase', 'brave', 'trust', 'rainbow'].map((wid) => (
+        <WalletLogo key={wid} id={wid} size={size} />
+      ))}
+    </span>
+  );
+}
+
+export function LiveNet({ label = 'QMS Testnet', extra }) {
+  return (
+    <span className="live-net">
+      <span className="live-dot" />
+      {label}
+      {extra ? <span className="text-muted" style={{ fontWeight: 500 }}>{extra}</span> : null}
+    </span>
+  );
+}
+
+export function FaucetLink({ className = 'link-btn', children = 'Get test QMS ↗' }) {
+  return (
+    <a className={className} href={QMS_FAUCET_URL} target="_blank" rel="noreferrer">
+      {children}
+    </a>
   );
 }
 
@@ -98,7 +200,7 @@ export function Alert({ tone = 'info', title, children, onClose, icon }) {
     <motion.div
       className={'alert alert-' + tone}
       role={tone === 'error' ? 'alert' : 'status'}
-      initial={{ opacity: 0, y: -8, scale: 0.98 }}
+      initial={{ y: -6, scale: 0.99 }}
       animate={tone === 'error' ? { opacity: 1, y: 0, scale: 1, x: [0, -6, 6, -4, 4, 0] } : { opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.45, ease: EASE }}
     >
@@ -154,39 +256,42 @@ export function PageHead({ eyebrow, title, children, right }) {
 }
 
 export function Stepper({ current, steps, onGo, done = [] }) {
+  const groupId = 'setup-stepper-' + (steps[current - 1]?.path || String(current));
   return (
     <div className="stepper-wrap">
-    <div className="stepper" aria-label="Setup progress">
-      {steps.map((s, i) => {
-        const n = i + 1;
-        const isDone = done[i] !== undefined ? done[i] : n < current;
-        const state = n === current ? 'current' : isDone ? 'done' : '';
-        const inner = (
-          <>
-            <motion.span className="step-num" key={state} initial={{ scale: 0.6 }} animate={{ scale: state === 'current' ? 1.08 : 1 }} transition={SPRING}>{state === 'done' ? <Icon name="check" size={14} stroke={3} /> : n}</motion.span>
-            <span className="step-text">{s.label}</span>
-          </>
-        );
-        return (
-          <div key={s.label} className={'step ' + state} title={s.label}>
-            {s.path && onGo ? (
-              <button type="button" className="row" style={{ gap: 10 }} onClick={() => onGo(s.path)}>
-                {inner}
-              </button>
-            ) : (
-              inner
-            )}
-          </div>
-        );
-      })}
-    </div>
-    <div className="stepper-track">
-      <motion.span
-        initial={{ scaleX: 0 }}
-        animate={{ scaleX: Math.max(0.04, (current - 0.5) / steps.length) }}
-        transition={{ duration: 1, ease: EASE, delay: 0.15 }}
-      />
-    </div>
+      <LayoutGroup id={groupId}>
+      <div className="stepper" aria-label="Setup progress">
+        {steps.map((s, i) => {
+          const n = i + 1;
+          const isDone = done[i] !== undefined ? done[i] : n < current;
+          const state = n === current ? 'current' : isDone ? 'done' : '';
+          const inner = (
+            <>
+              <span className="step-num">{state === 'done' ? <Icon name="check" size={14} stroke={3} /> : n}</span>
+              <span className="step-text">{s.label}</span>
+            </>
+          );
+          return (
+            <div key={s.label} className={'step ' + state} title={s.label}>
+              {s.path && onGo ? (
+                <button type="button" className="row" style={{ gap: 10 }} onClick={() => onGo(s.path)}>
+                  {inner}
+                </button>
+              ) : (
+                inner
+              )}
+              {n === current ? (
+                <motion.span
+                  className="stepper-bar"
+                  layoutId={'setup-step-bar-' + groupId}
+                  transition={{ duration: 0.32, ease: EASE }}
+                />
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+      </LayoutGroup>
     </div>
   );
 }

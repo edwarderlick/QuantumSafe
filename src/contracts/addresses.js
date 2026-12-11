@@ -5,6 +5,7 @@
 export const QMS_CHAIN_ID = 19480;
 export const QMS_RPC_URL = 'https://rpc.testnet.qms.finance';
 export const QMS_EXPLORER_URL = 'https://testnet.qmsscan.io';
+export const QMS_FAUCET_URL = 'https://faucet.testnet.qms.finance';
 
 export const CONTRACT_ADDRESSES = {
   entryPoint: '0x238fcCE01e9dC3279C0b0868fCfb2cA3e1Ed2152',

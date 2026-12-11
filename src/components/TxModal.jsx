@@ -68,7 +68,7 @@ export default function TxModal({ open, status = 'pending', steps = [], stage = 
                   <h2 style={{ fontSize: 24, margin: '6px 0 4px' }}>{error?.title || 'Transaction failed'}</h2>
                   <p className="text-muted text-sm break mt-8">{error?.msg}</p>
                   {error?.txHash && error?.href && (
-                    <p className="mt-8"><a href={error.href} target="_blank" rel="noreferrer">View reverted transaction on QMSScan ↗</a></p>
+                    <p className="mt-8"><a href={error.href} target="_blank" rel="noreferrer">View transaction on QMSScan ↗</a></p>
                   )}
                   <div className="mt-16"><button type="button" className="btn btn-secondary btn-block" onClick={onClose}>Close</button></div>
                 </motion.div>

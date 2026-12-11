@@ -4,9 +4,10 @@ import { isAddress, getAddress } from 'viem';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
 import { getExplorerTxUrl, CONTRACT_ADDRESSES } from '../contracts/addresses';
-import { Alert, Badge, Button, CopyButton, Icon, SetupStepper, shortHash } from '../components/ui';
+import { Alert, Badge, Button, CopyButton, Icon, SetupStepper, FaucetLink, shortHash } from '../components/ui';
 import TxModal from '../components/TxModal';
 import { AnimatedNumber, Stagger, StaggerItem, useTxStages } from '../motion';
+import { PageAura } from '../components/Atmosphere';
 import { AnimatePresence, motion } from 'framer-motion';
 
 export default function SendTransferPage() {
@@ -25,10 +26,12 @@ export default function SendTransferPage() {
     smartAccountBalance,
     rawSmartAccountBalance,
     depositAction,
+    isAccountDeployed,
+    stuckFallback,
   } = wallet;
 
   const [recipient, setRecipient] = useState('');
-  const [amount, setAmount] = useState('0.10');
+  const [amount, setAmount] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null); // { title, msg, txHash }
   const [receipt, setReceipt] = useState(null);
@@ -42,7 +45,7 @@ export default function SendTransferPage() {
   const ticker = 'QMS';
   const txStage = useTxStages(sending, 3, [1300, 3000]);
   const txSteps = [
-    { label: isPq ? 'Signing with W-OTS+' : 'Signing in your wallet', sub: isPq ? 'One-time hash-based key, generated on this device' : 'Approve the UserOp in MetaMask' },
+    { label: isPq ? 'Signing with W-OTS+' : 'Signing in your wallet', sub: isPq ? 'One-time hash-based key, generated on this device' : 'Approve the UserOp in your wallet' },
     { label: 'Submitting UserOp', sub: 'handleOps to the EntryPoint' },
     { label: 'Confirming on QMS', sub: 'Waiting for the block to include it' },
   ];
@@ -50,7 +53,7 @@ export default function SendTransferPage() {
 
   const recTrim = recipient.trim();
   const recValid = recTrim ? isAddress(recTrim, { strict: false }) : null;
-  const overBalance = parseFloat(amount || '0') > currentBalance;
+  const overBalance = amount !== '' && parseFloat(amount || '0') > currentBalance;
 
   const setQuickAmount = (fraction) => {
     setAmount((currentBalance * fraction).toFixed(3));
@@ -60,8 +63,12 @@ export default function SendTransferPage() {
     setDepositing(true);
     setDepositMsg(null);
     try {
-      await depositAction('0.5');
-      setDepositMsg({ tone: 'success', text: 'Smart account funded with 0.5 QMS.' });
+      const res = await depositAction('0.5');
+      setDepositMsg({
+        tone: 'success',
+        text: 'Smart account funded with 0.5 QMS.',
+        txHash: res?.txHash,
+      });
     } catch (err) {
       setDepositMsg({ tone: 'error', text: 'Deposit failed: ' + (err?.shortMessage || err?.message) });
     } finally {
@@ -79,7 +86,19 @@ export default function SendTransferPage() {
       return;
     }
 
-    const amt = amount || '0.001';
+    if (!isAccountDeployed) {
+      setError({
+        title: 'Create your smart account first',
+        msg: 'handleOps cannot run against an empty address. Open Create account, deploy, then send.',
+      });
+      return;
+    }
+
+    if (!amount || parseFloat(amount) <= 0) {
+      setError({ title: 'Enter an amount', msg: 'Type how much QMS to send from your smart account.' });
+      return;
+    }
+    const amt = amount;
 
     if (parseFloat(amt) > rawSmartAccountBalance) {
       setError({
@@ -132,9 +151,15 @@ export default function SendTransferPage() {
     } catch (err) {
       console.error('Transfer execution error:', err);
       const errMsg = err?.shortMessage || err?.message || 'Transfer failed';
-      const isRevert = err?.isUserOpReverted || errMsg.includes('reverted');
+      const title = err?.code === 'INFRA_MISSING' || err?.code === 'FALLBACK_ACCOUNT'
+        ? 'Transfer did not execute'
+        : err?.isUserOpMissing
+          ? 'Explorer success is not a transfer'
+          : err?.isUserOpReverted
+            ? 'UserOp inner call failed'
+            : 'Transaction failed';
       const errObj = {
-        title: isRevert ? 'UserOp reverted on-chain (inner call failed)' : 'Transaction failed',
+        title,
         msg: errMsg,
         txHash: err?.txHash,
       };
@@ -153,6 +178,7 @@ export default function SendTransferPage() {
   return (
     <Layout>
       <div className="page">
+        <PageAura />
         <div className="container">
           <SetupStepper current={4} onGo={navigate} />
           <div className="page-head row between" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
@@ -167,10 +193,19 @@ export default function SendTransferPage() {
             </div>
           </div>
 
+          {stuckFallback && (
+            <div style={{ marginBottom: 20 }}>
+              <Alert tone="warn" title={`${stuckFallback.amountQms} QMS is stuck on a guessed address`}>
+                That balance is at <span className="mono">{stuckFallback.address}</span> and cannot be spent with UserOps. Deposit to
+                the CREATE2 smart account shown below after you create it.
+              </Alert>
+            </div>
+          )}
+
           <Stagger onMount className="grid grid-main" stagger={0.1}>
             <StaggerItem className="stack">
               {/* Funding */}
-              <div className="card card-pink" id="smart-account-funding-card">
+              <div className="card dash-balance" id="smart-account-funding-card">
                 <div className="row-wrap between">
                   <div>
                     <div className="label">Smart account balance</div>
@@ -178,8 +213,8 @@ export default function SendTransferPage() {
                       <AnimatedNumber value={parseFloat(smartAccountBalance) || 0} decimals={4} startOnView={false} suffix=" QMS" />
                     </div>
                     <div className="text-muted mt-8">
-                      Sent from your smart account (<span className="mono" id="card-smart-addr-short">{shortSmartAddress || '0x...'}</span>). Your
-                      wallet has <strong id="card-eoa-balance-val">{balance || '0.0000 QMS'}</strong>.
+                      Sent from your smart account ({shortSmartAddress ? <span className="mono" id="card-smart-addr-short">{shortSmartAddress}</span> : <span id="card-smart-addr-short">not created yet</span>}). Your
+                      wallet has <strong id="card-eoa-balance-val">{balance || '—'}</strong>. Need gas? <FaucetLink />
                     </div>
                   </div>
                   <Button variant="outline" icon="plus" id="card-deposit-smart-btn" loading={depositing} onClick={handleDeposit}>
@@ -188,7 +223,15 @@ export default function SendTransferPage() {
                 </div>
                 {depositMsg && (
                   <div className="mt-16">
-                    <Alert tone={depositMsg.tone} onClose={() => setDepositMsg(null)}>{depositMsg.text}</Alert>
+                    <Alert tone={depositMsg.tone} onClose={() => setDepositMsg(null)}>
+                      {depositMsg.text}
+                      {depositMsg.txHash && (
+                        <>
+                          {' '}
+                          <a href={getExplorerTxUrl(depositMsg.txHash)} target="_blank" rel="noreferrer">View transaction ↗</a>
+                        </>
+                      )}
+                    </Alert>
                   </div>
                 )}
               </div>
@@ -273,7 +316,8 @@ export default function SendTransferPage() {
                   <div className="kv-row"><span>Signed with</span><span id="summary-validator">{isPq ? 'W-OTS+ (post-quantum)' : 'ECDSA (classic)'}</span></div>
                   <div className="kv-row"><span>Computation gas</span><span id="summary-gas-cost">{currentGasInfo.gasUnits} gas (~{currentGasInfo.costQms} QMS)</span></div>
                   <div className="kv-row"><span>Gas overhead</span><span id="summary-gas-overhead" className="text-sm">{currentGasInfo.overhead}</span></div>
-                  <div className="kv-row"><span>Fees</span><span>Paymaster-sponsored UserOp</span></div>
+                  <div className="kv-row"><span>Inner UserOp fee</span><span>Paymaster (EntryPoint deposit)</span></div>
+                  <div className="kv-row"><span>Outer handleOps gas</span><span>Paid by your wallet</span></div>
                   <div className="kv-row">
                     <span>Signatures left</span>
                     <span id="summary-signatures-remaining">
@@ -295,7 +339,7 @@ export default function SendTransferPage() {
                       <span className="text-sm">{error.msg}</span>
                       {error.txHash && (
                         <div className="mt-8">
-                          <a href={getExplorerTxUrl(error.txHash)} target="_blank" rel="noreferrer">View reverted transaction on QMSScan ↗</a>
+                          <a href={getExplorerTxUrl(error.txHash)} target="_blank" rel="noreferrer">View transaction on QMSScan ↗</a>
                         </div>
                       )}
                     </Alert>
@@ -307,10 +351,12 @@ export default function SendTransferPage() {
                   <Button size="lg" block arrow={!sending} id="broadcast-cta-button" loading={sending} onClick={triggerTransactionSigning}>
                     {!isConnected
                       ? 'Connect wallet to send'
+                      : !isAccountDeployed
+                      ? 'Create your smart account first'
                       : sending
                       ? isPq
                         ? 'Signing with W-OTS+ (2,304 bytes)…'
-                        : 'Confirm in MetaMask…'
+                        : 'Confirm in your wallet…'
                       : 'Confirm & send'}
                   </Button>
                   <p className="text-muted text-xs center mt-8 mb-0">

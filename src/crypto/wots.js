@@ -18,8 +18,16 @@ export const MAX_KEYS = 16; // 16 leaves (depth 4)
  * WARNING: Key seeds are stored locally in browser localStorage for testnet experimentation only.
  * Production implementations must use WebCrypto password-derived keys (PBKDF2/Argon2) or a hardware enclave.
  */
+function seedStorageKey(accountAddress, batchNumber) {
+  return `quantumsafe_seed_${accountAddress.toLowerCase()}_b${batchNumber}`;
+}
+
+function metaStorageKey(accountAddress, batchNumber) {
+  return `quantumsafe_batch_meta_${accountAddress.toLowerCase()}_b${batchNumber}`;
+}
+
 export function getOrCreateAccountSeed(accountAddress, batchNumber = 1) {
-  const storageKey = `quantumsafe_seed_${accountAddress.toLowerCase()}_b${batchNumber}`;
+  const storageKey = seedStorageKey(accountAddress, batchNumber);
   let seed = localStorage.getItem(storageKey);
   if (!seed) {
     // Generate secure random 32-byte hex entropy
@@ -29,6 +37,52 @@ export function getOrCreateAccountSeed(accountAddress, batchNumber = 1) {
     localStorage.setItem(storageKey, seed);
   }
   return seed;
+}
+
+export function readExistingWotsSeed(accountAddress, batchNumber = 1) {
+  return localStorage.getItem(seedStorageKey(accountAddress, batchNumber));
+}
+
+export function copyWotsBatch(fromId, fromBatch, toId, toBatch) {
+  const seed = localStorage.getItem(seedStorageKey(fromId, fromBatch));
+  if (!seed) return false;
+  localStorage.setItem(seedStorageKey(toId, toBatch), seed);
+  const meta = localStorage.getItem(metaStorageKey(fromId, fromBatch));
+  if (meta) localStorage.setItem(metaStorageKey(toId, toBatch), meta);
+  return true;
+}
+
+/**
+ * Finds a locally stored W-OTS+ batch whose Merkle root matches the on-chain commitment.
+ * Create used to seed from the owner EOA; signing used the smart-account address — those diverge.
+ */
+export function findWotsBatchForRoot(expectedRoot, candidateIds, maxBatch = 12) {
+  if (!expectedRoot || expectedRoot === `0x${'00'.repeat(32)}`) return null;
+  const want = expectedRoot.toLowerCase();
+  const ids = [...new Set((candidateIds || []).filter(Boolean).map((id) => id.toLowerCase()))];
+
+  for (const id of ids) {
+    for (let b = 1; b <= maxBatch; b++) {
+      const seed = localStorage.getItem(seedStorageKey(id, b));
+      const metaRaw = localStorage.getItem(metaStorageKey(id, b));
+      if (!seed && !metaRaw) continue;
+
+      let root = null;
+      if (seed) {
+        root = generatePQKeyBatch(id, b).merkleRoot;
+      } else if (metaRaw) {
+        try {
+          root = JSON.parse(metaRaw).merkleRoot;
+        } catch {
+          root = null;
+        }
+      }
+      if (root && root.toLowerCase() === want) {
+        return { seedId: id, batchNumber: b, merkleRoot: root };
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -131,7 +185,7 @@ export function generatePQKeyBatch(accountAddress, batchNumber = 1) {
   // Cache batch structure in localStorage
   try {
     localStorage.setItem(
-      `quantumsafe_batch_meta_${accountAddress.toLowerCase()}_b${batchNumber}`,
+      metaStorageKey(accountAddress, batchNumber),
       JSON.stringify({
         accountAddress,
         batchNumber,
@@ -154,9 +208,7 @@ export function generatePQKeyBatch(accountAddress, batchNumber = 1) {
  */
 export function getStoredBatch(accountAddress, batchNumber = 1) {
   try {
-    const raw = localStorage.getItem(
-      `quantumsafe_batch_meta_${accountAddress.toLowerCase()}_b${batchNumber}`
-    );
+    const raw = localStorage.getItem(metaStorageKey(accountAddress, batchNumber));
     if (raw) {
       const data = JSON.parse(raw);
       const seed = getOrCreateAccountSeed(accountAddress, batchNumber);

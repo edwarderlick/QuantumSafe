@@ -12,7 +12,6 @@ import { formatEther } from 'viem';
 import { qmsTestnet } from '../config/wagmi';
 import { CONTRACT_ADDRESSES } from '../contracts/addresses';
 import {
-  predictSmartAccountAddress,
   checkIsAccountDeployed,
   deploySmartAccount,
   switchValidator,
@@ -24,6 +23,8 @@ import {
   depositToSmartAccount,
   topUpPaymasterDeposit,
   getPaymasterDeposit,
+  getStuckFallbackBalance,
+  resolveSmartAccount,
 } from '../contracts/accountService';
 
 const WalletContext = createContext(null);
@@ -41,7 +42,7 @@ export function WalletProvider({ children }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   // Smart Account state
-  const [smartAccountAddress, setSmartAccountAddress] = useState(CONTRACT_ADDRESSES.sampleAccount);
+  const [smartAccountAddress, setSmartAccountAddress] = useState('');
   const [isAccountDeployed, setIsAccountDeployed] = useState(false);
   const [activeValidator, setActiveValidator] = useState('ecdsa'); // 'ecdsa' or 'pq'
   const [lastTxHash, setLastTxHash] = useState('');
@@ -53,7 +54,8 @@ export function WalletProvider({ children }) {
   // Post-Quantum W-OTS+ Key Management State
   const [signaturesLeft, setSignaturesLeft] = useState(16);
   const [keyBatch, setKeyBatch] = useState(1);
-  const [paymasterDeposit, setPaymasterDeposit] = useState('0.017');
+  const [paymasterDeposit, setPaymasterDeposit] = useState(null);
+  const [stuckFallback, setStuckFallback] = useState(null);
 
   useEffect(() => {
     getPaymasterDeposit().then((dep) => setPaymasterDeposit(dep));
@@ -62,13 +64,13 @@ export function WalletProvider({ children }) {
   const { data: balanceData, refetch: refetchBalance } = useBalance({
     address,
     chainId: qmsTestnet.id,
-    query: { refetchInterval: 5000 },
+    query: { refetchInterval: 15000, enabled: !!address },
   });
 
   const { data: smartAccountBalance, refetch: refetchSmartBalance } = useBalance({
-    address: smartAccountAddress,
+    address: smartAccountAddress || undefined,
     chainId: qmsTestnet.id,
-    query: { refetchInterval: 5000 },
+    query: { refetchInterval: 15000, enabled: !!smartAccountAddress },
   });
 
   // Shorten address: 0x1234...5678
@@ -98,9 +100,12 @@ export function WalletProvider({ children }) {
   // Sync / Predict smart account address when connected
   useEffect(() => {
     if (!address) {
-      setSmartAccountAddress(CONTRACT_ADDRESSES.sampleAccount);
+      setSmartAccountAddress('');
       setIsAccountDeployed(false);
       setIsLegacyBricked(false);
+      setActiveValidator('ecdsa');
+      setSignaturesLeft(16);
+      setStuckFallback(null);
       return;
     }
 
@@ -109,20 +114,33 @@ export function WalletProvider({ children }) {
       const savedSaltStr = localStorage.getItem(`quantumsafe_salt_${address.toLowerCase()}`);
       let currentSalt = savedSaltStr !== null ? BigInt(savedSaltStr) : 0n;
 
-      // Predict or read address
-      let targetAcct = localStorage.getItem(`quantumsafe_smart_account_${address.toLowerCase()}`);
+      const storedAcct = localStorage.getItem(`quantumsafe_smart_account_${address.toLowerCase()}`);
+      let resolved = await resolveSmartAccount({
+        ownerAddress: address,
+        storedAddress: storedAcct,
+        salt: currentSalt,
+      });
+
+      let targetAcct = resolved.address;
       if (!targetAcct) {
-        targetAcct = await predictSmartAccountAddress(address, CONTRACT_ADDRESSES.ecdsaValidator, currentSalt);
+        setAccountSalt(currentSalt);
+        setSmartAccountAddress('');
+        setIsAccountDeployed(false);
+        setActiveValidator('ecdsa');
+        return;
       }
 
-      // Check if targetAcct is bricked with the legacy prototype dummy root
       const isBricked = await isLegacyBrickedAccount(targetAcct);
       if (isBricked) {
         console.warn('Legacy unspendable dummy root account detected. Switching to Salt #1...');
         currentSalt = 1n;
         localStorage.setItem(`quantumsafe_salt_${address.toLowerCase()}`, '1');
-        targetAcct = await predictSmartAccountAddress(address, CONTRACT_ADDRESSES.ecdsaValidator, currentSalt);
-        localStorage.setItem(`quantumsafe_smart_account_${address.toLowerCase()}`, targetAcct);
+        resolved = await resolveSmartAccount({
+          ownerAddress: address,
+          storedAddress: null,
+          salt: currentSalt,
+        });
+        targetAcct = resolved.address;
         setIsLegacyBricked(true);
       } else {
         setIsLegacyBricked(false);
@@ -130,12 +148,12 @@ export function WalletProvider({ children }) {
 
       setAccountSalt(currentSalt);
       setSmartAccountAddress(targetAcct);
+      localStorage.setItem(`quantumsafe_smart_account_${address.toLowerCase()}`, targetAcct);
 
-      const deployed = await checkIsAccountDeployed(targetAcct);
+      const deployed = resolved.deployed || (await checkIsAccountDeployed(targetAcct));
       setIsAccountDeployed(deployed);
 
       if (deployed) {
-        // Query on-chain validator
         const onChainVal = await getActiveValidator(targetAcct);
         if (onChainVal) {
           const isPq = onChainVal.toLowerCase() === CONTRACT_ADDRESSES.hashBasedValidator.toLowerCase();
@@ -146,13 +164,15 @@ export function WalletProvider({ children }) {
         const rem = await getOnChainRemainingSignatures(targetAcct);
         setSignaturesLeft(rem);
       } else {
-        const savedVal = localStorage.getItem(`quantumsafe_validator_${address.toLowerCase()}`);
-        if (savedVal) setActiveValidator(savedVal);
+        setActiveValidator('ecdsa');
+        localStorage.setItem(`quantumsafe_validator_${address.toLowerCase()}`, 'ecdsa');
         setSignaturesLeft(16);
       }
 
       const savedBatch = localStorage.getItem(`quantumsafe_batch_${address.toLowerCase()}`);
       setKeyBatch(savedBatch !== null ? parseInt(savedBatch, 10) : 1);
+
+      getStuckFallbackBalance(address, currentSalt).then((stuck) => setStuckFallback(stuck));
     };
 
     initAccountState().catch((err) => console.warn('initAccountState error:', err));
@@ -234,6 +254,20 @@ export function WalletProvider({ children }) {
     }
   };
 
+  const switchToQms = async () => {
+    if (!switchChainAsync) {
+      throw new Error('Wallet cannot switch networks from this session.');
+    }
+    try {
+      await switchChainAsync({ chainId: qmsTestnet.id });
+      setLastError('');
+    } catch (err) {
+      const msg = err?.shortMessage || err?.message || 'Could not switch to QMS Testnet';
+      setLastError(msg);
+      throw err;
+    }
+  };
+
   // Auto switch chain when connected on another network
   useEffect(() => {
     if (isConnected && chainId && chainId !== qmsTestnet.id && switchChainAsync) {
@@ -254,29 +288,50 @@ export function WalletProvider({ children }) {
     setIsActionLoading(true);
     setLastError('');
     try {
-      const isPq = scheme.includes('W-OTS') || scheme.includes('SLH') || scheme === 'pq';
-      const validator = isPq
-        ? CONTRACT_ADDRESSES.hashBasedValidator
-        : CONTRACT_ADDRESSES.ecdsaValidator;
-
       const targetSalt = forcedSalt !== null ? BigInt(forcedSalt) : accountSalt;
+
+      const existing = await resolveSmartAccount({
+        ownerAddress: address,
+        storedAddress: smartAccountAddress,
+        salt: targetSalt,
+      });
+      if (existing.deployed && existing.address) {
+        setSmartAccountAddress(existing.address);
+        setIsAccountDeployed(true);
+        localStorage.setItem(`quantumsafe_smart_account_${address.toLowerCase()}`, existing.address);
+        const onChainVal = await getActiveValidator(existing.address);
+        const isPq = onChainVal?.toLowerCase() === CONTRACT_ADDRESSES.hashBasedValidator.toLowerCase();
+        setActiveValidator(isPq ? 'pq' : 'ecdsa');
+        refetchBalance?.();
+        refetchSmartBalance?.();
+        return { txHash: null, accountAddress: existing.address, alreadyDeployed: true };
+      }
 
       const result = await deploySmartAccount({
         walletClient,
         ownerAddress: address,
-        validatorAddress: validator,
+        validatorAddress: CONTRACT_ADDRESSES.ecdsaValidator,
         salt: targetSalt,
       });
 
-      if (result?.accountAddress) {
-        setSmartAccountAddress(result.accountAddress);
-        setIsAccountDeployed(true);
-        setActiveValidator(isPq ? 'pq' : 'ecdsa');
-        setIsLegacyBricked(false);
-        localStorage.setItem(`quantumsafe_smart_account_${address.toLowerCase()}`, result.accountAddress);
-        localStorage.setItem(`quantumsafe_validator_${address.toLowerCase()}`, isPq ? 'pq' : 'ecdsa');
-        localStorage.setItem(`quantumsafe_salt_${address.toLowerCase()}`, targetSalt.toString());
+      if (!result?.accountAddress) {
+        throw new Error('Factory did not return a smart account address.');
       }
+
+      const live = await checkIsAccountDeployed(result.accountAddress);
+      if (!live) {
+        throw new Error(
+          'createAccount finished without bytecode at the smart account. The account is not live — do not deposit or switch yet.'
+        );
+      }
+
+      setSmartAccountAddress(result.accountAddress);
+      setIsAccountDeployed(true);
+      setActiveValidator('ecdsa');
+      setIsLegacyBricked(false);
+      localStorage.setItem(`quantumsafe_smart_account_${address.toLowerCase()}`, result.accountAddress);
+      localStorage.setItem(`quantumsafe_validator_${address.toLowerCase()}`, 'ecdsa');
+      localStorage.setItem(`quantumsafe_salt_${address.toLowerCase()}`, targetSalt.toString());
       if (result?.txHash) {
         setLastTxHash(result.txHash);
       }
@@ -350,6 +405,8 @@ export function WalletProvider({ children }) {
         walletClient,
         smartAccountAddress,
         amountQms,
+        ownerAddress: address,
+        salt: accountSalt,
       });
       if (result?.txHash) setLastTxHash(result.txHash);
       refetchBalance?.();
@@ -563,6 +620,7 @@ export function WalletProvider({ children }) {
     connectBrowser,
     connectWalletConnect,
     disconnect,
+    switchToQms,
     deployAccountAction,
     switchValidatorAction,
     sendTransferAction,
@@ -571,6 +629,7 @@ export function WalletProvider({ children }) {
     paymasterDeposit,
     isLegacyBricked,
     accountSalt,
+    stuckFallback,
   };
 
   return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;

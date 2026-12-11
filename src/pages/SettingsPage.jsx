@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
-import { getExplorerTxUrl } from '../contracts/addresses';
-import { Alert, Badge, Button, CopyButton, PageHead } from '../components/ui';
+import { getExplorerTxUrl, getExplorerAddressUrl, CONTRACT_ADDRESSES } from '../contracts/addresses';
+import { Alert, Badge, Button, CopyButton, PageHead, WalletLogo, LiveNet, FaucetLink, detectInjectedWallet } from '../components/ui';
 import { motion } from 'framer-motion';
 import { AnimatedNumber, Stagger, StaggerItem, EASE } from '../motion';
+import { PageAura } from '../components/Atmosphere';
 
 export default function SettingsPage() {
   const navigate = useNavigate();
@@ -26,8 +27,6 @@ export default function SettingsPage() {
 
   const [reseed, setReseed] = useState({ status: 'idle' });
   const [topUp, setTopUp] = useState({ status: 'idle' });
-  const [pmBonus, setPmBonus] = useState(0);
-  const [frozen, setFrozen] = useState(false);
 
   const isPq = activeValidator === 'pq';
   const sigPct = Math.max(0, Math.min(100, (Number(signaturesLeft) / 16) * 100));
@@ -39,9 +38,9 @@ export default function SettingsPage() {
       return;
     }
     const confirmed = window.confirm(
-      'QUANTUMSAFE VALIDATOR ROTATION:\nInitiate post-quantum key reseed for Batch #' +
+      'Reseed W-OTS+ batch #' +
         (keyBatch + 1) +
-        '?\n\nThis will generate a fresh batch of 16 W-OTS+ one-time signatures and update your validator on QMS Testnet.'
+        '?\n\nThis generates 16 new one-time keys and updates HashBasedValidator on QMS Testnet. Your smart-account address stays the same.'
     );
     if (!confirmed) return;
     setReseed({ status: 'pending' });
@@ -61,36 +60,36 @@ export default function SettingsPage() {
     }
     setTopUp({ status: 'pending' });
     try {
-      await topUpPaymasterAction('0.2');
-      setPmBonus((b) => b + 0.2);
-      setTopUp({ status: 'success' });
+      const res = await topUpPaymasterAction('0.2');
+      setTopUp({ status: 'success', txHash: res?.txHash });
     } catch (err) {
       setTopUp({ status: 'error', msg: err?.shortMessage || err?.message });
     }
   };
 
-  const onFreeze = () => {
-    const authPrompt = window.prompt("CRITICAL: Enter 'FREEZE-0x7F-C84D' to initiate post-quantum emergency lockdown:");
-    if (authPrompt === 'FREEZE-0x7F-C84D' || (address && authPrompt === 'FREEZE-' + address.slice(0, 6))) {
-      alert('EMERGENCY PROTOCOL ENGAGED: Account frozen. Revocation active on QMS Testnet.');
-      setFrozen(true);
-    } else if (authPrompt !== null) {
-      alert('ABORT: Verification phrase incorrect. Protocol preserved.');
-    }
-  };
-
   const buildManifest = () => ({
-    wallet: address || '0x7F2e89Ac340274c3e8a49c2D',
-    standard: 'ERC-4337 QuantumSafe-v1',
+    owner: address || null,
+    smartAccount: isConnected ? smartAccountAddress || null : null,
+    standard: 'ERC-4337 QuantumSafeAccount',
     activeValidator: activeValidator === 'pq' ? 'HashBasedValidator (W-OTS+)' : 'ECDSAValidator',
-    keyBatch: {
-      batchNumber: keyBatch,
-      signaturesRemaining: signaturesLeft,
-      signaturesCapacity: 16,
-      quantumSafe: activeValidator === 'pq',
+    contracts: {
+      entryPoint: CONTRACT_ADDRESSES.entryPoint,
+      hashBasedValidator: CONTRACT_ADDRESSES.hashBasedValidator,
+      ecdsaValidator: CONTRACT_ADDRESSES.ecdsaValidator,
+      accountFactory: CONTRACT_ADDRESSES.accountFactory,
+      basicPaymaster: CONTRACT_ADDRESSES.basicPaymaster,
     },
+    keyBatch: isPq
+      ? {
+          batchNumber: keyBatch,
+          signaturesRemaining: signaturesLeft,
+          signaturesCapacity: 16,
+          quantumSafe: true,
+        }
+      : { quantumSafe: false, note: 'ECDSA has unlimited signatures; W-OTS+ batches apply after you switch validator.' },
     network: 'QMS Testnet (Chain ID: 19480)',
     rpc: 'https://rpc.testnet.qms.finance',
+    notice: 'Testnet prototype. W-OTS+ private seeds are stored in this browser. No on-chain freeze exists in this release.',
     generatedAt: new Date().toISOString(),
   });
 
@@ -100,17 +99,18 @@ export default function SettingsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'quantumsafe-manifest-' + (shortAddress || '0x7F-C84D') + '.json';
+    a.download = 'quantumsafe-manifest-' + (shortAddress || 'disconnected') + '.json';
     a.click();
     URL.revokeObjectURL(url);
   };
 
-  const pmValue = (parseFloat(paymasterDeposit || '0.017') + pmBonus).toFixed(4);
+  const pmValue = paymasterDeposit != null ? parseFloat(paymasterDeposit) : null;
 
   return (
     <Layout>
       <div className="page">
-        <div className="container container-md">
+        <PageAura />
+        <div className="container">
           <PageHead eyebrow="Settings" title="Keys & settings">
             Check your quantum-safe key health, refresh keys, and manage the gas paymaster.
           </PageHead>
@@ -125,25 +125,47 @@ export default function SettingsPage() {
 
           <Stagger onMount className="grid grid-2" stagger={0.1}>
             {/* Key health */}
-            <StaggerItem className="card">
+            <StaggerItem className="card dash-security">
               <div className="card-title">
                 <h3>Key health</h3>
-                <Badge tone={low ? 'red' : 'green'} dot={low ? 'red' : ''}>{low ? 'Low' : 'Healthy'}</Badge>
+                {isPq ? (
+                  <Badge tone={low ? 'red' : 'green'} dot={low ? 'red' : ''}>{low ? 'Low' : 'Healthy'}</Badge>
+                ) : (
+                  <Badge tone="amber" dot="amber">ECDSA</Badge>
+                )}
               </div>
-              <div className="stat-value" style={{ fontSize: 44 }}>
-                <AnimatedNumber value={Number(signaturesLeft) || 0} decimals={0} startOnView={false} /><span className="stat-unit">of 16 left</span>
-              </div>
-              <div className={'progress mt-16 ' + (low ? 'low' : '')}><motion.span initial={{ scaleX: 0 }} animate={{ scaleX: sigPct / 100 }} transition={{ duration: 1.2, ease: EASE, delay: 0.3 }} /></div>
-              <p className="text-muted">
-                {signaturesLeft} of 16 Signatures Available (Batch #{keyBatch}). Each W-OTS+ key signs once. Refresh before you run out.
-              </p>
+              {isPq ? (
+                <>
+                  <div className="stat-value" style={{ fontSize: 44 }}>
+                    <AnimatedNumber value={Number(signaturesLeft) || 0} decimals={0} startOnView={false} /><span className="stat-unit">of 16 left</span>
+                  </div>
+                  <div className={'progress mt-16 ' + (low ? 'low' : '')}><motion.span initial={{ scaleX: 0 }} animate={{ scaleX: sigPct / 100 }} transition={{ duration: 1.2, ease: EASE, delay: 0.3 }} /></div>
+                  <p className="text-muted">
+                    {signaturesLeft} of 16 W-OTS+ signatures left in batch #{keyBatch}. Each key signs once. Reseed before you run out.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="stat-value" style={{ fontSize: 32 }}>Unlimited</div>
+                  <p className="text-muted">Classic ECDSA can sign as often as you like. Switch to W-OTS+ when you want one-time hash-based keys.</p>
+                </>
+              )}
               <div className="kv">
                 <div className="kv-row"><span>Active validator</span><span>{isPq ? 'W-OTS+ (quantum-safe)' : 'ECDSA (classic)'}</span></div>
-                <div className="kv-row"><span>Key batch</span><span>Key Batch #{keyBatch}</span></div>
+                <div className="kv-row"><span>Key batch</span><span>{isPq ? 'Batch #' + keyBatch : 'N/A until W-OTS+ is on'}</span></div>
               </div>
               <div className="mt-24">
-                <Button block variant="primary" arrow={reseed.status !== 'pending'} id="reseed-canopy-btn" loading={reseed.status === 'pending'} onClick={handleReseed}>
-                  {reseed.status === 'pending'
+                <Button
+                  block
+                  variant="primary"
+                  arrow={reseed.status !== 'pending'}
+                  id="reseed-canopy-btn"
+                  loading={reseed.status === 'pending'}
+                  onClick={isPq ? handleReseed : () => navigate('/validator-switch')}
+                >
+                  {!isPq
+                    ? 'Switch to W-OTS+ to use batches'
+                    : reseed.status === 'pending'
                     ? 'Reseeding key batch on QMS Testnet…'
                     : reseed.status === 'success'
                     ? 'Batch #' + reseed.nextBatch + ' online · 16 keys ready'
@@ -168,14 +190,16 @@ export default function SettingsPage() {
             </StaggerItem>
 
             {/* Paymaster */}
-            <StaggerItem className="card">
+            <StaggerItem className="card dash-pay">
               <div className="card-title">
                 <h3>Paymaster deposit</h3>
                 <Badge tone="pink">Sponsor</Badge>
               </div>
               <p className="text-muted mt-0">The on-chain fee pool deposited in the EntryPoint for the BasicPaymaster. It pays for sponsored UserOps.</p>
               <div className="stat-value" style={{ fontSize: 44 }} id="settings-paymaster-deposit-val">
-                <AnimatedNumber value={parseFloat(pmValue)} decimals={4} startOnView={false} /><span className="stat-unit">QMS</span>
+                {pmValue != null
+                  ? <><AnimatedNumber value={pmValue} decimals={4} startOnView={false} /><span className="stat-unit">QMS</span></>
+                  : <span className="stat-unit">Reading EntryPoint…</span>}
               </div>
               <div className="mt-24">
                 <Button block variant="outline" icon="plus" id="settings-topup-paymaster-btn" loading={topUp.status === 'pending'} onClick={handleTopUp}>
@@ -183,7 +207,17 @@ export default function SettingsPage() {
                 </Button>
               </div>
               {topUp.status === 'success' && (
-                <div className="mt-16"><Alert tone="success" onClose={() => setTopUp({ status: 'idle' })}>Topped up the paymaster deposit by 0.2 QMS on the EntryPoint.</Alert></div>
+                <div className="mt-16">
+                  <Alert tone="success" onClose={() => setTopUp({ status: 'idle' })}>
+                    Topped up the paymaster deposit by 0.2 QMS on the EntryPoint.
+                    {topUp.txHash && (
+                      <>
+                        {' '}
+                        <a href={getExplorerTxUrl(topUp.txHash)} target="_blank" rel="noreferrer">View transaction ↗</a>
+                      </>
+                    )}
+                  </Alert>
+                </div>
               )}
               {topUp.status === 'error' && (
                 <div className="mt-16"><Alert tone="error" title="Paymaster top-up failed" onClose={() => setTopUp({ status: 'idle' })}>{topUp.msg}</Alert></div>
@@ -201,7 +235,10 @@ export default function SettingsPage() {
               <div className="kv-row">
                 <span>Owner wallet</span>
                 <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
-                  <span className={address ? 'mono text-sm break' : ''}>{address || 'Not connected'}</span>
+                  <span className={'wallet-chip' + (address ? ' mono text-sm break' : '')}>
+                    {address ? <WalletLogo id={detectInjectedWallet().id} size={16} /> : null}
+                    {address || 'Not connected'}
+                  </span>
                   {address && <CopyButton value={address} />}
                 </span>
               </div>
@@ -212,7 +249,7 @@ export default function SettingsPage() {
                   {isConnected && smartAccountAddress && <CopyButton value={smartAccountAddress} />}
                 </span>
               </div>
-              <div className="kv-row"><span>Network</span><span>QMS Testnet (Chain ID: 19480)</span></div>
+              <div className="kv-row"><span>Network</span><LiveNet extra="(chain 19480)" /></div>
             </div>
 
             <details className="disclosure mt-16">
@@ -225,18 +262,22 @@ export default function SettingsPage() {
             </details>
           </div>
 
-          {/* Danger zone */}
-          <div className="card mt-24" style={{ borderColor: '#f6cdca' }}>
+          <div className="card mt-24">
             <div className="card-title">
-              <h3>Emergency lock</h3>
-              <Badge tone="red">Danger zone</Badge>
+              <h3>Testnet prototype</h3>
+              <Badge>Honest limits</Badge>
             </div>
             <p className="text-muted mt-0">
-              Suspect someone else has access? Freeze your account. You'll be asked to type a confirmation phrase first.
+              This release has no on-chain freeze. W-OTS+ private seeds live in this browser. Disconnect to drop the session. For test QMS, use the faucet.
             </p>
-            <Button variant={frozen ? 'secondary' : 'danger'} icon="lock" id="emergency-freeze-btn" disabled={frozen} onClick={onFreeze}>
-              {frozen ? 'Account frozen' : 'Freeze wallet now'}
-            </Button>
+            <div className="row-wrap mt-16">
+              <FaucetLink className="btn btn-secondary" />
+              {smartAccountAddress ? (
+                <a className="btn btn-outline no-arrow" href={getExplorerAddressUrl(smartAccountAddress)} target="_blank" rel="noreferrer">
+                  View smart account ↗
+                </a>
+              ) : null}
+            </div>
           </div>
         </div>
       </div>

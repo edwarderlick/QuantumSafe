@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useWallet } from '../context/WalletContext';
-import { Icon, Badge, Alert, Button } from './ui';
+import { Icon, Badge, Alert, Button, WalletLogo, WalletLogoRow, LiveNet, detectInjectedWallet } from './ui';
 import { AnimatePresence, motion } from 'framer-motion';
 import { QuantumLoader, SuccessBurst, EASE } from '../motion';
 
@@ -26,6 +26,7 @@ export default function WalletModal() {
 
   const [hasInjected, setHasInjected] = useState(false);
   const [injectedName, setInjectedName] = useState('Browser Wallet');
+  const [injectedId, setInjectedId] = useState('metamask');
   const [localError, setLocalError] = useState('');
   const [activeRelay, setActiveRelay] = useState('');
   const [copied, setCopied] = useState(false);
@@ -42,23 +43,10 @@ export default function WalletModal() {
 
   // Detect injected browser wallet
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.ethereum) {
-      setHasInjected(true);
-      if (window.ethereum.isMetaMask) {
-        setInjectedName('MetaMask');
-      } else if (window.ethereum.isRabby) {
-        setInjectedName('Rabby Wallet');
-      } else if (window.ethereum.isCoinbaseWallet) {
-        setInjectedName('Coinbase Wallet');
-      } else if (window.ethereum.isBraveWallet) {
-        setInjectedName('Brave Wallet');
-      } else {
-        setInjectedName('Browser Extension');
-      }
-    } else {
-      setHasInjected(false);
-      setInjectedName('Browser Wallet');
-    }
+    const w = detectInjectedWallet();
+    setHasInjected(w.detected);
+    setInjectedName(w.detected ? w.name : 'MetaMask / Browser extension');
+    setInjectedId(w.id);
   }, [isModalOpen]);
 
   // Close on Escape
@@ -153,17 +141,20 @@ export default function WalletModal() {
                 <div style={{ fontWeight: 600, marginTop: 4 }}>Wallet connected</div>
               </div>
             )}
-            <p className="text-muted mt-0">You're connected to QuantumSafe on the QMS Testnet.</p>
+            <p className="text-muted mt-0">You're connected to QuantumSafe on the <LiveNet extra="(19480)" />.</p>
 
             <div className="card-soft kv" style={{ padding: '6px 18px' }}>
               <div className="kv-row">
                 <span>Wallet (owner)</span>
-                <span className="mono">{shortAddress}</span>
+                <span className="wallet-chip">
+                  <WalletLogo id={injectedId} size={18} />
+                  <span className="mono">{shortAddress}</span>
+                </span>
               </div>
               <div className="kv-row">
                 <span>Smart account</span>
-                <span className="mono text-pink">
-                  {smartAccountAddress ? smartAccountAddress.slice(0, 6) + '...' + smartAccountAddress.slice(-4) : '0xa619...518e'}
+                <span className={smartAccountAddress ? 'mono text-pink' : 'text-muted'}>
+                  {smartAccountAddress ? smartAccountAddress.slice(0, 6) + '...' + smartAccountAddress.slice(-4) : 'Not created yet'}
                 </span>
               </div>
               <div className="kv-row">
@@ -173,8 +164,7 @@ export default function WalletModal() {
               <div className="kv-row">
                 <span>Network</span>
                 <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
-                  <span className={'dot ' + (isCorrectChain ? '' : 'red')} />
-                  {isCorrectChain ? 'QMS Testnet (19480)' : 'Chain ID: ' + chainId + ' (Wrong network)'}
+                  {isCorrectChain ? <LiveNet extra="(19480)" /> : <><span className="dot red" /> Chain ID: {chainId} (Wrong network)</>}
                 </span>
               </div>
               {balance && (
@@ -214,7 +204,7 @@ export default function WalletModal() {
         ) : (
           <div>
             <p className="text-muted mt-0">
-              Pick how you want to connect. You'll approve it in your wallet. Network: <strong>QMS Testnet (chain ID 19480)</strong>.
+              Pick how you want to connect. You'll approve it in your wallet. Network: <LiveNet extra="· chain 19480" />.
             </p>
 
             {isConnecting && (
@@ -246,8 +236,8 @@ export default function WalletModal() {
 
             <div className="stack-sm mt-16">
               <button type="button" className="wallet-option" onClick={handleConnectInjected} disabled={!!activeRelay}>
-                <span className="icon-tile">
-                  <Icon name="wallet" size={22} />
+                <span className="icon-tile brand">
+                  <WalletLogo id={injectedId} size={48} />
                 </span>
                 <span className="grow">
                   <span className="title">
@@ -262,8 +252,8 @@ export default function WalletModal() {
               </button>
 
               <button type="button" className="wallet-option" onClick={handleConnectWalletConnect} disabled={!!activeRelay}>
-                <span className="icon-tile grey">
-                  <Icon name="qr" size={22} />
+                <span className="icon-tile brand">
+                  <WalletLogo id="walletconnect" size={48} />
                 </span>
                 <span className="grow">
                   <span className="title">WalletConnect</span>
@@ -271,6 +261,10 @@ export default function WalletModal() {
                 </span>
                 {activeRelay === 'WalletConnect' ? <span className="spinner" /> : <Icon name="arrow" />}
               </button>
+            </div>
+            <div className="row-wrap between mt-16" style={{ alignItems: 'center' }}>
+              <span className="text-muted text-xs mb-0">Works with</span>
+              <WalletLogoRow />
             </div>
 
             <p className="text-muted text-xs center mt-16 mb-0">

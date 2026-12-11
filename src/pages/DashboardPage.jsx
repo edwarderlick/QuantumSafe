@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
-import { Alert, Badge, Button, CopyButton, Icon, PageHead } from '../components/ui';
+import { Alert, Badge, Button, CopyButton, Icon, PageHead, WalletLogo, LiveNet, FaucetLink, detectInjectedWallet } from '../components/ui';
 import { getExplorerTxUrl, getExplorerAddressUrl } from '../contracts/addresses';
 import { motion } from 'framer-motion';
 import { AnimatedNumber, Stagger, StaggerItem, TiltCard, Skeleton, EASE } from '../motion';
+import { PageAura } from '../components/Atmosphere';
 
 export default function DashboardPage() {
   const navigate = useNavigate();
@@ -27,6 +28,7 @@ export default function DashboardPage() {
     isAccountDeployed,
     smartAccountBalance,
     paymasterDeposit,
+    stuckFallback,
   } = wallet;
 
   const [reseeding, setReseeding] = useState(false);
@@ -59,8 +61,9 @@ export default function DashboardPage() {
   };
 
   const handleReceive = () => {
-    if (!address) return;
-    navigator.clipboard?.writeText(address);
+    const target = smartAccountAddress;
+    if (!target) return;
+    navigator.clipboard?.writeText(target);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -85,7 +88,7 @@ export default function DashboardPage() {
   } else if (!isAccountDeployed) {
     main = {
       title: 'Next: create your smart account',
-      text: 'Deploy your own quantum-safe smart account on QMS Testnet. The paymaster sponsors the setup.',
+      text: 'Deploy your ERC-4337 smart account on QMS Testnet. Your wallet pays the factory transaction; later sends can use the paymaster.',
       cta: 'Create smart account',
       onClick: () => navigate('/create-account'),
     };
@@ -101,14 +104,15 @@ export default function DashboardPage() {
   return (
     <Layout>
       <div className="page">
+        <PageAura />
         <div className="container">
           <PageHead eyebrow="Dashboard" title="Your wallet" right={
             isConnected ? (
               <div className="row-wrap">
                 <span className="addr" title={'Smart Account: ' + smartAccountAddress + '\nEOA Signer: ' + address}>
-                  <span className="dot" /> {shortAddress}
+                  <WalletLogo id={detectInjectedWallet().id} size={16} /> {shortAddress}
                 </span>
-                <Button size="sm" variant="danger" icon="power" id="dashboard-disconnect-btn" onClick={handleDisconnect}>
+                <Button size="sm" variant="secondary" icon="power" id="dashboard-disconnect-btn" onClick={handleDisconnect}>
                   Disconnect
                 </Button>
               </div>
@@ -116,6 +120,15 @@ export default function DashboardPage() {
           }>
             Your balance, smart account and security status in one place.
           </PageHead>
+
+          {stuckFallback && (
+            <div className="mb-16" style={{ marginBottom: 20 }}>
+              <Alert tone="warn" title={`${stuckFallback.amountQms} QMS is stuck on a guessed address`}>
+                {stuckFallback.amountQms} QMS is at <span className="mono">{stuckFallback.address}</span>. That address is not an
+                ERC-4337 account, so sends cannot spend it. Create the real smart account and deposit to the CREATE2 address shown here.
+              </Alert>
+            </div>
+          )}
 
           {notice && (
             <div className="mb-16" style={{ marginBottom: 20 }}>
@@ -132,8 +145,8 @@ export default function DashboardPage() {
 
           {/* Next step */}
           <Stagger onMount stagger={0.07}>
-          <StaggerItem className="card card-pink row-wrap between" style={{ marginBottom: 20 }}>
-            <div style={{ maxWidth: 620 }}>
+          <StaggerItem className="card dash-banner row-wrap between" style={{ marginBottom: 20 }}>
+            <div style={{ maxWidth: 620, minWidth: 0, width: '100%' }}>
               <h3 className="mb-0">{main.title}</h3>
               <p className="text-body" style={{ margin: '6px 0 0' }}>{main.text}</p>
             </div>
@@ -143,7 +156,7 @@ export default function DashboardPage() {
           <div className="grid grid-main">
             <div className="stack">
               {/* Balance */}
-              <StaggerItem className="card">
+              <StaggerItem className="card dash-balance">
                 <div className="card-title">
                   <span className="label">Smart account balance</span>
                   <Badge tone={isConnected && isAccountDeployed ? 'green' : ''} dot={isConnected && isAccountDeployed ? '' : 'grey'}>
@@ -163,40 +176,49 @@ export default function DashboardPage() {
                   account, so fund it first if it's empty.
                 </p>
                 <div className="row-wrap mt-24">
-                  <Button icon="send" id="btn-send" onClick={() => navigate('/send-transfer')}>Send</Button>
-                  <Button variant="secondary" icon={copied ? 'check' : 'copy'} onClick={handleReceive} disabled={!address}>
-                    {copied ? 'Address copied' : 'Receive (copy address)'}
+                  <Button icon="send" id="btn-send" onClick={() => (isConnected ? navigate('/send-transfer') : openModal())}>Send</Button>
+                  <Button
+                    variant="secondary"
+                    icon={copied ? 'check' : 'copy'}
+                    onClick={handleReceive}
+                    disabled={!smartAccountAddress && !address}
+                    title={smartAccountAddress ? 'Copy your smart-account address — send QMS here' : 'Copy your connected wallet address'}
+                  >
+                    {copied ? 'Copied smart account' : smartAccountAddress ? 'Receive (copy smart account)' : 'Copy wallet'}
                   </Button>
-                  <Button variant="secondary" icon="plus" onClick={() => navigate('/send-transfer')}>Add funds</Button>
+                  <Button variant="secondary" icon="plus" onClick={() => (isConnected ? navigate('/send-transfer') : openModal())}>Add funds</Button>
                 </div>
+                <p className="text-muted text-xs mt-8 mb-0">
+                  Need test tokens for wallet gas? <FaucetLink />
+                </p>
               </StaggerItem>
 
               {/* Quick actions */}
               <StaggerItem className="grid grid-4">
                 <TiltCard as="button" type="button" className="action-tile" id="btn-deploy" onClick={() => navigate('/create-account')}>
-                  <span className="icon-tile"><Icon name="plus" size={20} /></span>
+                  <span className="mega-mark mark-plus"><Icon name="plus" size={18} /></span>
                   <span className="t">Create account</span>
                   <span className="s">Deploy your smart account</span>
                 </TiltCard>
                 <TiltCard as="button" type="button" className="action-tile" id="btn-switch" onClick={() => navigate('/validator-switch')}>
-                  <span className="icon-tile"><Icon name="swap" size={20} /></span>
+                  <span className="mega-mark mark-layers"><Icon name="swap" size={18} /></span>
                   <span className="t">Switch security</span>
                   <span className="s">ECDSA or W-OTS+</span>
                 </TiltCard>
                 <TiltCard as="button" type="button" className="action-tile" onClick={() => navigate('/send-transfer')}>
-                  <span className="icon-tile"><Icon name="send" size={20} /></span>
+                  <span className="mega-mark mark-send"><Icon name="send" size={18} /></span>
                   <span className="t">Send</span>
                   <span className="s">Transfer QMS</span>
                 </TiltCard>
                 <TiltCard as="button" type="button" className="action-tile" id="btn-settings" onClick={() => navigate('/settings')}>
-                  <span className="icon-tile"><Icon name="settings" size={20} /></span>
+                  <span className="mega-mark mark-gear"><Icon name="settings" size={18} /></span>
                   <span className="t">Settings</span>
                   <span className="s">Keys & paymaster</span>
                 </TiltCard>
               </StaggerItem>
 
               {/* Account */}
-              <StaggerItem className="card">
+              <StaggerItem className="card dash-account">
                 <div className="card-title">
                   <h3>Account</h3>
                   {isConnected && smartAccountAddress && (
@@ -215,11 +237,13 @@ export default function DashboardPage() {
                   </div>
                   <div className="kv-row">
                     <span>Owner wallet</span>
-                    <span className={isConnected ? 'mono' : ''}>{isConnected ? shortAddress : 'Not connected'}</span>
+                    <span className={'wallet-chip' + (isConnected ? ' mono' : '')}>
+                      {isConnected ? <><WalletLogo id={detectInjectedWallet().id} size={16} /> {shortAddress}</> : 'Not connected'}
+                    </span>
                   </div>
                   <div className="kv-row">
                     <span>Network</span>
-                    <span>QMS Testnet (19480)</span>
+                    <LiveNet extra="(19480)" />
                   </div>
                   <div className="kv-row">
                     <span>Standard</span>
@@ -231,11 +255,11 @@ export default function DashboardPage() {
 
             <div className="stack">
               {/* Security */}
-              <StaggerItem className="card">
+              <StaggerItem className={'card dash-security' + (isPq ? '' : ' is-classic')}>
                 <div className="card-title">
                   <h3>Security</h3>
                   <Badge tone={isPq ? 'green' : 'amber'} dot={isPq ? 'pulse' : 'amber'}>
-                    <span id="dash-quantum-badge">{isPq ? 'Quantum-safe active' : 'Quantum-safe ready'}</span>
+                    <span id="dash-quantum-badge">{isPq ? 'Post-Quantum W-OTS+ Active' : 'Post-Quantum Ready (ECDSA Active)'}</span>
                   </Badge>
                 </div>
                 <div className="row">
@@ -279,14 +303,21 @@ export default function DashboardPage() {
                   <Button variant="secondary" block icon="swap" id="dash-quick-switch-btn" onClick={() => navigate('/validator-switch')}>
                     Switch
                   </Button>
-                  <Button variant="outline" block icon="refresh" id="dash-quick-reseed-btn" loading={reseeding} onClick={handleReseed}>
-                    {reseeding ? 'Reseeding…' : 'Reseed keys'}
+                  <Button
+                    variant="outline"
+                    block
+                    icon="refresh"
+                    id="dash-quick-reseed-btn"
+                    loading={reseeding}
+                    onClick={isPq ? handleReseed : () => navigate('/validator-switch')}
+                  >
+                    {isPq ? (reseeding ? 'Reseeding…' : 'Reseed keys') : 'Turn on W-OTS+'}
                   </Button>
                 </div>
               </StaggerItem>
 
               {/* Paymaster */}
-              <StaggerItem className="card">
+              <StaggerItem className="card dash-pay">
                 <div className="card-title">
                   <h3>Gas paymaster</h3>
                   <Badge tone="pink">Sponsored</Badge>
@@ -302,7 +333,11 @@ export default function DashboardPage() {
                   </div>
                   <div className="kv-row">
                     <span>Paymaster deposit</span>
-                    <span><AnimatedNumber value={parseFloat(paymasterDeposit || '0.017')} decimals={4} startOnView={false} /> QMS</span>
+                    <span>
+                      {paymasterDeposit != null
+                        ? <><AnimatedNumber value={parseFloat(paymasterDeposit) || 0} decimals={4} startOnView={false} /> QMS</>
+                        : '—'}
+                    </span>
                   </div>
                 </div>
                 <button type="button" className="link-btn mt-16" onClick={() => navigate('/settings')}>

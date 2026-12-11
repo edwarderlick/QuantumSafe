@@ -6,11 +6,12 @@ import { getExplorerTxUrl } from '../contracts/addresses';
 import { Alert, Badge, Button, SetupStepper, shortHash } from '../components/ui';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Stagger, StaggerItem, TxSteps, SuccessBurst, ErrorMark, useTxStages, SPRING, EASE } from '../motion';
+import { PageAura } from '../components/Atmosphere';
 
 export default function ValidatorSwitchPage() {
   const navigate = useNavigate();
   const wallet = useWallet();
-  const { isConnected, openModal, activeValidator, signaturesLeft, keyBatch, isKeyLowWarning, reseedKeyAction, gasEstimates } = wallet;
+  const { isConnected, openModal, activeValidator, signaturesLeft, keyBatch, isKeyLowWarning, reseedKeyAction, gasEstimates, isAccountDeployed } = wallet;
 
   const [scheme, setScheme] = useState(activeValidator || 'pq');
   // Paymaster sponsorship is always on (same as before: no toggle was rendered)
@@ -35,6 +36,13 @@ export default function ValidatorSwitchPage() {
       openModal();
       return;
     }
+    if (activeValidator !== 'pq') {
+      setReseed({
+        status: 'error',
+        msg: 'Reseed only works while W-OTS+ is active. Switch to W-OTS+ first.',
+      });
+      return;
+    }
     setReseed({ status: 'pending' });
     try {
       const res = await reseedKeyAction();
@@ -50,6 +58,20 @@ export default function ValidatorSwitchPage() {
       openModal();
       return;
     }
+    if (!isAccountDeployed) {
+      setSwitchState({
+        status: 'error',
+        msg: 'Your smart account is not deployed yet. Create it first, then switch the validator. handleOps cannot run against an empty address.',
+      });
+      return;
+    }
+    if ((scheme === 'pq' && activeValidator === 'pq') || (scheme === 'ecdsa' && activeValidator === 'ecdsa')) {
+      setSwitchState({
+        status: 'error',
+        msg: 'That validator is already active on this smart account. Pick the other scheme to switch.',
+      });
+      return;
+    }
     setSwitchState({ status: 'pending' });
     try {
       const result = await wallet.switchValidatorAction(scheme, isPaymasterSponsored);
@@ -59,7 +81,11 @@ export default function ValidatorSwitchPage() {
       }, 2500);
     } catch (err) {
       console.error('Validator switch error:', err);
-      setSwitchState({ status: 'error', msg: err?.shortMessage || err?.message || 'Validator switch failed' });
+      setSwitchState({
+        status: 'error',
+        msg: err?.shortMessage || err?.message || 'Validator switch failed',
+        txHash: err?.txHash,
+      });
     }
   };
 
@@ -69,13 +95,14 @@ export default function ValidatorSwitchPage() {
   const ecGas = gasEstimates?.ecdsa;
   const estimate =
     scheme === 'pq'
-      ? { base: '185,000', subsidy: isPaymasterSponsored ? '-185,000' : '0', net: isPaymasterSponsored ? '0.0000 QMS (sponsored)' : '0.000185 QMS' }
-      : { base: '21,000', subsidy: '0', net: '0.000021 QMS' };
+      ? { base: '185,000', subsidy: isPaymasterSponsored ? 'Paymaster (EntryPoint deposit)' : 'None', net: 'Paid by your wallet' }
+      : { base: '21,000', subsidy: 'Paymaster (EntryPoint deposit)', net: 'Paid by your wallet' };
 
   return (
     <Layout>
       <div className="page">
-        <div className="container container-md">
+        <PageAura />
+        <div className="container">
           <SetupStepper current={3} onGo={navigate} />
           <div className="page-head row between" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <div>
@@ -129,7 +156,7 @@ export default function ValidatorSwitchPage() {
                 </p>
                 <div className="option-meta">
                   <Badge>Fees: sponsored UserOp</Badge>
-                  <Badge>Protection: quantum-proof</Badge>
+                  <Badge>Protection: quantum-resistant</Badge>
                   <Badge tone={isKeyLowWarning && reseed.status !== 'success' ? 'red' : ''}>
                     <span id="card-pq-signatures-badge">Signatures left: {sigBadge}</span>
                   </Badge>
@@ -173,7 +200,7 @@ export default function ValidatorSwitchPage() {
                 <div style={{ fontWeight: 600 }}>Need fresh quantum-safe keys?</div>
                 <div className="text-muted">Reseeding creates a new batch of 16 one-time signatures.</div>
               </div>
-              <Button variant="outline" icon="refresh" id="btn-card-reseed" loading={reseed.status === 'pending'} onClick={handleReseed}>
+              <Button variant="outline" icon="refresh" id="btn-card-reseed" loading={reseed.status === 'pending'} disabled={activeValidator !== 'pq'} onClick={handleReseed}>
                 {reseed.status === 'pending' ? 'Reseeding…' : 'Reseed / rotate keys'}
               </Button>
             </div>
@@ -201,8 +228,8 @@ export default function ValidatorSwitchPage() {
               <div className="kv">
                 <div className="kv-row"><span>Switch to</span><span>{scheme === 'pq' ? 'Quantum-safe W-OTS+' : 'Standard ECDSA'}</span></div>
                 <div className="kv-row"><span>Gas per signature</span><motion.span id="metric-base" key={'base' + scheme} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>{estimate.base}</motion.span></div>
-                <div className="kv-row"><span>Paymaster covers</span><motion.span id="metric-subsidy" key={'subsidy' + scheme} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>{estimate.subsidy}</motion.span></div>
-                <div className="kv-row"><span>You pay (execution)</span><motion.span id="metric-net" key={'net' + scheme} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>{estimate.net}</motion.span></div>
+                <div className="kv-row"><span>Inner UserOp fee</span><motion.span id="metric-subsidy" key={'subsidy' + scheme} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>{estimate.subsidy}</motion.span></div>
+                <div className="kv-row"><span>Outer handleOps gas</span><motion.span id="metric-net" key={'net' + scheme} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>{estimate.net}</motion.span></div>
               </div>
 
               <div id="switch-feedback-box" className="mt-16">
@@ -234,6 +261,13 @@ export default function ValidatorSwitchPage() {
                 {switchState.status === 'error' && (
                   <Alert tone="error" title="Switch failed" onClose={() => setSwitchState({ status: 'idle' })}>
                     <span id="switch-status-msg">{switchState.msg}</span>
+                    {switchState.txHash && (
+                      <div className="mt-8">
+                        <a href={getExplorerTxUrl(switchState.txHash)} target="_blank" rel="noreferrer">
+                          View failed transaction ↗
+                        </a>
+                      </div>
+                    )}
                   </Alert>
                 )}
               </div>

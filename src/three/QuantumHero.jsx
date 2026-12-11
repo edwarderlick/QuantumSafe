@@ -37,8 +37,14 @@ function initScene(THREE, mount, { mobile, reduce, onReady }) {
   const disposables = [];
   const track = (o) => (disposables.push(o), o);
 
-  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: !mobile, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2));
+  const renderer = new THREE.WebGLRenderer({
+    alpha: true,
+    antialias: !mobile,
+    powerPreference: mobile ? 'low-power' : 'high-performance',
+    stencil: false,
+    depth: true,
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.15 : 1.4));
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   mount.appendChild(renderer.domElement);
@@ -70,11 +76,9 @@ function initScene(THREE, mount, { mobile, reduce, onReady }) {
   root.add(halo);
 
   // Qubit core
-  const coreGeo = track(new THREE.IcosahedronGeometry(1, mobile ? 4 : 6));
+  const coreGeo = track(new THREE.IcosahedronGeometry(1, mobile ? 2 : 3));
   const coreMat = track(
-    mobile
-      ? new THREE.MeshStandardMaterial({ color: 0xe81899, roughness: 0.3, metalness: 0.15, emissive: 0x6d0f4a, emissiveIntensity: 0.5 })
-      : new THREE.MeshPhysicalMaterial({ color: 0xe81899, roughness: 0.18, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.2, emissive: 0x6d0f4a, emissiveIntensity: 0.45 })
+    new THREE.MeshStandardMaterial({ color: 0xe81899, roughness: 0.28, metalness: 0.12, emissive: 0x6d0f4a, emissiveIntensity: 0.48 })
   );
   const core = new THREE.Mesh(coreGeo, coreMat);
   root.add(core);
@@ -99,7 +103,7 @@ function initScene(THREE, mount, { mobile, reduce, onReady }) {
     const g = new THREE.Group();
     g.rotation.set(...d.rot);
     const ring = new THREE.Mesh(
-      track(new THREE.TorusGeometry(d.r, 0.012, 8, mobile ? 120 : 200)),
+      track(new THREE.TorusGeometry(d.r, 0.012, 6, mobile ? 64 : 96)),
       track(new THREE.MeshBasicMaterial({ color: d.color, transparent: true, opacity: 0.55 }))
     );
     g.add(ring);
@@ -119,23 +123,21 @@ function initScene(THREE, mount, { mobile, reduce, onReady }) {
   const blockMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.1, emissive: 0xfbcfe8, emissiveIntensity: 0.35 }));
   const blockEdgeGeo = track(new THREE.EdgesGeometry(blockGeo));
   const blockEdgeMat = track(new THREE.LineBasicMaterial({ color: 0xe81899 }));
-  const NB = mobile ? 12 : 18;
+  const NB = mobile ? 10 : 14;
   const R = 3.9;
-  const blocks = [];
   for (let i = 0; i < NB; i++) {
     const a = (i / NB) * Math.PI * 2;
     const b = new THREE.Mesh(blockGeo, blockMat);
     b.position.set(Math.cos(a) * R, Math.sin(a) * R, 0);
     b.add(new THREE.LineSegments(blockEdgeGeo, blockEdgeMat));
     chain.add(b);
-    blocks.push(b);
   }
-  const chainLine = new THREE.Mesh(track(new THREE.TorusGeometry(R, 0.006, 6, 220)), track(new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.6 })));
+  const chainLine = new THREE.Mesh(track(new THREE.TorusGeometry(R, 0.006, 5, mobile ? 64 : 96)), track(new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.6 })));
   chain.add(chainLine);
   root.add(chain);
 
   // Particle field (reacts to the pointer)
-  const N = mobile ? 520 : 1600;
+  const N = mobile ? 180 : 480;
   const base = new Float32Array(N * 3);
   const pos = new Float32Array(N * 3);
   const col = new Float32Array(N * 3);
@@ -171,7 +173,11 @@ function initScene(THREE, mount, { mobile, reduce, onReady }) {
     pointer.ty = -(((e.clientY - r.top) / r.height) * 2 - 1);
     pointer.active = true;
   };
-  window.addEventListener('pointermove', onPointer, { passive: true });
+  const onLeave = () => {
+    pointer.active = false;
+  };
+  mount.addEventListener('pointermove', onPointer, { passive: true });
+  mount.addEventListener('pointerleave', onLeave, { passive: true });
 
   // Burst on click: speed everything up briefly
   let boost = 0;
@@ -212,43 +218,39 @@ function initScene(THREE, mount, { mobile, reduce, onReady }) {
     lattice.rotation.y = -t * 0.25;
     lattice.rotation.z = t * 0.12;
     chain.rotation.z = 0.18 + t * 0.12;
-    for (let i = 0; i < blocks.length; i++) {
-      blocks[i].rotation.x = t * 0.8 + i;
-      blocks[i].rotation.y = t * 0.6 + i;
-    }
+    chain.rotation.x = 1.25 + Math.sin(t * 0.35) * 0.04;
     for (const o of orbits) {
       const a = o.phase + t * o.d.speed;
       o.e.position.set(Math.cos(a) * o.d.r, Math.sin(a) * o.d.r, 0);
     }
 
-    // particles drift + move away from the pointer
     field.rotation.y = t * 0.03;
-    tmp.set(pointer.x * 6.5, pointer.y * 3.8, 0);
-    field.worldToLocal(tmp);
-    const mx = tmp.x;
-    const my = tmp.y;
-    const R2 = 2.2 * 2.2;
-    for (let i = 0; i < N; i++) {
-      const ix = i * 3;
-      const bx = base[ix];
-      const by = base[ix + 1] + Math.sin(t * 0.6 + i) * 0.06;
-      let tx = bx;
-      let ty = by;
-      if (pointer.active) {
+    if (pointer.active) {
+      tmp.set(pointer.x * 6.5, pointer.y * 3.8, 0);
+      field.worldToLocal(tmp);
+      const mx = tmp.x;
+      const my = tmp.y;
+      const R2 = 2.2 * 2.2;
+      for (let i = 0; i < N; i++) {
+        const ix = i * 3;
+        const bx = base[ix];
+        const by = base[ix + 1];
         const dx = bx - mx;
         const dy = by - my;
         const d2 = dx * dx + dy * dy;
+        let tx = bx;
+        let ty = by;
         if (d2 < R2) {
           const d = Math.sqrt(d2) || 0.001;
           const f = (1 - d / 2.2) * 0.9;
           tx += (dx / d) * f;
           ty += (dy / d) * f;
         }
+        pos[ix] += (tx - pos[ix]) * 0.1;
+        pos[ix + 1] += (ty - pos[ix + 1]) * 0.1;
       }
-      pos[ix] += (tx - pos[ix]) * 0.08;
-      pos[ix + 1] += (ty - pos[ix + 1]) * 0.08;
+      fieldGeo.attributes.position.needsUpdate = true;
     }
-    fieldGeo.attributes.position.needsUpdate = true;
 
     renderer.render(scene, camera);
   };
@@ -285,7 +287,8 @@ function initScene(THREE, mount, { mobile, reduce, onReady }) {
     io.disconnect();
     ro.disconnect();
     document.removeEventListener('visibilitychange', onVis);
-    window.removeEventListener('pointermove', onPointer);
+    mount.removeEventListener('pointermove', onPointer);
+    mount.removeEventListener('pointerleave', onLeave);
     mount.removeEventListener('pointerdown', onDown);
     disposables.forEach((d) => d.dispose?.());
     renderer.dispose();
