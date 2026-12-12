@@ -1,6 +1,6 @@
 # QuantumSafe — Post-Quantum Ready Smart Account Wallet
 
-Modular ERC-4337 account-abstraction wallet on **QMS Testnet** (`Chain ID: 19480`). Create a smart account with your existing wallet (MetaMask / WalletConnect), send QMS, then hot-swap the on-chain validator from classical ECDSA to hash-based **W-OTS+** at the **same CREATE2 address**.
+Modular ERC-4337 account-abstraction wallet on **QMS Testnet** (`19480`), **Base Sepolia** (`84532`), and **Arbitrum Sepolia** (`421614`). Create a smart account with your existing wallet (MetaMask / WalletConnect), send native tokens, then hot-swap the on-chain validator from classical ECDSA to hash-based **W-OTS+** at the **same CREATE2 address** on that chain.
 
 - **Live demo**: [https://quantumsafe-wallet.vercel.app](https://quantumsafe-wallet.vercel.app)
 - **GitHub**: [https://github.com/edwarderlick/QuantumSafe](https://github.com/edwarderlick/QuantumSafe)
@@ -22,7 +22,7 @@ QMS Testnet can reset. After a reset, redeploy with `contracts/deploy.ps1` and k
 
 ## Live user flow
 
-1. **Connect wallet** — injected browser wallet or WalletConnect. Switch to QMS Testnet (`19480`).
+1. **Connect wallet** — injected browser wallet or WalletConnect. Switch to QMS Testnet (`19480`), Base Sepolia (`84532`), or Arbitrum Sepolia (`421614`).
 2. **Create smart account** — `QuantumSafeAccountFactory.createAccount` deploys a CREATE2 `QuantumSafeAccount` with **ECDSA** as the initial validator (`Post-Quantum Ready / ECDSA Active`). Your wallet pays this factory transaction. The counterfactual address is fixed before deploy.
 3. **Fund** — send native QMS to the smart-account address (not the EOA).
 4. **Send QMS** — ERC-4337 UserOperation: `execute(recipient, amount, "")`. Recipients are validated as 20-byte EVM addresses (`viem` `isAddress` + checksum `getAddress`). Success requires a mined `UserOperationEvent` with `args.success == true`. A receipt without that event, or with `success == false`, is a failed UserOp.
@@ -88,7 +88,21 @@ Do not describe this as “100% sponsored” or “$0.00 gas”. Faucet: [https:
 | UI | Custom `src/styles/theme.css` — light canvas, pink accents (`#e81899` / `#ff4fb8`). Clash / Bricolage Grotesque, Figtree, IBM Plex Mono. |
 | Web3 | **Wagmi v3**, Viem, WalletConnect |
 | Contracts | Solidity `^0.8.24`, Foundry (Forge / Cast) |
-| Network | QMS Testnet `19480`, RPC `https://rpc.testnet.qms.finance` |
+| Network | QMS Testnet `19480`, Base Sepolia `84532`, Arbitrum Sepolia `421614` |
+
+---
+
+## Supported networks
+
+The six core contracts are **deployed to the same deterministic addresses across all 3 chains**.
+
+| Network | Chain ID | Native | RPC | Explorer | Faucet |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **QMS Testnet** (primary) | `19480` | QMS | `https://rpc.testnet.qms.finance` | [testnet.qmsscan.io](https://testnet.qmsscan.io) | [faucet.testnet.qms.finance](https://faucet.testnet.qms.finance) |
+| **Base Sepolia** | `84532` | ETH | `https://sepolia.base.org` | [sepolia.basescan.org](https://sepolia.basescan.org) | [Alchemy](https://www.alchemy.com/faucets/base-sepolia) |
+| **Arbitrum Sepolia** | `421614` | ETH | `https://sepolia-rollup.arbitrum.io/rpc` | [sepolia.arbiscan.io](https://sepolia.arbiscan.io) | [Alchemy](https://www.alchemy.com/faucets/arbitrum-sepolia) |
+
+There is no bridge. Accounts, balances, and W-OTS+ batches are per chain.
 
 ---
 
@@ -110,9 +124,18 @@ Addresses match `src/contracts/addresses.js` and `contracts/deployed_addresses.j
 | **QuantumSafeAccountFactory** | `0x95c9666200751695fDa00db6D41e22565464244C` | [qmsscan](https://testnet.qmsscan.io/address/0x95c9666200751695fDa00db6D41e22565464244C) |
 | **Reference smart account** | `0xd43Fb85A98F88F805affe27f31330FF5B0E6A6b4` | [qmsscan](https://testnet.qmsscan.io/address/0xd43Fb85A98F88F805affe27f31330FF5B0E6A6b4) |
 
-The reference account is a sample deploy, not a connected user’s wallet.
+These six addresses are the same on Base Sepolia and Arbitrum Sepolia. The reference account is a sample deploy, not a connected user’s wallet. Explorer links for those chains: [BaseScan](https://sepolia.basescan.org/address/0x238fcCE01e9dC3279C0b0868fCfb2cA3e1Ed2152), [Arbiscan](https://sepolia.arbiscan.io/address/0x238fcCE01e9dC3279C0b0868fCfb2cA3e1Ed2152).
 
-Sample txs: [EntryPoint deploy](https://testnet.qmsscan.io/tx/0xcf7dc2e0eac9b1acaebe36b5345b03f98c17cd35666490fbf460335bc16a767b), [HashBasedValidator deploy](https://testnet.qmsscan.io/tx/0xec2fccc878722dc1723edeeab7ab9424a2a1386e1801b96d7054f192483fb455), [PQ UserOp](https://testnet.qmsscan.io/tx/0x522e62dae1f545eacac8328a11c9cee60fa71743c4d4e3e8ce898351d94fa84c).
+Sample QMS txs: [EntryPoint deploy](https://testnet.qmsscan.io/tx/0xcf7dc2e0eac9b1acaebe36b5345b03f98c17cd35666490fbf460335bc16a767b), [HashBasedValidator deploy](https://testnet.qmsscan.io/tx/0xec2fccc878722dc1723edeeab7ab9424a2a1386e1801b96d7054f192483fb455), [PQ UserOp](https://testnet.qmsscan.io/tx/0x522e62dae1f545eacac8328a11c9cee60fa71743c4d4e3e8ce898351d94fa84c).
+
+---
+
+## Verified Live On-Chain Evidence
+
+| Network | What ran | Tx |
+| :--- | :--- | :--- |
+| **Base Sepolia (84532)** | Post-Quantum W-OTS+ UserOp (8,036 bytes calldata, 466,772 gas, Paymaster sponsored) | [0xf257eeb8…d75d](https://sepolia.basescan.org/tx/0xf257eeb85efe0cf87024f52a43cb70ae10b7b3aa8bf0505cc855efd4ba2ad75d) |
+| **Arbitrum Sepolia (421614)** | ERC-4337 Paymaster-Sponsored UserOp (136,096 gas, ECDSA) | [0x8ec768bc…04b0](https://sepolia.arbiscan.io/tx/0x8ec768bc9b7030c3f65a6a94497bd7f19af6b512aec2a58e1b8018733fe104b0) |
 
 ---
 

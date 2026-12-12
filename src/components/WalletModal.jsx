@@ -20,6 +20,7 @@ export default function WalletModal() {
     connectWalletConnect,
     disconnect,
     switchToQms,
+    switchToChain,
     connectError,
     smartAccountAddress,
     activeValidator,
@@ -142,7 +143,7 @@ export default function WalletModal() {
                 <div style={{ fontWeight: 600, marginTop: 4 }}>Wallet connected</div>
               </div>
             )}
-            <p className="text-muted mt-0">You're connected to QuantumSafe on the <LiveNet extra="(19480)" />.</p>
+            <p className="text-muted mt-0">You're connected to QuantumSafe on <LiveNet extra={null} />.</p>
 
             <div className="card-soft kv" style={{ padding: '6px 18px' }}>
               <div className="kv-row">
@@ -165,7 +166,7 @@ export default function WalletModal() {
               <div className="kv-row">
                 <span>Network</span>
                 <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
-                  {isCorrectChain ? <LiveNet extra="(19480)" /> : <><span className="dot red" /> Chain ID: {chainId} (Wrong network)</>}
+                  {isCorrectChain ? <LiveNet extra={null} /> : <><span className="dot red" /> Chain ID: {chainId} (Wrong network)</>}
                 </span>
               </div>
               {balance && (
@@ -183,11 +184,21 @@ export default function WalletModal() {
             {!isCorrectChain && (
               <div className="mt-16">
                 <Alert tone="warn" title="Wrong network">
-                  Switch your wallet to QMS Testnet (chain ID 19480) to use QuantumSafe.
+                  Switch your wallet to QMS Testnet (19480), Base Sepolia (84532), or Arbitrum Sepolia (421614) to use QuantumSafe.
                 </Alert>
                 {switchToQms && (
                   <Button variant="dark" block className="mt-8" onClick={switchToQms}>
                     Switch to QMS Testnet
+                  </Button>
+                )}
+                {switchToChain && (
+                  <Button variant="secondary" block className="mt-8" onClick={() => switchToChain(84532)}>
+                    Switch to Base Sepolia
+                  </Button>
+                )}
+                {switchToChain && (
+                  <Button variant="secondary" block className="mt-8" onClick={() => switchToChain(421614)}>
+                    Switch to Arbitrum Sepolia
                   </Button>
                 )}
               </div>
@@ -205,7 +216,7 @@ export default function WalletModal() {
         ) : (
           <div>
             <p className="text-muted mt-0">
-              Pick how you want to connect. You'll approve it in your wallet. Network: <LiveNet extra="· chain 19480" />.
+              Pick how you want to connect. You'll approve it in your wallet. Default network: <LiveNet extra={null} />. Switch to Base Sepolia or Arbitrum Sepolia from the network pill.
             </p>
 
             {isConnecting && (

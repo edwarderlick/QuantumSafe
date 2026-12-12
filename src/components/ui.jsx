@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useWallet } from '../context/WalletContext';
+import { guardAppPath } from '../utils/walletGates';
 import { LayoutGroup, motion } from 'framer-motion';
 import { EASE } from '../motion';
-import { QMS_FAUCET_URL } from '../contracts/addresses';
+import { QMS_FAUCET_URL, getChainConfig } from '../contracts/addresses';
 
 /* Small inline icon set (stroke icons) */
 const paths = {
@@ -34,6 +36,8 @@ const paths = {
   chevron: 'M6 9l6 6 6-6',
   book: 'M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2V5zM6 3v16',
   chain: 'M9 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4h2M15 8h2a4 4 0 0 1 4 4 4 4 0 0 1-4 4h-2M9 12h6',
+  clock: 'M12 8v4l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  list: 'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01',
 };
 
 const filled = {
@@ -141,20 +145,45 @@ export function WalletLogoRow({ size = 24 }) {
   );
 }
 
-export function LiveNet({ label = 'QMS Testnet', extra }) {
+export function ChainLogo({ chainId, size = 20, className = '' }) {
+  const cfg = getChainConfig(chainId);
+  const src = cfg?.logo || '/chains/qms.png?v=2';
+  return (
+    <img
+      className={'chain-logo' + (className ? ' ' + className : '')}
+      src={src}
+      alt=""
+      width={size}
+      height={size}
+      draggable="false"
+      decoding="async"
+      style={{ width: size, height: size }}
+      title={cfg?.name}
+    />
+  );
+}
+
+export function LiveNet({ label, extra }) {
+  const { chainConfig } = useWallet();
+  const text = label || chainConfig?.name || 'QMS Testnet';
+  const extraText = extra === null ? null : extra !== undefined ? extra : `(${chainConfig?.chainId ?? 19480})`;
   return (
     <span className="live-net">
+      <ChainLogo chainId={chainConfig?.chainId} size={16} />
       <span className="live-dot" />
-      {label}
-      {extra ? <span className="text-muted" style={{ fontWeight: 500 }}>{extra}</span> : null}
+      {text}
+      {extraText ? <span className="text-muted" style={{ fontWeight: 500 }}>{extraText}</span> : null}
     </span>
   );
 }
 
-export function FaucetLink({ className = 'link-btn', children = 'Get test QMS ↗' }) {
+export function FaucetLink({ className = 'link-btn', children }) {
+  const { chainConfig } = useWallet();
+  const href = chainConfig?.faucetUrl || QMS_FAUCET_URL;
+  const label = children || `Get test ${chainConfig?.symbol || 'QMS'} ↗`;
   return (
-    <a className={className} href={QMS_FAUCET_URL} target="_blank" rel="noreferrer">
-      {children}
+    <a className={className} href={href} target="_blank" rel="noreferrer">
+      {label}
     </a>
   );
 }
@@ -306,5 +335,64 @@ export const SETUP_STEPS = [
 /* Stepper that marks steps done from the real wallet state */
 export function SetupStepper({ current, onGo }) {
   const { isConnected, isAccountDeployed } = useWallet();
-  return <Stepper current={current} steps={SETUP_STEPS} onGo={onGo} done={[isConnected, isConnected && isAccountDeployed, false, false]} />;
+  const go = (path) => {
+    onGo?.(guardAppPath(path, { isConnected, isAccountDeployed }));
+  };
+  return (
+    <Stepper
+      current={current}
+      steps={SETUP_STEPS}
+      onGo={go}
+      done={[isConnected, isConnected && isAccountDeployed, false, false]}
+    />
+  );
+}
+
+/** Blocks a page that needs a connected wallet, a supported chain, and (optionally) a live smart account. */
+export function ActionReadyBanner({ needAccount = true }) {
+  const navigate = useNavigate();
+  const { isConnected, isCorrectChain, isAccountDeployed, openModal, switchToQms, switchToChain } = useWallet();
+
+  if (!isConnected) {
+    return (
+      <div style={{ marginBottom: 20 }}>
+        <Alert tone="pink" icon="wallet" title="Connect your wallet">
+          Connect first. Then create the smart account before sending or switching validators.
+          <div className="mt-8">
+            <Button size="sm" onClick={openModal}>Connect wallet</Button>
+          </div>
+        </Alert>
+      </div>
+    );
+  }
+
+  if (!isCorrectChain) {
+    return (
+      <div style={{ marginBottom: 20 }}>
+        <Alert tone="warn" title="Wrong network">
+          QuantumSafe runs on QMS Testnet (19480), Base Sepolia (84532), and Arbitrum Sepolia (421614). Switch before any transaction.
+          <div className="row-wrap mt-8">
+            <Button size="sm" onClick={switchToQms}>Switch to QMS Testnet</Button>
+            <Button size="sm" variant="secondary" onClick={() => switchToChain(84532)}>Switch to Base Sepolia</Button>
+            <Button size="sm" variant="secondary" onClick={() => switchToChain(421614)}>Switch to Arbitrum Sepolia</Button>
+          </div>
+        </Alert>
+      </div>
+    );
+  }
+
+  if (needAccount && !isAccountDeployed) {
+    return (
+      <div style={{ marginBottom: 20 }}>
+        <Alert tone="warn" title="Create the smart account first">
+          There is no live ERC-4337 account on this chain yet. Deploy it, then deposit, send, or switch validators.
+          <div className="mt-8">
+            <Button size="sm" arrow onClick={() => navigate('/create-account')}>Create smart account</Button>
+          </div>
+        </Alert>
+      </div>
+    );
+  }
+
+  return null;
 }

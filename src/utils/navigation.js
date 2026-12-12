@@ -29,7 +29,10 @@ export function setupNavigation(container, navigate) {
   };
 }
 
-export function navigateTo(path, navigate) {
+import { guardAppPath } from './walletGates';
+
+export function navigateTo(path, navigate, gateState) {
+  const gate = (p) => (gateState ? guardAppPath(p, gateState) : p);
   switch (path) {
     case 'landing':
       navigate('/');
@@ -46,18 +49,22 @@ export function navigateTo(path, navigate) {
       break;
     case 'validator-switch':
     case 'switch-validator':
-      navigate('/validator-switch');
+      navigate(gate('/validator-switch'));
       break;
     case 'send-transfer':
     case 'send':
-      navigate('/send-transfer');
+      navigate(gate('/send-transfer'));
+      break;
+    case 'history':
+    case 'activity':
+      navigate('/history');
       break;
     case 'settings':
       navigate('/settings');
       break;
     default:
       if (path && path.startsWith('/')) {
-        navigate(path);
+        navigate(gate(path));
       }
       break;
   }

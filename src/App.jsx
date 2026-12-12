@@ -8,6 +8,7 @@ import CreateAccountPage from './pages/CreateAccountPage';
 import ValidatorSwitchPage from './pages/ValidatorSwitchPage';
 import SendTransferPage from './pages/SendTransferPage';
 import SettingsPage from './pages/SettingsPage';
+import HistoryPage from './pages/HistoryPage';
 import WalletModal from './components/WalletModal';
 import { NavBar, Footer } from './components/Layout';
 import { SiteAura } from './components/Atmosphere';
@@ -48,6 +49,8 @@ export default function App() {
             <Route path="/security" element={<ValidatorSwitchPage />} />
             <Route path="/send-transfer" element={<SendTransferPage />} />
             <Route path="/send" element={<SendTransferPage />} />
+            <Route path="/history" element={<HistoryPage />} />
+            <Route path="/activity" element={<HistoryPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

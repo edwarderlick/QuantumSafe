@@ -86,9 +86,9 @@ function Hero({ telemetry }) {
               <span className="live-pill" id="telemetry-ticker-stream">
                 <span className={telemetry.online === false ? 'dot red' : 'live-dot'} />
                 {telemetry.online === false ? (
-                  <span>QMS Testnet · 19480</span>
+                  <span>QMS Testnet · 19480 · Base · Arb Sepolia</span>
                 ) : (
-                  <span>QMS Testnet · W-OTS+ live</span>
+                  <span>QMS Testnet · W-OTS+ live · Base · Arb Sepolia</span>
                 )}
               </span>
             </motion.div>
@@ -102,7 +102,7 @@ function Hero({ telemetry }) {
               </span>
             </h1>
             <motion.p className="lead" style={{ marginTop: 24 }} initial={{ y: 10 }} animate={{ y: 0 }} transition={{ duration: 0.6, ease: EASE, delay: 0.08 }}>
-              Your usual wallet stays the owner. Switch sends to W-OTS+ — keccak256 chains on QMS.
+              Your usual wallet stays the owner. Switch sends to W-OTS+ — keccak256 chains on QMS Testnet, with Base Sepolia and Arbitrum Sepolia as extra EVM testnets.
             </motion.p>
 
             <motion.div className="hero2-actions" initial={{ y: 10 }} animate={{ y: 0 }} transition={{ duration: 0.5, ease: EASE, delay: 0.04 }}>
@@ -151,7 +151,7 @@ function Hero({ telemetry }) {
               </div>
               <div className="stat-chip">
                 <span className="v">19480</span>
-                <span className="k">Chain ID</span>
+                <span className="k">QMS chain ID</span>
               </div>
             </motion.div>
           </div>
@@ -191,7 +191,7 @@ function Hero({ telemetry }) {
 }
 
 /* ---------- marquee ---------- */
-const TAGS = ['W-OTS+', 'keccak256 chains', 'ERC-4337', 'QMS 19480', 'HashBasedValidator', '16 keys / batch', 'Paymaster on testnet', 'ECDSA ↔ W-OTS+', 'EntryPoint'];
+const TAGS = ['W-OTS+', 'keccak256 chains', 'ERC-4337', 'QMS 19480', 'Base Sepolia', 'Arbitrum Sepolia', 'HashBasedValidator', '16 keys / batch', 'Paymaster on testnet', 'ECDSA ↔ W-OTS+', 'EntryPoint'];
 function Marquee() {
   const row = (rev) => (
     <div className={'marquee-row' + (rev ? ' rev' : '')} aria-hidden={rev ? 'true' : undefined}>
@@ -435,14 +435,14 @@ function HashChain() {
 /* ---------- how it works: editorial rail, not three identical cards ---------- */
 function Steps() {
   const navigate = useNavigate();
-  const { openModal } = useWallet();
+  const { openModal, isConnected, isAccountDeployed } = useWallet();
   const ref = useRef(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.85', 'end 0.6'] });
   const scaleY = useSpring(scrollYProgress, { stiffness: 120, damping: 26 });
   const steps = [
     { n: '01', t: 'Plug in the wallet you already have', d: 'MetaMask, Rabby, WalletConnect. That key becomes the owner. No new seed phrase.', cta: 'Connect', go: () => openModal(), logos: true },
-    { n: '02', t: 'Deploy the smart account', d: 'One ERC-4337 account on QMS Testnet. Pick W-OTS+ now or stay on ECDSA and switch later.', cta: 'Create account', go: () => navigate('/create-account') },
-    { n: '03', t: 'Send. One key, one signature.', d: 'The one-time W-OTS+ key is used locally. EntryPoint posts the user operation. Address does not change.', cta: 'Send QMS', go: () => navigate('/send-transfer') },
+    { n: '02', t: 'Deploy the smart account', d: 'One ERC-4337 account on QMS Testnet (default), Base Sepolia, or Arbitrum Sepolia. Pick W-OTS+ now or stay on ECDSA and switch later.', cta: 'Create account', go: () => navigate('/create-account') },
+    { n: '03', t: 'Send. One key, one signature.', d: 'The one-time W-OTS+ key is used locally. EntryPoint posts the user operation. Address does not change.', cta: 'Send', go: () => navigate(isConnected && isAccountDeployed ? '/send-transfer' : '/create-account') },
   ];
   return (
     <section className="section band band-pink" id="how">
@@ -494,8 +494,8 @@ function BigStats({ telemetry }) {
               <div className="k">keys in a batch</div>
             </div>
             <div>
-              <div className="v"><AnimatedNumber value={8.8} decimals={1} suffix="×" duration={1.6} /></div>
-              <div className="k">gas vs ECDSA, paymaster-covered</div>
+              <div className="v"><AnimatedNumber value={3.4} decimals={1} suffix="×" duration={1.6} /></div>
+              <div className="k">gas vs ECDSA UserOp, paymaster-covered</div>
             </div>
           </div>
         </div>
@@ -514,7 +514,7 @@ function Features() {
           <Reveal className="bento-hero">
             <span className="eyebrow" style={{ color: '#ff7fcb' }}>The address does not move</span>
             <h2>16 one-time keys. Then a new batch. Same account.</h2>
-            <p>W-OTS+ keys are spent once. Reseed from Settings when you have a few left. The smart-account address on QMS stays put.</p>
+            <p>W-OTS+ keys are spent once. Reseed from Settings when you have a few left. The smart-account address on the selected chain stays put.</p>
             <button type="button" className="link-btn" onClick={() => navigate('/settings')}>Keys &amp; batches →</button>
           </Reveal>
           <Reveal delay={0.08} className="bento-tile pink">
@@ -564,16 +564,16 @@ export default function LandingPage() {
       <section className="section band band-violet" id="compare">
         <div className="container container-wide vs-wrap">
           <Reveal className="vs-copy">
-            <div className="eyebrow">Measured on QMS</div>
+            <div className="eyebrow">Measured on-chain</div>
             <h2 className="mt-8">ECDSA next to W-OTS+</h2>
-            <p className="text-body">Numbers from QuantumSafe’s validators on chain 19480. Switch either way. The account address stays.</p>
+            <p className="text-body">Numbers from QuantumSafe’s validators on QMS Testnet (19480). The same contracts are also live on Base Sepolia (84532) and Arbitrum Sepolia (421614). Switch networks. The account address stays per chain.</p>
           </Reveal>
           <Reveal className="vs-board">
             <div className="vs-col">
               <span className="vs-tag">ECDSA</span>
               <ul>
                 <li><strong>Quantum</strong> Public key is enough for Shor.</li>
-                <li><strong>Gas</strong> {ecdsa?.gasUnits || '21,000'} per check</li>
+                <li><strong>Gas</strong> {ecdsa?.gasUnits || '~136,000'} per UserOp</li>
                 <li><strong>Reuse</strong> Same key, forever</li>
               </ul>
             </div>
@@ -582,7 +582,7 @@ export default function LandingPage() {
               <span className="vs-tag pink">W-OTS+</span>
               <ul>
                 <li><strong>Quantum</strong> Hash chains. No curve to solve.</li>
-                <li><strong>Gas</strong> {pq?.gasUnits || '185,000'} (~8.8×), paymaster-covered</li>
+                <li><strong>Gas</strong> {pq?.gasUnits || '~466,000'} (~3.4×), paymaster-covered</li>
                 <li><strong>Reuse</strong> 16 per batch, then reseed</li>
               </ul>
             </div>
@@ -600,7 +600,7 @@ export default function LandingPage() {
           </Reveal>
           <div className="faq-list">
             {[
-              ['Is this real money?', <>No. QMS Testnet, chain ID 19480. Test tokens only. <FaucetLink>Get them from the official faucet ↗</FaucetLink></>],
+              ['Is this real money?', <>No. Testnets only: QMS Testnet (19480, default), Base Sepolia (84532), and Arbitrum Sepolia (421614). Test tokens only. There is no bridge. <FaucetLink>Get them from the official faucet ↗</FaucetLink></>],
               ['Do I need a new seed phrase?', 'No. The wallet you connect is the owner. W-OTS+ keys are generated for the smart account.'],
               ['Where are the W-OTS+ seeds?', 'In this prototype they live in browser storage so you can try the flow. Production would use a hardware enclave or a salted passphrase.'],
               ['Who pays gas?', 'Your wallet pays the outer handleOps transaction. BasicPaymaster covers inner UserOp execution from its EntryPoint deposit. Creating the account is a factory transaction paid by your wallet.'],
@@ -622,7 +622,7 @@ export default function LandingPage() {
             <div className="cta-band">
               <span className="cta-orbit" />
               <span className="cta-orbit o2" />
-              <div className="eyebrow" style={{ color: '#ff7fcb' }}>Chain 19480</div>
+              <div className="eyebrow" style={{ color: '#ff7fcb' }}>QMS 19480 · Base 84532 · Arb 421614</div>
               <h2 className="mt-8">Try it on testnet.</h2>
               <p>About a minute. No real funds.</p>
               <div className="hero-actions">

@@ -1,0 +1,189 @@
+/**
+ * Local activity log for QuantumSafe smart-account actions.
+ * Native deposits never appear in EntryPoint logs, so this store is the source
+ * of truth for deploys/deposits and enriches on-chain UserOperationEvent rows.
+ */
+
+const MAX_ITEMS = 250;
+
+export const ACTIVITY_TYPES = {
+  deploy: { label: 'Create account', group: 'security' },
+  deposit: { label: 'Deposit', group: 'deposit' },
+  send: { label: 'Send', group: 'send' },
+  switch: { label: 'Switch validator', group: 'security' },
+  reseed: { label: 'Reseed keys', group: 'security' },
+  paymaster: { label: 'Paymaster top-up', group: 'protocol' },
+  userop: { label: 'UserOp', group: 'userop' },
+};
+
+function norm(addr) {
+  return (addr || '').toLowerCase();
+}
+
+function storeKey(owner, account, chainId) {
+  return `quantumsafe_activity_${Number(chainId)}_${norm(owner)}_${norm(account)}`;
+}
+
+function cursorKey(account, chainId) {
+  return `quantumsafe_activity_cursor_${Number(chainId)}_${norm(account)}`;
+}
+
+export function getActivityCursor(account, chainId) {
+  if (!account) return null;
+  try {
+    const raw = localStorage.getItem(cursorKey(account, chainId));
+    if (!raw) return null;
+    const n = BigInt(raw);
+    return n >= 0n ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setActivityCursor(account, chainId, blockNumber) {
+  if (!account || blockNumber == null) return;
+  try {
+    localStorage.setItem(cursorKey(account, chainId), String(blockNumber));
+  } catch {
+    /* quota */
+  }
+}
+
+function readList(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeList(key, items) {
+  try {
+    localStorage.setItem(key, JSON.stringify(items.slice(0, MAX_ITEMS)));
+  } catch {
+    /* quota */
+  }
+}
+
+function itemId(entry) {
+  const hash = (entry.txHash || entry.userOpHash || '').toLowerCase();
+  if (hash) return hash;
+  return `${entry.type || 'item'}_${entry.ts || Date.now()}_${Math.random().toString(16).slice(2)}`;
+}
+
+export function loadActivity(owner, account, chainId) {
+  if (!owner || !account) return [];
+  return readList(storeKey(owner, account, chainId));
+}
+
+export function saveActivity(owner, account, chainId, items) {
+  if (!owner || !account) return;
+  writeList(storeKey(owner, account, chainId), items);
+}
+
+export function mergeActivity(existing, incoming) {
+  const byId = new Map();
+  for (const item of existing || []) {
+    if (!item) continue;
+    const id = item.id || itemId(item);
+    byId.set(id, { ...item, id });
+  }
+  for (const item of incoming || []) {
+    if (!item) continue;
+    const id = item.id || itemId(item);
+    const prev = byId.get(id) || {};
+    const localWins = prev.source === 'local' || item.source !== 'local';
+    const preferred = item.source === 'local' ? item : localWins && prev.source === 'local' ? prev : item;
+    const other = preferred === item ? prev : item;
+    byId.set(id, {
+      ...other,
+      ...preferred,
+      id,
+      type: preferred.type && preferred.type !== 'userop' ? preferred.type : other.type || preferred.type || 'userop',
+      amount: preferred.amount || other.amount,
+      to: preferred.to || other.to,
+      title: preferred.title || other.title,
+      success: preferred.success ?? other.success,
+      actualGasUsed: preferred.actualGasUsed ?? other.actualGasUsed,
+      actualGasCost: preferred.actualGasCost ?? other.actualGasCost,
+      nonce: preferred.nonce ?? other.nonce,
+      blockNumber: preferred.blockNumber ?? other.blockNumber,
+      ts: preferred.ts || other.ts,
+      userOpHash: preferred.userOpHash || other.userOpHash,
+      txHash: preferred.txHash || other.txHash,
+    });
+  }
+  return Array.from(byId.values()).sort((a, b) => (b.ts || 0) - (a.ts || 0) || Number(b.blockNumber || 0) - Number(a.blockNumber || 0));
+}
+
+export function recordActivity(entry) {
+  if (!entry?.txHash && !entry?.userOpHash) return null;
+  const owner = entry.owner;
+  const account = entry.account;
+  const chainId = entry.chainId;
+  if (!owner || !account || chainId == null) return null;
+  const item = {
+    id: itemId(entry),
+    type: entry.type || 'userop',
+    source: entry.source || 'local',
+    txHash: entry.txHash || '',
+    userOpHash: entry.userOpHash || '',
+    owner,
+    account,
+    chainId: Number(chainId),
+    amount: entry.amount != null ? String(entry.amount) : '',
+    to: entry.to || '',
+    symbol: entry.symbol || '',
+    title: entry.title || '',
+    success: entry.success !== false,
+    nonce: entry.nonce,
+    actualGasUsed: entry.actualGasUsed,
+    actualGasCost: entry.actualGasCost,
+    blockNumber: entry.blockNumber,
+    ts: entry.ts || Date.now(),
+  };
+  const next = mergeActivity(loadActivity(owner, account, chainId), [item]);
+  saveActivity(owner, account, chainId, next);
+  return item;
+}
+
+export function relativeTime(ts) {
+  if (!ts) return '';
+  const diff = Date.now() - Number(ts);
+  if (diff < 20_000) return 'Just now';
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 14) return `${days}d ago`;
+  try {
+    return new Date(ts).toLocaleString();
+  } catch {
+    return '';
+  }
+}
+
+export function activityTitle(item, symbol = '') {
+  if (item?.title) return item.title;
+  const sym = item?.symbol || symbol;
+  switch (item?.type) {
+    case 'send':
+      return item.amount ? `Sent ${item.amount} ${sym}` : 'Sent from smart account';
+    case 'deposit':
+      return item.amount ? `Deposited ${item.amount} ${sym}` : 'Deposited to smart account';
+    case 'deploy':
+      return 'Created smart account';
+    case 'switch':
+      return item.title || 'Switched validator';
+    case 'reseed':
+      return item.title || 'Reseeded W-OTS+ keys';
+    case 'paymaster':
+      return item.amount ? `Paymaster +${item.amount} ${sym}` : 'Paymaster deposit';
+    default:
+      return item?.success === false ? 'UserOp reverted' : 'Smart-account UserOp';
+  }
+}

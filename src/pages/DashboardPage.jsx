@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
 import { Alert, Badge, Button, CopyButton, Icon, PageHead, WalletLogo, LiveNet, FaucetLink, detectInjectedWallet } from '../components/ui';
+import { loadActivity, activityTitle, relativeTime } from '../utils/activityLog';
 import { getExplorerTxUrl, getExplorerAddressUrl } from '../contracts/addresses';
 import { motion } from 'framer-motion';
 import { AnimatedNumber, Stagger, StaggerItem, TiltCard, Skeleton, EASE } from '../motion';
@@ -29,7 +30,12 @@ export default function DashboardPage() {
     smartAccountBalance,
     paymasterDeposit,
     stuckFallback,
+    chainConfig,
+    nativeSymbol,
+    lastTxHash,
   } = wallet;
+  const symbol = nativeSymbol || chainConfig.symbol;
+  const chainName = chainConfig.name;
 
   const [reseeding, setReseeding] = useState(false);
   const [notice, setNotice] = useState(null); // { tone, title, body, txHash }
@@ -43,6 +49,14 @@ export default function DashboardPage() {
       openModal();
       return;
     }
+    if (!isAccountDeployed) {
+      navigate('/create-account');
+      return;
+    }
+    if (!isPq) {
+      navigate('/validator-switch');
+      return;
+    }
     setReseeding(true);
     setNotice(null);
     try {
@@ -50,7 +64,7 @@ export default function DashboardPage() {
       setNotice({
         tone: 'success',
         title: 'Key batch #' + res.nextBatch + ' is ready',
-        body: 'Your quantum-safe keys were reseeded on QMS Testnet. Remaining signatures reset to 16.',
+        body: `Your quantum-safe keys were reseeded on ${chainName}. Remaining signatures reset to 16.`,
         txHash: res.txHash,
       });
     } catch (err) {
@@ -61,9 +75,8 @@ export default function DashboardPage() {
   };
 
   const handleReceive = () => {
-    const target = smartAccountAddress;
-    if (!target) return;
-    navigator.clipboard?.writeText(target);
+    if (!isAccountDeployed || !smartAccountAddress) return;
+    navigator.clipboard?.writeText(smartAccountAddress);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -75,6 +88,10 @@ export default function DashboardPage() {
   };
 
   const balanceAmt = isConnected && smartAccountBalance ? smartAccountBalance.split(' ')[0] : '0.0000';
+  const recentActivity = useMemo(() => {
+    if (!address || !smartAccountAddress) return [];
+    return loadActivity(address, smartAccountAddress, chainConfig.chainId).slice(0, 4);
+  }, [address, smartAccountAddress, chainConfig.chainId, lastTxHash, notice]);
 
   // One main action per state
   let main;
@@ -88,7 +105,7 @@ export default function DashboardPage() {
   } else if (!isAccountDeployed) {
     main = {
       title: 'Next: create your smart account',
-      text: 'Deploy your ERC-4337 smart account on QMS Testnet. Your wallet pays the factory transaction; later sends can use the paymaster.',
+      text: `Deploy your ERC-4337 smart account on ${chainName}. Your wallet pays the factory transaction; later sends can use the paymaster.`,
       cta: 'Create smart account',
       onClick: () => navigate('/create-account'),
     };
@@ -123,8 +140,8 @@ export default function DashboardPage() {
 
           {stuckFallback && (
             <div className="mb-16" style={{ marginBottom: 20 }}>
-              <Alert tone="warn" title={`${stuckFallback.amountQms} QMS is stuck on a guessed address`}>
-                {stuckFallback.amountQms} QMS is at <span className="mono">{stuckFallback.address}</span>. That address is not an
+              <Alert tone="warn" title={`${stuckFallback.amountQms} ${symbol} is stuck on a guessed address`}>
+                {stuckFallback.amountQms} {symbol} is at <span className="mono">{stuckFallback.address}</span>. That address is not an
                 ERC-4337 account, so sends cannot spend it. Create the real smart account and deposit to the CREATE2 address shown here.
               </Alert>
             </div>
@@ -135,7 +152,7 @@ export default function DashboardPage() {
               <Alert tone={notice.tone} title={notice.title} onClose={() => setNotice(null)}>
                 {notice.body}{' '}
                 {notice.txHash && (
-                  <a href={getExplorerTxUrl(notice.txHash)} target="_blank" rel="noreferrer">
+                  <a href={getExplorerTxUrl(notice.txHash, chainConfig.chainId)} target="_blank" rel="noreferrer">
                     View transaction ↗
                   </a>
                 )}
@@ -169,24 +186,28 @@ export default function DashboardPage() {
                   ) : (
                     <AnimatedNumber value={parseFloat(balanceAmt) || 0} decimals={4} duration={1.2} startOnView={false} />
                   )}
-                  <span className="stat-unit">QMS</span>
+                  <span className="stat-unit">{symbol}</span>
                 </div>
                 <p className="text-muted" style={{ margin: '10px 0 0' }}>
                   Wallet (owner) balance: <strong>{isConnected ? balance || <Skeleton w={90} h={14} /> : '—'}</strong>. Transfers are paid from the smart
                   account, so fund it first if it's empty.
                 </p>
                 <div className="row-wrap mt-24">
-                  <Button icon="send" id="btn-send" onClick={() => (isConnected ? navigate('/send-transfer') : openModal())}>Send</Button>
+                  <Button icon="send" id="btn-send" onClick={() => (isConnected ? navigate(isAccountDeployed ? '/send-transfer' : '/create-account') : openModal())}>Send</Button>
                   <Button
                     variant="secondary"
                     icon={copied ? 'check' : 'copy'}
-                    onClick={handleReceive}
-                    disabled={!smartAccountAddress && !address}
-                    title={smartAccountAddress ? 'Copy your smart-account address — send QMS here' : 'Copy your connected wallet address'}
+                    onClick={() => (isAccountDeployed ? handleReceive() : navigate('/create-account'))}
+                    disabled={isAccountDeployed && !smartAccountAddress}
+                    title={
+                      isAccountDeployed && smartAccountAddress
+                        ? `Copy your smart-account address — send ${symbol} here`
+                        : 'Create your smart account first'
+                    }
                   >
-                    {copied ? 'Copied smart account' : smartAccountAddress ? 'Receive (copy smart account)' : 'Copy wallet'}
+                    {copied ? 'Copied smart account' : isAccountDeployed ? 'Receive (copy smart account)' : 'Create account to receive'}
                   </Button>
-                  <Button variant="secondary" icon="plus" onClick={() => (isConnected ? navigate('/send-transfer') : openModal())}>Add funds</Button>
+                  <Button variant="secondary" icon="plus" onClick={() => (isConnected ? navigate(isAccountDeployed ? '/send-transfer' : '/create-account') : openModal())}>Add funds</Button>
                 </div>
                 <p className="text-muted text-xs mt-8 mb-0">
                   Need test tokens for wallet gas? <FaucetLink />
@@ -194,21 +215,26 @@ export default function DashboardPage() {
               </StaggerItem>
 
               {/* Quick actions */}
-              <StaggerItem className="grid grid-4">
+              <StaggerItem className="grid grid-5">
                 <TiltCard as="button" type="button" className="action-tile" id="btn-deploy" onClick={() => navigate('/create-account')}>
                   <span className="mega-mark mark-plus"><Icon name="plus" size={18} /></span>
                   <span className="t">Create account</span>
                   <span className="s">Deploy your smart account</span>
                 </TiltCard>
-                <TiltCard as="button" type="button" className="action-tile" id="btn-switch" onClick={() => navigate('/validator-switch')}>
+                <TiltCard as="button" type="button" className="action-tile" id="btn-switch" onClick={() => navigate(isAccountDeployed ? '/validator-switch' : '/create-account')}>
                   <span className="mega-mark mark-layers"><Icon name="swap" size={18} /></span>
                   <span className="t">Switch security</span>
                   <span className="s">ECDSA or W-OTS+</span>
                 </TiltCard>
-                <TiltCard as="button" type="button" className="action-tile" onClick={() => navigate('/send-transfer')}>
+                <TiltCard as="button" type="button" className="action-tile" onClick={() => navigate(isAccountDeployed ? '/send-transfer' : '/create-account')}>
                   <span className="mega-mark mark-send"><Icon name="send" size={18} /></span>
                   <span className="t">Send</span>
-                  <span className="s">Transfer QMS</span>
+                  <span className="s">Transfer {symbol}</span>
+                </TiltCard>
+                <TiltCard as="button" type="button" className="action-tile" id="btn-history" onClick={() => navigate('/history')}>
+                  <span className="mega-mark mark-clock"><Icon name="clock" size={18} /></span>
+                  <span className="t">Activity</span>
+                  <span className="s">Sends and UserOps</span>
                 </TiltCard>
                 <TiltCard as="button" type="button" className="action-tile" id="btn-settings" onClick={() => navigate('/settings')}>
                   <span className="mega-mark mark-gear"><Icon name="settings" size={18} /></span>
@@ -217,12 +243,52 @@ export default function DashboardPage() {
                 </TiltCard>
               </StaggerItem>
 
+              <StaggerItem className="card dash-activity">
+                <div className="card-title">
+                  <h3>Recent activity</h3>
+                  <button type="button" className="link-btn text-sm" onClick={() => navigate('/history')}>
+                    View all →
+                  </button>
+                </div>
+                {recentActivity.length === 0 ? (
+                  <p className="text-muted mb-0">
+                    {isAccountDeployed
+                      ? 'No sends or deposits recorded yet. After you transfer, they show up here and on the activity page.'
+                      : 'Create your smart account, then every send and UserOp from it lands in activity.'}
+                  </p>
+                ) : (
+                  <ul className="dash-activity-list">
+                    {recentActivity.map((item) => (
+                      <li key={item.id || item.txHash}>
+                        <span className={'mega-mark mark-' + (item.type === 'send' ? 'send' : item.type === 'deposit' ? 'plus' : 'bolt')}>
+                          <Icon name={item.type === 'send' ? 'send' : item.type === 'deposit' ? 'download' : 'bolt'} size={14} />
+                        </span>
+                        <span className="dash-activity-copy">
+                          <strong>{activityTitle(item, symbol)}</strong>
+                          <span className="text-muted">{relativeTime(item.ts)}</span>
+                        </span>
+                        {item.txHash ? (
+                          <a
+                            className="mono text-sm text-pink"
+                            href={getExplorerTxUrl(item.txHash, chainConfig.chainId)}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {item.txHash.slice(0, 8)}…↗
+                          </a>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </StaggerItem>
+
               {/* Account */}
               <StaggerItem className="card dash-account">
                 <div className="card-title">
                   <h3>Account</h3>
                   {isConnected && smartAccountAddress && (
-                    <a className="link-btn text-sm" href={getExplorerAddressUrl(smartAccountAddress)} target="_blank" rel="noreferrer">
+                    <a className="link-btn text-sm" href={getExplorerAddressUrl(smartAccountAddress, chainConfig.chainId)} target="_blank" rel="noreferrer">
                       View on explorer ↗
                     </a>
                   )}
@@ -243,7 +309,7 @@ export default function DashboardPage() {
                   </div>
                   <div className="kv-row">
                     <span>Network</span>
-                    <LiveNet extra="(19480)" />
+                    <LiveNet extra={null} />
                   </div>
                   <div className="kv-row">
                     <span>Standard</span>
@@ -259,7 +325,7 @@ export default function DashboardPage() {
                 <div className="card-title">
                   <h3>Security</h3>
                   <Badge tone={isPq ? 'green' : 'amber'} dot={isPq ? 'pulse' : 'amber'}>
-                    <span id="dash-quantum-badge">{isPq ? 'Post-Quantum W-OTS+ Active' : 'Post-Quantum Ready (ECDSA Active)'}</span>
+                    <span id="dash-quantum-badge">{isPq ? 'Post-Quantum W-OTS+ Active' : 'Classic ECDSA (quantum-vulnerable)'}</span>
                   </Badge>
                 </div>
                 <div className="row">
@@ -300,7 +366,13 @@ export default function DashboardPage() {
                   </div>
                 )}
                 <div className="row mt-24">
-                  <Button variant="secondary" block icon="swap" id="dash-quick-switch-btn" onClick={() => navigate('/validator-switch')}>
+                  <Button
+                    variant="secondary"
+                    block
+                    icon="swap"
+                    id="dash-quick-switch-btn"
+                    onClick={() => navigate(isAccountDeployed ? '/validator-switch' : '/create-account')}
+                  >
                     Switch
                   </Button>
                   <Button
@@ -309,9 +381,15 @@ export default function DashboardPage() {
                     icon="refresh"
                     id="dash-quick-reseed-btn"
                     loading={reseeding}
-                    onClick={isPq ? handleReseed : () => navigate('/validator-switch')}
+                    onClick={
+                      !isAccountDeployed
+                        ? () => navigate('/create-account')
+                        : isPq
+                        ? handleReseed
+                        : () => navigate('/validator-switch')
+                    }
                   >
-                    {isPq ? (reseeding ? 'Reseeding…' : 'Reseed keys') : 'Turn on W-OTS+'}
+                    {!isAccountDeployed ? 'Create account first' : isPq ? (reseeding ? 'Reseeding…' : 'Reseed keys') : 'Turn on W-OTS+'}
                   </Button>
                 </div>
               </StaggerItem>
@@ -335,7 +413,7 @@ export default function DashboardPage() {
                     <span>Paymaster deposit</span>
                     <span>
                       {paymasterDeposit != null
-                        ? <><AnimatedNumber value={parseFloat(paymasterDeposit) || 0} decimals={4} startOnView={false} /> QMS</>
+                        ? <><AnimatedNumber value={parseFloat(paymasterDeposit) || 0} decimals={4} startOnView={false} /> {symbol}</>
                         : '—'}
                     </span>
                   </div>

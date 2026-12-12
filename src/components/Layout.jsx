@@ -3,8 +3,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { SPRING, EASE } from '../motion';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useWallet } from '../context/WalletContext';
-import { Icon, LogoMark, BrandLockup, WalletLogo, WalletLogoRow, detectInjectedWallet } from './ui';
-import { QMS_EXPLORER_URL, QMS_FAUCET_URL } from '../contracts/addresses';
+import { Icon, LogoMark, BrandLockup, WalletLogo, WalletLogoRow, ChainLogo, detectInjectedWallet } from './ui';
+import { CHAINS_CONFIG, SUPPORTED_CHAIN_IDS, getExplorerAddressUrl } from '../contracts/addresses';
+import { guardAppPath } from '../utils/walletGates';
 
 export const GITHUB_URL = 'https://github.com/edwarderlick/QuantumSafe';
 export const X_URL = 'https://x.com/QMSNetwork';
@@ -22,65 +23,71 @@ function SocialLinks({ className = '' }) {
   );
 }
 
-const MENUS = [
-  {
-    id: 'about',
-    label: 'About',
-    featured: {
-      visual: 'brand',
-      k: 'QuantumSafe',
-      t: 'QuantumSafe',
-      d: 'Hash-chain signatures on the wallet you already use.',
-      to: '/#quantum',
-      tone: 'mist',
+function getMenus(cfg) {
+  const addrs = cfg.contracts;
+  return [
+    {
+      id: 'about',
+      label: 'About',
+      featured: {
+        visual: 'brand',
+        k: 'QuantumSafe',
+        t: 'QuantumSafe',
+        d: 'Hash-chain signatures on the wallet you already use.',
+        to: '/#quantum',
+        tone: 'mist',
+      },
+      items: [
+        { t: 'How you actually use it', d: 'Connect, deploy, send. Three moves.', to: '/#how', mark: 'use' },
+        { t: 'W-OTS+ hash chains', d: 'keccak256 forward. Nobody goes back.', to: '/#wots', mark: 'spark' },
+        { t: 'ECDSA vs W-OTS+', d: 'Gas, key reuse, and what breaks.', to: '/#compare', mark: 'layers' },
+        { t: 'Questions', d: 'Testnet, seeds, the 16-signature batch.', to: '/#faq', mark: 'rings' },
+      ],
     },
-    items: [
-      { t: 'How you actually use it', d: 'Connect, deploy, send. Three moves.', to: '/#how', mark: 'use' },
-      { t: 'W-OTS+ hash chains', d: 'keccak256 forward. Nobody goes back.', to: '/#wots', mark: 'spark' },
-      { t: 'ECDSA vs W-OTS+', d: 'Gas, key reuse, and what breaks.', to: '/#compare', mark: 'layers' },
-      { t: 'Questions', d: 'Testnet, seeds, the 16-signature batch.', to: '/#faq', mark: 'rings' },
-    ],
-  },
-  {
-    id: 'wallet',
-    label: 'Wallet',
-    featured: {
-      visual: 'wallets',
-      k: 'Open the app',
-      t: 'Dashboard',
-      d: 'Keep the wallet. Change the math.',
-      to: '/dashboard',
-      tone: 'mist',
+    {
+      id: 'wallet',
+      label: 'Wallet',
+      featured: {
+        visual: 'wallets',
+        k: 'Open the app',
+        t: 'Dashboard',
+        d: 'Keep the wallet. Change the math.',
+        to: '/dashboard',
+        tone: 'mist',
+      },
+      items: [
+        { t: 'Connect wallet', d: 'MetaMask, Rabby, WalletConnect, Coinbase.', to: '/connect-wallet', mark: 'wallet' },
+        { t: 'Create account', d: `Deploy an ERC-4337 smart account on ${cfg.shortName}.`, to: '/create-account', mark: 'plus' },
+        { t: 'Send', d: 'One W-OTS+ key, one transfer.', to: '/send-transfer', mark: 'send' },
+        { t: 'Activity', d: 'Sends, deposits, and UserOps from this smart account.', to: '/history', mark: 'clock' },
+        { t: 'Choose validator', d: 'ECDSA or W-OTS+. Same address either way.', to: '/validator-switch', mark: 'shield' },
+        { t: 'Keys & settings', d: 'Batches, owner wallet, reseed.', to: '/settings', mark: 'gear' },
+      ],
     },
-    items: [
-      { t: 'Connect wallet', d: 'MetaMask, Rabby, WalletConnect, Coinbase.', to: '/connect-wallet', mark: 'wallet' },
-      { t: 'Create account', d: 'Deploy an ERC-4337 smart account on QMS.', to: '/create-account', mark: 'plus' },
-      { t: 'Send', d: 'One W-OTS+ key, one transfer.', to: '/send-transfer', mark: 'send' },
-      { t: 'Choose validator', d: 'ECDSA or W-OTS+. Same address either way.', to: '/validator-switch', mark: 'shield' },
-      { t: 'Keys & settings', d: 'Batches, owner wallet, reseed.', to: '/settings', mark: 'gear' },
-    ],
-  },
-  {
-    id: 'network',
-    label: 'Network',
-    featured: {
-      visual: 'network',
-      k: 'QMS Testnet',
-      t: 'Explorer',
-      d: 'Chain 19480 · live',
-      href: QMS_EXPLORER_URL,
-      tone: 'mist',
-      ext: true,
+    {
+      id: 'network',
+      label: 'Network',
+      featured: {
+        visual: 'network',
+        k: cfg.name,
+        t: 'Explorer',
+        d: `Chain ${cfg.chainId} · live`,
+        href: cfg.explorerUrl,
+        tone: 'mist',
+        ext: true,
+        chainName: cfg.name,
+        chainId: cfg.chainId,
+      },
+      items: [
+        { t: 'Testnet faucet', d: `Get ${cfg.symbol} for outer handleOps gas.`, href: cfg.faucetUrl, mark: 'plus', ext: true },
+        { t: 'GitHub', d: 'Source, issues, and the contracts.', href: GITHUB_URL, mark: 'github', ext: true },
+        { t: 'X · @QMSNetwork', d: 'Announcements and updates.', href: X_URL, mark: 'x', ext: true },
+        { t: 'HashBasedValidator', d: '67 keccak256 chains per signature.', href: getExplorerAddressUrl(addrs.hashBasedValidator, cfg.chainId), mark: 'lock', ext: true },
+        { t: 'EntryPoint', d: `ERC-4337 on ${cfg.name}.`, href: getExplorerAddressUrl(addrs.entryPoint, cfg.chainId), mark: 'bolt', ext: true },
+      ],
     },
-    items: [
-      { t: 'Testnet faucet', d: 'Get QMS for outer handleOps gas.', href: QMS_FAUCET_URL, mark: 'plus', ext: true },
-      { t: 'GitHub', d: 'Source, issues, and the contracts.', href: GITHUB_URL, mark: 'github', ext: true },
-      { t: 'X · @QMSNetwork', d: 'Announcements and updates.', href: X_URL, mark: 'x', ext: true },
-      { t: 'HashBasedValidator', d: '67 keccak256 chains per signature.', href: 'https://testnet.qmsscan.io/address/0x454ad7dc725C645A6F1b78059B5335b6Fe5c42Ba', mark: 'lock', ext: true },
-      { t: 'EntryPoint', d: 'ERC-4337 on QMS Testnet.', href: 'https://testnet.qmsscan.io/address/0x238fcCE01e9dC3279C0b0868fCfb2cA3e1Ed2152', mark: 'bolt', ext: true },
-    ],
-  },
-];
+  ];
+}
 
 function MegaMark({ kind }) {
   const common = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true };
@@ -139,6 +146,13 @@ function MegaMark({ kind }) {
     );
   } else if (kind === 'bolt') {
     inner = <path d="M13 2L4 14h7l-1 8 10-12h-7l1-8z" fill="currentColor" />;
+  } else if (kind === 'clock') {
+    inner = (
+      <>
+        <circle cx="12" cy="12" r="8" {...stroke} />
+        <path d="M12 8v4l3 2" {...stroke} />
+      </>
+    );
   } else {
     inner = <circle cx="12" cy="12" r="4" fill="currentColor" />;
   }
@@ -167,9 +181,9 @@ function MegaFeatured({ feat }) {
       <span className="mega-feat-art">
         <span className="mega-net-ring">
           <span className="live-dot" />
-          <LogoMark size={64} />
+          <ChainLogo chainId={feat.chainId} size={64} />
         </span>
-        <span className="mega-brand-name">QMS Testnet</span>
+        <span className="mega-brand-name">{feat.chainName || feat.k || 'QMS Testnet'}</span>
       </span>
     );
   }
@@ -205,19 +219,92 @@ function goTo(target, navigate, pathname) {
   navigate(target);
 }
 
-function NetworkPill() {
-  const { isConnected, isCorrectChain, switchToQms } = useWallet();
+function NetworkPill({ className = '' }) {
+  const { isConnected, isCorrectChain, switchToChain, chainConfig, chainId } = useWallet();
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get('net');
+    if (q === 'open' || q === '1') setOpen(true);
+  }, []);
+
+  useEffect(() => {
+    const onDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    return () => window.removeEventListener('pointerdown', onDown);
+  }, []);
+
+  const pick = async (id) => {
+    setOpen(false);
+    if (Number(id) === Number(chainId)) return;
+    try {
+      await switchToChain(id);
+    } catch (err) {
+      console.warn('Network switch failed:', err);
+    }
+  };
+
+  const menu = (
+    <div className="net-menu" role="menu">
+      {SUPPORTED_CHAIN_IDS.map((id) => {
+        const c = CHAINS_CONFIG[id];
+        const active = Number(chainId) === Number(id);
+        return (
+          <button
+            key={id}
+            type="button"
+            role="menuitem"
+            className={'net-menu-item' + (active ? ' active' : '')}
+            onClick={() => pick(id)}
+          >
+            <ChainLogo chainId={id} size={32} />
+            <span className="net-menu-copy">
+              <span className="net-menu-name">
+                {c.name}
+                {c.isPrimary ? <span className="net-menu-tag">Primary</span> : <span className="net-menu-tag muted">EVM</span>}
+              </span>
+              <span className="net-menu-meta">{id} · {c.symbol}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
   if (isConnected && !isCorrectChain) {
     return (
-      <button type="button" className="net-pill warn" onClick={() => switchToQms?.()} title="Your wallet is on another network. Click to switch to QMS Testnet.">
-        <span className="dot red" /> Wrong network · Switch
-      </button>
+      <div className={'net-switcher' + (className ? ' ' + className : '')} ref={ref}>
+        <button
+          type="button"
+          className="net-pill warn"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          title="Your wallet is on another network. Pick QMS Testnet, Base Sepolia, or Arbitrum Sepolia."
+        >
+          <span className="dot red" /> Wrong network · Switch
+        </button>
+        {open ? menu : null}
+      </div>
     );
   }
+
   return (
-    <span className="net-pill live hide-sm" title="QMS Testnet is live · chain ID 19480">
-      <span className="live-dot" /> QMS Testnet <span className="live-tag">Live</span>
-    </span>
+    <div className={'net-switcher' + (className ? ' ' + className : '')} ref={ref}>
+      <button
+        type="button"
+        className="net-pill live"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        title={`${chainConfig.name} is live · chain ID ${chainConfig.chainId}`}
+      >
+        <ChainLogo chainId={chainConfig.chainId} size={18} />
+        <span className="live-dot" /> {chainConfig.name} <span className="live-tag">Live</span>
+      </button>
+      {open ? menu : null}
+    </div>
   );
 }
 
@@ -311,6 +398,9 @@ export function NavBar() {
   const [mobileSection, setMobileSection] = useState(null);
   const location = useLocation();
   const navigate = useNavigate();
+  const { chainConfig, isConnected, isAccountDeployed } = useWallet();
+  const MENUS = getMenus(chainConfig);
+  const gate = (target) => guardAppPath(target, { isConnected, isAccountDeployed });
   const closeTimer = useRef(0);
   const wrapRef = useRef(null);
 
@@ -373,7 +463,7 @@ export function NavBar() {
   const pick = (target) => {
     setMega(null);
     setOpen(false);
-    goTo(target, navigate, location.pathname);
+    goTo(gate(target), navigate, location.pathname);
   };
 
   const activeMenu = MENUS.find((m) => m.id === mega);
@@ -411,7 +501,7 @@ export function NavBar() {
         </div>
         <div className="nav-right">
           <SocialLinks className="nav-social hide-sm" />
-          <NetworkPill />
+          <NetworkPill className="hide-sm" />
           <WalletButton />
           <button type="button" className="menu-btn" aria-label="Open menu" aria-expanded={open} onClick={() => { setOpen((o) => !o); setMega(null); }}>
             <Icon name={open ? 'close' : 'menu'} size={20} />
@@ -489,6 +579,7 @@ export function NavBar() {
                 </AnimatePresence>
               </motion.div>
             ))}
+            <NetworkPill className="mobile-net" />
             <SocialLinks className="mobile-social" />
           </motion.div>
         )}
@@ -500,6 +591,8 @@ export function NavBar() {
 export function Footer() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { chainConfig, isConnected, isAccountDeployed } = useWallet();
+  const gate = (target) => guardAppPath(target, { isConnected, isAccountDeployed });
   return (
     <footer className="qs-footer">
       <div className="footer-inner">
@@ -508,7 +601,7 @@ export function Footer() {
             <LogoMark size={26} /> QuantumSafe
           </button>
           <p className="text-muted" style={{ margin: 0, maxWidth: 420 }}>
-            ERC-4337 smart accounts. W-OTS+ signatures. QMS Testnet, chain 19480.
+            ERC-4337 smart accounts. W-OTS+ signatures. QMS Testnet (19480), Base Sepolia (84532), and Arbitrum Sepolia (421614).
           </p>
           <div className="mt-8"><WalletLogoRow size={22} /></div>
           <SocialLinks className="footer-social" />
@@ -518,7 +611,8 @@ export function Footer() {
           <button type="button" onClick={() => navigate('/connect-wallet')}>Connect wallet</button>
           <button type="button" onClick={() => navigate('/dashboard')}>Dashboard</button>
           <button type="button" onClick={() => navigate('/create-account')}>Create account</button>
-          <button type="button" onClick={() => navigate('/send-transfer')}>Send</button>
+          <button type="button" onClick={() => navigate(gate('/send-transfer'))}>Send</button>
+          <button type="button" onClick={() => navigate('/history')}>Activity</button>
           <button type="button" onClick={() => navigate('/settings')}>Settings</button>
         </div>
         <div className="footer-col">
@@ -526,15 +620,15 @@ export function Footer() {
           <button type="button" onClick={() => goTo('/#how', navigate, location.pathname)}>How it works</button>
           <button type="button" onClick={() => goTo('/#quantum', navigate, location.pathname)}>The quantum problem</button>
           <button type="button" onClick={() => goTo('/#wots', navigate, location.pathname)}>W-OTS+ hash chains</button>
-          <button type="button" onClick={() => navigate('/validator-switch')}>Choose validator</button>
+          <button type="button" onClick={() => navigate(gate('/validator-switch'))}>Choose validator</button>
         </div>
         <div className="footer-col">
           <h4>Network</h4>
-          <a href={QMS_FAUCET_URL} target="_blank" rel="noreferrer">Testnet faucet ↗</a>
-          <a href={QMS_EXPLORER_URL} target="_blank" rel="noreferrer">QMS Explorer ↗</a>
+          <a href={chainConfig.faucetUrl} target="_blank" rel="noreferrer">Testnet faucet ↗</a>
+          <a href={chainConfig.explorerUrl} target="_blank" rel="noreferrer">{chainConfig.explorerName} ↗</a>
           <a href={GITHUB_URL} target="_blank" rel="noreferrer">GitHub ↗</a>
           <a href={X_URL} target="_blank" rel="noreferrer">X · @QMSNetwork ↗</a>
-          <span className="text-muted" style={{ display: 'block', padding: '4px 0' }}>Chain ID 19480</span>
+          <span className="text-muted" style={{ display: 'block', padding: '4px 0' }}>{chainConfig.name} · {chainConfig.chainId}</span>
         </div>
       </div>
       <div className="footer-bottom">

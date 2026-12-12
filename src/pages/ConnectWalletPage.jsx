@@ -152,7 +152,7 @@ export default function ConnectWalletPage() {
               <WalletLogoRow />
             </div>
             <div className="card-soft row-wrap between mt-24 text-sm">
-              <span className="row" style={{ gap: 8 }}><LiveNet extra="(19480)" /></span>
+              <span className="row" style={{ gap: 8 }}><LiveNet extra={null} /></span>
               <span className="text-muted">Inner UserOp gas: paymaster. Outer handleOps: your wallet.</span>
             </div>
 

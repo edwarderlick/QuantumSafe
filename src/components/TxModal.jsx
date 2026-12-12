@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Icon } from './ui';
+import { useWallet } from '../context/WalletContext';
 import { QuantumLoader, SuccessBurst, ErrorMark, TxSteps, EASE } from '../motion';
 
 /*
@@ -9,6 +10,8 @@ import { QuantumLoader, SuccessBurst, ErrorMark, TxSteps, EASE } from '../motion
  * Pure presentation. The caller still runs the exact same wallet action and decides the status.
  */
 export default function TxModal({ open, status = 'pending', steps = [], stage = 0, pendingTitle = 'Working on it', pendingNote, error, onClose, id, labelledBy, children }) {
+  const { chainConfig } = useWallet();
+  const explorerName = chainConfig?.explorerName || 'explorer';
   useEffect(() => {
     if (!open || status === 'pending') return undefined;
     const onKey = (e) => e.key === 'Escape' && onClose && onClose();
@@ -69,7 +72,7 @@ export default function TxModal({ open, status = 'pending', steps = [], stage = 
                   <h2 style={{ fontSize: 24, margin: '6px 0 4px' }}>{error?.title || 'Transaction failed'}</h2>
                   <p className="text-muted text-sm break mt-8">{error?.msg}</p>
                   {error?.txHash && error?.href && (
-                    <p className="mt-8"><a href={error.href} target="_blank" rel="noreferrer">View transaction on QMSScan ↗</a></p>
+                    <p className="mt-8"><a href={error.href} target="_blank" rel="noreferrer">View transaction on {explorerName} ↗</a></p>
                   )}
                   <div className="mt-16"><button type="button" className="btn btn-secondary btn-block" onClick={onClose}>Close</button></div>
                 </motion.div>

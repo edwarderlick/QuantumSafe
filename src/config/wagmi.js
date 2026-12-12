@@ -24,12 +24,54 @@ export const qmsTestnet = defineChain({
   },
 });
 
+export const baseSepolia = defineChain({
+  id: 84532,
+  name: 'Base Sepolia',
+  nativeCurrency: {
+    name: 'Ether',
+    symbol: 'ETH',
+    decimals: 18,
+  },
+  rpcUrls: {
+    default: {
+      http: ['https://sepolia.base.org'],
+    },
+  },
+  blockExplorers: {
+    default: {
+      name: 'BaseScan',
+      url: 'https://sepolia.basescan.org',
+    },
+  },
+});
+
+export const arbitrumSepolia = defineChain({
+  id: 421614,
+  name: 'Arbitrum Sepolia',
+  nativeCurrency: {
+    name: 'Ether',
+    symbol: 'ETH',
+    decimals: 18,
+  },
+  rpcUrls: {
+    default: {
+      http: ['https://sepolia-rollup.arbitrum.io/rpc'],
+    },
+  },
+  blockExplorers: {
+    default: {
+      name: 'Arbiscan',
+      url: 'https://sepolia.arbiscan.io',
+    },
+  },
+});
+
 export const projectId =
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_WALLETCONNECT_PROJECT_ID) ||
   '82a3e381618373fba2f6e309f96ff6ed';
 
 export const config = createConfig({
-  chains: [qmsTestnet],
+  chains: [qmsTestnet, baseSepolia, arbitrumSepolia],
   connectors: [
     injected(),
     walletConnect({
@@ -37,7 +79,7 @@ export const config = createConfig({
       showQrModal: true,
       metadata: {
         name: 'QuantumSafe Smart Wallet',
-        description: 'Post-Quantum Smart Wallet on QMS Testnet',
+        description: 'Post-quantum ready smart wallet on QMS Testnet, Base Sepolia, and Arbitrum Sepolia',
         url: typeof window !== 'undefined' ? window.location.origin : 'https://quantumsafe.finance',
         icons: ['https://quantumsafe.finance/icon.png'],
       },
@@ -45,6 +87,8 @@ export const config = createConfig({
   ],
   transports: {
     [qmsTestnet.id]: http('https://rpc.testnet.qms.finance'),
+    [baseSepolia.id]: http('https://sepolia.base.org'),
+    [arbitrumSepolia.id]: http('https://sepolia-rollup.arbitrum.io/rpc'),
   },
 });
 

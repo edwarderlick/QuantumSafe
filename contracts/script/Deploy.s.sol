@@ -30,11 +30,12 @@ contract DeployQuantumSafe is Script {
             vm.startBroadcast();
         }
 
+        uint256 chainId = block.chainid;
         console.log("=================================================");
-        console.log("  QUANTUMSAFE ERC-4337 DEPLOYMENT ON QMS TESTNET ");
+        console.log("  QUANTUMSAFE ERC-4337 DEPLOYMENT");
         console.log("=================================================");
         console.log("Deployer Address:", deployer);
-        console.log("Chain ID        :", block.chainid);
+        console.log("Chain ID        :", chainId);
         console.log("Deployer Balance:", deployer.balance);
 
         // 1. Deploy EntryPoint
@@ -57,9 +58,9 @@ contract DeployQuantumSafe is Script {
         QuantumSafeAccountFactory factory = new QuantumSafeAccountFactory(entryPoint);
         console.log("[5/5] AccountFactory Deployed at        :", address(factory));
 
-        // 6. Optional: Fund Paymaster deposit if deployer has sufficient balance
-        if (deployer.balance > 0.05 ether) {
-            uint256 fundAmount = 0.02 ether;
+        // 6. Fund paymaster so inner UserOps can be sponsored. Leave a little ETH for outer gas.
+        if (deployer.balance > 0.008 ether) {
+            uint256 fundAmount = deployer.balance > 0.02 ether ? 0.01 ether : 0.005 ether;
             paymaster.deposit{value: fundAmount}();
             console.log("Funded Paymaster deposit with           :", fundAmount, "wei");
         }
@@ -85,13 +86,28 @@ contract DeployQuantumSafe is Script {
         console.log("BasicPaymaster    :", address(paymaster));
         console.log("AccountFactory    :", address(factory));
         console.log("SampleAccount     :", address(sampleAccount));
-        console.log("Explorer URL      : https://testnet.qmsscan.io");
+        string memory explorer = chainId == 84532
+            ? "https://sepolia.basescan.org"
+            : chainId == 421614
+                ? "https://sepolia.arbiscan.io"
+                : "https://testnet.qmsscan.io";
+        string memory rpcUrl = chainId == 84532
+            ? "https://sepolia.base.org"
+            : chainId == 421614
+                ? "https://sepolia-rollup.arbitrum.io/rpc"
+                : "https://rpc.testnet.qms.finance";
+        string memory outFile = chainId == 84532
+            ? "deployed_addresses_base_sepolia.json"
+            : chainId == 421614
+                ? "deployed_addresses_arbitrum_sepolia.json"
+                : "deployed_addresses.json";
+
+        console.log("Explorer URL      :", explorer);
         console.log("=================================================");
 
-        // Write deployed addresses to JSON for direct frontend/script consumption
         string memory json = "{\n";
-        json = string.concat(json, '  "chainId": 19480,\n');
-        json = string.concat(json, '  "rpcUrl": "https://rpc.testnet.qms.finance",\n');
+        json = string.concat(json, '  "chainId": ', vm.toString(chainId), ',\n');
+        json = string.concat(json, '  "rpcUrl": "', rpcUrl, '",\n');
         json = string.concat(json, '  "entryPoint": "', vm.toString(address(entryPoint)), '",\n');
         json = string.concat(json, '  "ecdsaValidator": "', vm.toString(address(ecdsaValidator)), '",\n');
         json = string.concat(json, '  "hashBasedValidator": "', vm.toString(address(hashValidator)), '",\n');
@@ -100,7 +116,8 @@ contract DeployQuantumSafe is Script {
         json = string.concat(json, '  "sampleAccount": "', vm.toString(address(sampleAccount)), '"\n');
         json = string.concat(json, "}\n");
 
-        vm.writeFile("deployed_addresses.json", json);
+        vm.writeFile(outFile, json);
+        console.log("Wrote addresses to", outFile);
     }
 }
 

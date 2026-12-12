@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
 import { getExplorerTxUrl } from '../contracts/addresses';
-import { Alert, Badge, Button, SetupStepper, shortHash } from '../components/ui';
+import { Alert, Badge, Button, SetupStepper, shortHash, ActionReadyBanner } from '../components/ui';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Stagger, StaggerItem, TxSteps, SuccessBurst, ErrorMark, useTxStages, SPRING, EASE } from '../motion';
 import { PageAura } from '../components/Atmosphere';
@@ -11,9 +11,9 @@ import { PageAura } from '../components/Atmosphere';
 export default function ValidatorSwitchPage() {
   const navigate = useNavigate();
   const wallet = useWallet();
-  const { isConnected, openModal, activeValidator, signaturesLeft, keyBatch, isKeyLowWarning, reseedKeyAction, gasEstimates, isAccountDeployed } = wallet;
+  const { isConnected, openModal, activeValidator, signaturesLeft, keyBatch, isKeyLowWarning, reseedKeyAction, gasEstimates, isAccountDeployed, isCorrectChain, chainConfig } = wallet;
 
-  const [scheme, setScheme] = useState(activeValidator || 'pq');
+  const [scheme, setScheme] = useState(activeValidator === 'pq' ? 'pq' : 'ecdsa');
   // Paymaster sponsorship is always on (same as before: no toggle was rendered)
   const isPaymasterSponsored = true;
   const [switchState, setSwitchState] = useState({ status: 'idle' }); // idle | pending | success | error
@@ -22,18 +22,33 @@ export default function ValidatorSwitchPage() {
   const switchSteps = [
     { label: scheme === 'pq' ? 'Signing the UserOp' : 'Signing in your wallet', sub: 'Approve setValidator on your smart account' },
     { label: 'Submitting UserOp', sub: 'handleOps to the EntryPoint, paymaster sponsored' },
-    { label: 'Confirming on QMS', sub: 'Waiting for the block' },
+    { label: `Confirming on ${chainConfig.shortName}`, sub: 'Waiting for the block' },
   ];
 
   useEffect(() => {
-    setScheme(activeValidator || 'pq');
+    setScheme(activeValidator === 'pq' ? 'pq' : 'ecdsa');
   }, [activeValidator]);
 
-  const isCurrentPq = activeValidator !== 'ecdsa';
+  useEffect(() => {
+    if (isConnected && isCorrectChain && !isAccountDeployed) {
+      navigate('/create-account', { replace: true });
+    }
+  }, [isConnected, isCorrectChain, isAccountDeployed, navigate]);
+
+  useEffect(() => {
+    setSwitchState((s) => (s.status === 'error' || s.status === 'info' ? { status: 'idle' } : s));
+  }, [scheme]);
+
+  const isCurrentPq = activeValidator === 'pq';
+  const sameScheme = scheme === (isCurrentPq ? 'pq' : 'ecdsa');
 
   const handleReseed = async () => {
     if (!isConnected) {
       openModal();
+      return;
+    }
+    if (!isAccountDeployed) {
+      navigate('/create-account');
       return;
     }
     if (activeValidator !== 'pq') {
@@ -59,16 +74,15 @@ export default function ValidatorSwitchPage() {
       return;
     }
     if (!isAccountDeployed) {
-      setSwitchState({
-        status: 'error',
-        msg: 'Your smart account is not deployed yet. Create it first, then switch the validator. handleOps cannot run against an empty address.',
-      });
+      navigate('/create-account');
       return;
     }
-    if ((scheme === 'pq' && activeValidator === 'pq') || (scheme === 'ecdsa' && activeValidator === 'ecdsa')) {
+    if (sameScheme) {
       setSwitchState({
-        status: 'error',
-        msg: 'That validator is already active on this smart account. Pick the other scheme to switch.',
+        status: 'info',
+        msg: isCurrentPq
+          ? 'W-OTS+ is already active. Select Standard ECDSA if you want to switch.'
+          : 'ECDSA is already active. Select Quantum-safe W-OTS+ if you want to switch.',
       });
       return;
     }
@@ -81,6 +95,13 @@ export default function ValidatorSwitchPage() {
       }, 2500);
     } catch (err) {
       console.error('Validator switch error:', err);
+      if (err?.code === 'ALREADY_ACTIVE') {
+        setSwitchState({
+          status: 'info',
+          msg: err.message,
+        });
+        return;
+      }
       setSwitchState({
         status: 'error',
         msg: err?.shortMessage || err?.message || 'Validator switch failed',
@@ -95,8 +116,8 @@ export default function ValidatorSwitchPage() {
   const ecGas = gasEstimates?.ecdsa;
   const estimate =
     scheme === 'pq'
-      ? { base: '185,000', subsidy: isPaymasterSponsored ? 'Paymaster (EntryPoint deposit)' : 'None', net: 'Paid by your wallet' }
-      : { base: '21,000', subsidy: 'Paymaster (EntryPoint deposit)', net: 'Paid by your wallet' };
+      ? { base: '~466,000', subsidy: isPaymasterSponsored ? 'Paymaster (EntryPoint deposit)' : 'None', net: 'Paid by your wallet' }
+      : { base: '~136,000', subsidy: 'Paymaster (EntryPoint deposit)', net: 'Paid by your wallet' };
 
   return (
     <Layout>
@@ -104,6 +125,7 @@ export default function ValidatorSwitchPage() {
         <PageAura />
         <div className="container">
           <SetupStepper current={3} onGo={navigate} />
+          <ActionReadyBanner />
           <div className="page-head row between" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <div>
               <div className="eyebrow">Step 3 of 4 · Security</div>
@@ -200,7 +222,7 @@ export default function ValidatorSwitchPage() {
                 <div style={{ fontWeight: 600 }}>Need fresh quantum-safe keys?</div>
                 <div className="text-muted">Reseeding creates a new batch of 16 one-time signatures.</div>
               </div>
-              <Button variant="outline" icon="refresh" id="btn-card-reseed" loading={reseed.status === 'pending'} disabled={activeValidator !== 'pq'} onClick={handleReseed}>
+              <Button variant="outline" icon="refresh" id="btn-card-reseed" loading={reseed.status === 'pending'} disabled={!isAccountDeployed || activeValidator !== 'pq'} onClick={handleReseed}>
                 {reseed.status === 'pending' ? 'Reseeding…' : 'Reseed / rotate keys'}
               </Button>
             </div>
@@ -208,7 +230,7 @@ export default function ValidatorSwitchPage() {
               <div className="mt-16">
                 <Alert tone="success" title={'Key batch #' + reseed.nextBatch + ' generated'}>
                   Signatures reset to 16 / 16.{' '}
-                  <a href={getExplorerTxUrl(reseed.txHash)} target="_blank" rel="noreferrer">View transaction ↗</a>
+                  <a href={getExplorerTxUrl(reseed.txHash, chainConfig.chainId)} target="_blank" rel="noreferrer">View transaction ↗</a>
                 </Alert>
               </div>
             )}
@@ -223,7 +245,9 @@ export default function ValidatorSwitchPage() {
             <div className="card">
               <h3>2. Confirm the switch</h3>
               <p className="text-muted mt-0">
-                You'll sign one UserOperation that calls setValidator on your smart account. No key migration needed.
+                {sameScheme
+                  ? 'This scheme is already active. Pick the other one to switch. No transaction is needed.'
+                  : "You'll sign one UserOperation that calls setValidator on your smart account. No key migration needed."}
               </p>
               <div className="kv">
                 <div className="kv-row"><span>Switch to</span><span>{scheme === 'pq' ? 'Quantum-safe W-OTS+' : 'Standard ECDSA'}</span></div>
@@ -240,11 +264,11 @@ export default function ValidatorSwitchPage() {
                 )}
                 {switchState.status === 'success' && <div className="center" style={{ marginBottom: 8 }}><SuccessBurst size={72} /></div>}
                 {switchState.status === 'success' && (
-                  <Alert tone="success" title="Validator switch confirmed on QMS Testnet ✓">
+                  <Alert tone="success" title={`Validator switch confirmed on ${chainConfig.name} ✓`}>
                     {switchState.txHash && (
                       <div>
                         Tx:{' '}
-                        <a id="switch-tx-link" href={getExplorerTxUrl(switchState.txHash)} target="_blank" rel="noreferrer" className="mono">
+                        <a id="switch-tx-link" href={getExplorerTxUrl(switchState.txHash, chainConfig.chainId)} target="_blank" rel="noreferrer" className="mono">
                           {shortHash(switchState.txHash, 14, 8)} ↗
                         </a>
                       </div>
@@ -257,13 +281,18 @@ export default function ValidatorSwitchPage() {
                     <div className="text-sm mt-8">Paymaster: sponsored UserOp (direct relay). Taking you to Send…</div>
                   </Alert>
                 )}
+                {switchState.status === 'info' && (
+                  <Alert tone="pink" title="Already active" onClose={() => setSwitchState({ status: 'idle' })}>
+                    <span id="switch-status-msg">{switchState.msg}</span>
+                  </Alert>
+                )}
                 {switchState.status === 'error' && <div className="center" style={{ marginBottom: 8 }}><ErrorMark size={60} /></div>}
                 {switchState.status === 'error' && (
                   <Alert tone="error" title="Switch failed" onClose={() => setSwitchState({ status: 'idle' })}>
                     <span id="switch-status-msg">{switchState.msg}</span>
                     {switchState.txHash && (
                       <div className="mt-8">
-                        <a href={getExplorerTxUrl(switchState.txHash)} target="_blank" rel="noreferrer">
+                        <a href={getExplorerTxUrl(switchState.txHash, chainConfig.chainId)} target="_blank" rel="noreferrer">
                           View failed transaction ↗
                         </a>
                       </div>
@@ -276,21 +305,35 @@ export default function ValidatorSwitchPage() {
                 <Button
                   size="lg"
                   block
-                  arrow={switchState.status !== 'pending' && switchState.status !== 'success'}
-                  variant={switchState.status === 'success' ? 'success' : 'primary'}
+                  arrow={
+                    isConnected &&
+                    isAccountDeployed &&
+                    !sameScheme &&
+                    switchState.status !== 'pending' &&
+                    switchState.status !== 'success'
+                  }
+                  variant={switchState.status === 'success' ? 'success' : sameScheme ? 'secondary' : 'primary'}
                   loading={switchState.status === 'pending'}
-                  disabled={switchState.status === 'success'}
+                  disabled={switchState.status === 'success' || (isConnected && isAccountDeployed && sameScheme)}
                   onClick={onActivateClick}
                 >
                   {!isConnected
                     ? 'Connect wallet to continue'
+                    : !isAccountDeployed
+                    ? 'Create your smart account first'
                     : switchState.status === 'pending'
                     ? 'Waiting for signature…'
                     : switchState.status === 'success'
                     ? 'Validator switch confirmed ✓'
                     : switchState.status === 'error'
                     ? 'Retry validator switch'
-                    : 'Activate selected security'}
+                    : sameScheme
+                    ? isCurrentPq
+                      ? 'Already using W-OTS+'
+                      : 'Already using ECDSA'
+                    : scheme === 'pq'
+                    ? 'Switch to W-OTS+'
+                    : 'Switch to ECDSA'}
                 </Button>
                 <Button variant="secondary" block onClick={() => navigate('/dashboard')}>Keep current settings</Button>
               </div>
@@ -300,14 +343,14 @@ export default function ValidatorSwitchPage() {
               <h3>Gas comparison</h3>
               <p className="text-muted mt-0">Quantum-safe checks cost more gas because they run hash chains on-chain.</p>
               <div className="kv">
-                <div className="kv-row"><span>ECDSA classic</span><span>{ecGas?.gasUnits || '21,000'} (~{ecGas?.costQms || '0.000021'} QMS)</span></div>
-                <div className="kv-row"><span>W-OTS+ hash-based</span><span>{pqGas?.gasUnits || '185,000'} (~{pqGas?.costQms || '0.000185'} QMS)</span></div>
-                <div className="kv-row"><span>Overhead</span><span>8.8x (67 hash chains)</span></div>
+                <div className="kv-row"><span>ECDSA classic</span><span>{ecGas?.gasUnits || '~136,000'} (paymaster-sponsored)</span></div>
+                <div className="kv-row"><span>W-OTS+ hash-based</span><span>{pqGas?.gasUnits || '~466,000'} (paymaster-sponsored)</span></div>
+                <div className="kv-row"><span>Overhead</span><span>~3.4× (67 hash chains)</span></div>
                 <div className="kv-row"><span>Paymaster</span><span>Sponsored UserOp (direct relay)</span></div>
               </div>
               <p className="text-muted text-xs mb-0 mt-16">
-                *Hash-based signatures execute 67 keccak256 hash chains on-chain, needing about 8.8x more gas than ECDSA. On this testnet the
-                paymaster sponsors the UserOp execution.
+                *Hash-based signatures execute 67 keccak256 hash chains on-chain, needing about 3.4× more gas than an ECDSA UserOp. On this testnet the
+                paymaster sponsors the UserOp execution. Outer handleOps gas is paid by your wallet.
               </p>
             </div>
           </StaggerItem>
