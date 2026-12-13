@@ -474,7 +474,7 @@ export function NavBar() {
       className={'qs-nav-wrap' + (hidden && !open && !mega ? ' nav-hidden' : '')}
       onMouseLeave={hideMega}
     >
-      <nav className="qs-nav" aria-label="Main">
+      <nav className={'qs-nav' + (isConnected ? ' is-connected' : '')} aria-label="Main">
         <button type="button" className="brand" onClick={() => navigate('/')} aria-label="Quantum Safe home">
           <LogoMark size={36} />
           {BRAND_NAME}
@@ -502,7 +502,9 @@ export function NavBar() {
         <div className="nav-right">
           <SocialLinks className="nav-social hide-sm" />
           <NetworkPill className="hide-sm" />
-          <WalletButton />
+          <div className="nav-wallet">
+            <WalletButton />
+          </div>
           <button type="button" className="menu-btn" aria-label="Open menu" aria-expanded={open} onClick={() => { setOpen((o) => !o); setMega(null); }}>
             <Icon name={open ? 'close' : 'menu'} size={20} />
           </button>

@@ -153,25 +153,27 @@ strong { font-weight: 600; }
   width: 100%; max-width: 1760px; margin: 0 auto; height: 76px; min-width: 0;
   background: rgba(255, 255, 255, 0.94); backdrop-filter: saturate(140%) blur(8px);
   border: 1px solid var(--line-soft); border-radius: 26px; box-shadow: var(--shadow);
-  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center; column-gap: 12px; padding: 8px 10px 8px 22px;
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 12px 8px 18px;
+  transform: translateZ(0);
 }
-.brand { display: flex; align-items: center; gap: 12px; font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.015em; cursor: pointer; background: none; border: 0; padding: 0; color: var(--ink); justify-self: start; }
+.brand { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.015em; cursor: pointer; background: none; border: 0; padding: 0; color: var(--ink); flex: 0 0 auto; min-width: 0; }
 .brand-mark { width: 36px; height: 36px; }
 .nav-links {
   display: flex; align-items: center; justify-content: center;
-  width: max-content; gap: 4px; margin: 0; justify-self: center;
+  flex: 1 1 auto; min-width: 0; gap: 2px; margin: 0;
 }
 .nav-link {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
-  width: max-content; padding: 10px 16px; border-radius: 100px;
-  font-weight: 600; font-size: 18.5px; color: var(--ink);
+  width: max-content; padding: 8px 12px; border-radius: 100px;
+  font-weight: 600; font-size: 17.5px; color: var(--ink);
   background: transparent; border: 0; cursor: pointer; white-space: nowrap;
 }
 .nav-link:hover { background: var(--surface-2); }
 .nav-link.active { background: var(--pink-50); color: var(--pink); }
-.nav-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; justify-self: end; min-width: 0; }
-.net-pill { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 100px; background: var(--surface-2); font-size: 14.5px; font-weight: 600; color: var(--body); white-space: nowrap; border: 0; cursor: pointer; font-family: inherit; }
+.nav-right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 0 1 auto; min-width: 0; }
+.nav-wallet { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; min-width: 0; }
+.net-pill { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 100px; background: var(--surface-2); font-size: 14px; font-weight: 600; color: var(--body); white-space: nowrap; border: 0; cursor: pointer; font-family: inherit; }
 .net-pill.live { background: var(--green-50); color: #0d7a3d; }
 .net-pill.warn { background: var(--red-50); color: var(--red); cursor: pointer; border: 0; }
 .net-pill .live-tag { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); }
@@ -252,7 +254,7 @@ strong { font-weight: 600; }
 .btn:disabled, .btn[aria-disabled='true'] { opacity: 0.6; cursor: not-allowed; }
 .btn-sm { height: 44px; padding: 0 18px; font-size: 15px; }
 .btn-lg { height: 58px; padding: 0 28px; font-size: 17px; }
-.qs-nav .btn-sm { height: 48px; padding: 0 20px; font-size: 15.5px; }
+.qs-nav .btn-sm { height: 44px; padding: 0 14px; font-size: 14.5px; }
 .btn-block { width: 100%; }
 .btn-primary { background: var(--pink); color: #fff; padding-right: 6px; }
 .btn-primary:hover:not(:disabled) { background: var(--pink-600); }
@@ -828,11 +830,12 @@ html { scroll-behavior: smooth; }
 .hero2-copy .lead { max-width: min(34em, 100%); }
 .hero2-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
 .hero2-visual { position: relative; height: 680px; overflow: visible; z-index: 3; isolation: isolate; }
-.qh-clip { position: absolute; inset: 0; overflow: hidden; border-radius: 28px; pointer-events: none; z-index: 0; }
+.qh-clip { position: absolute; inset: 0; overflow: hidden; border-radius: 28px; pointer-events: none; z-index: 0; isolation: isolate; contain: paint; transform: translateZ(0); }
 .qh-clip > * { pointer-events: auto; }
 .float-layer { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
 .float-layer .float-chip { pointer-events: auto; }
-.qh-canvas { position: absolute; inset: -80px -140px; cursor: grab; }
+.qh-canvas { position: absolute; inset: -80px -140px; cursor: grab; contain: strict; }
+.qh-canvas canvas { display: block; width: 100%; height: 100%; }
 .qh-canvas:active { cursor: grabbing; }
 .qh-fallback { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .qh-fallback .orb { width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ff9ad6, var(--pink) 55%, #7c1257); box-shadow: 0 30px 80px rgba(232, 24, 153, 0.35); animation: orbFloat 4s var(--ease-std) infinite; }
@@ -1035,9 +1038,25 @@ html.tab-hidden .marquee-row,
 html.tab-hidden .hash-cube,
 html.tab-hidden .orbit-ring,
 html.tab-hidden .float-chip-bob,
-html.tab-hidden .qh-fallback .orb {
+html.tab-hidden .qh-fallback .orb,
+html.tab-hidden .live-dot,
+html.tab-hidden .dot.pulse,
+html.tab-hidden .cta-orbit,
+html.tab-hidden .cta-band::before,
+html.tab-hidden .qpu-orbit,
+html.tab-hidden .qpu-ring,
+html.tab-hidden .chain-link .pulse-track,
+html.tab-hidden .scroll-cue .mouse::after {
   animation-play-state: paused !important;
 }
+
+.hero2.hero-off .hash-cube,
+.hero2.hero-off .orbit-ring,
+.hero2.hero-off .float-chip-bob {
+  animation-play-state: paused !important;
+}
+
+.route-fallback { min-height: 60vh; }
 
 .qs-nav-wrap { transition: transform 0.5s var(--ease-out); }
 .qs-nav-wrap.nav-hidden { transform: translateY(-120%); }
@@ -1290,11 +1309,21 @@ html.tab-hidden .qh-fallback .orb {
 
 .qs-nav { box-shadow: var(--shadow), 0 0 0 1px rgba(232, 24, 153, 0.04); }
 
+@media (max-width: 1360px) {
+  .qs-nav.is-connected .nav-social,
+  .qs-nav.is-connected .social-links { display: none; }
+}
 @media (max-width: 1280px) {
   .grid-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .edge-label { display: none; }
   .orbit-ring.r1, .orbit-ring.r3 { opacity: 0.45; }
   .hash-cube.c2, .hash-cube.c5 { display: none; }
+  .qs-nav .nav-social,
+  .qs-nav .social-links { display: none; }
+  .qs-nav { gap: 8px; padding: 8px 10px 8px 16px; }
+  .nav-link { padding: 8px 10px; font-size: 16.5px; }
+  .net-pill .live-tag { display: none; }
+  .brand { font-size: 20px; gap: 8px; }
 }
 @media (max-width: 1080px) {
   .container { padding: 0 24px; }
