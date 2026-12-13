@@ -500,7 +500,7 @@ export function NavBar() {
           })}
         </div>
         <div className="nav-right">
-          <SocialLinks className="nav-social hide-sm" />
+          {!isConnected ? <SocialLinks className="nav-social hide-sm" /> : null}
           <NetworkPill className="hide-sm" />
           <div className="nav-wallet">
             <WalletButton />

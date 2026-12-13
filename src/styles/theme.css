@@ -154,26 +154,27 @@ strong { font-weight: 600; }
   background: rgba(255, 255, 255, 0.94); backdrop-filter: saturate(140%) blur(8px);
   border: 1px solid var(--line-soft); border-radius: 26px; box-shadow: var(--shadow);
   display: flex; align-items: center; gap: 12px;
-  padding: 8px 12px 8px 18px;
+  padding: 8px 10px 8px 22px;
   transform: translateZ(0);
 }
-.brand { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.015em; cursor: pointer; background: none; border: 0; padding: 0; color: var(--ink); flex: 0 0 auto; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 12px; font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.015em; cursor: pointer; background: none; border: 0; padding: 0; color: var(--ink); flex: 0 0 auto; min-width: 0; }
 .brand-mark { width: 36px; height: 36px; }
 .nav-links {
   display: flex; align-items: center; justify-content: center;
-  flex: 1 1 auto; min-width: 0; gap: 2px; margin: 0;
+  flex: 1 1 auto; min-width: 0; gap: 4px; margin: 0;
 }
 .nav-link {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
-  width: max-content; padding: 8px 12px; border-radius: 100px;
-  font-weight: 600; font-size: 17.5px; color: var(--ink);
+  width: max-content; padding: 10px 16px; border-radius: 100px;
+  font-weight: 600; font-size: 18.5px; color: var(--ink);
   background: transparent; border: 0; cursor: pointer; white-space: nowrap;
 }
 .nav-link:hover { background: var(--surface-2); }
 .nav-link.active { background: var(--pink-50); color: var(--pink); }
-.nav-right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 0 1 auto; min-width: 0; }
-.nav-wallet { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; min-width: 0; }
-.net-pill { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 100px; background: var(--surface-2); font-size: 14px; font-weight: 600; color: var(--body); white-space: nowrap; border: 0; cursor: pointer; font-family: inherit; }
+.nav-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: 0 1 auto; min-width: 0; }
+.nav-wallet { display: inline-flex; align-items: center; gap: 10px; flex: 0 0 auto; min-width: 0; }
+.qs-nav.is-connected .nav-social { display: none; }
+.net-pill { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 100px; background: var(--surface-2); font-size: 14.5px; font-weight: 600; color: var(--body); white-space: nowrap; border: 0; cursor: pointer; font-family: inherit; }
 .net-pill.live { background: var(--green-50); color: #0d7a3d; }
 .net-pill.warn { background: var(--red-50); color: var(--red); cursor: pointer; border: 0; }
 .net-pill .live-tag { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); }
@@ -254,7 +255,7 @@ strong { font-weight: 600; }
 .btn:disabled, .btn[aria-disabled='true'] { opacity: 0.6; cursor: not-allowed; }
 .btn-sm { height: 44px; padding: 0 18px; font-size: 15px; }
 .btn-lg { height: 58px; padding: 0 28px; font-size: 17px; }
-.qs-nav .btn-sm { height: 44px; padding: 0 14px; font-size: 14.5px; }
+.qs-nav .btn-sm { height: 48px; padding: 0 20px; font-size: 15.5px; }
 .btn-block { width: 100%; }
 .btn-primary { background: var(--pink); color: #fff; padding-right: 6px; }
 .btn-primary:hover:not(:disabled) { background: var(--pink-600); }
@@ -1309,21 +1310,11 @@ html.tab-hidden .scroll-cue .mouse::after {
 
 .qs-nav { box-shadow: var(--shadow), 0 0 0 1px rgba(232, 24, 153, 0.04); }
 
-@media (max-width: 1360px) {
-  .qs-nav.is-connected .nav-social,
-  .qs-nav.is-connected .social-links { display: none; }
-}
 @media (max-width: 1280px) {
   .grid-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .edge-label { display: none; }
   .orbit-ring.r1, .orbit-ring.r3 { opacity: 0.45; }
   .hash-cube.c2, .hash-cube.c5 { display: none; }
-  .qs-nav .nav-social,
-  .qs-nav .social-links { display: none; }
-  .qs-nav { gap: 8px; padding: 8px 10px 8px 16px; }
-  .nav-link { padding: 8px 10px; font-size: 16.5px; }
-  .net-pill .live-tag { display: none; }
-  .brand { font-size: 20px; gap: 8px; }
 }
 @media (max-width: 1080px) {
   .container { padding: 0 24px; }
