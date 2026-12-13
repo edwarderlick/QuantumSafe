@@ -1,4 +1,4 @@
-/* QuantumSafe — light, friendly theme (inspired by clean L2 marketing sites) */
+/* Quantum Safe — light, friendly theme (inspired by clean L2 marketing sites) */
 :root {
   --bg: #f6f1f7;
   --mint: #0f9f6e;
@@ -156,7 +156,7 @@ strong { font-weight: 600; }
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center; column-gap: 12px; padding: 8px 10px 8px 22px;
 }
-.brand { display: flex; align-items: center; gap: 12px; font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.03em; cursor: pointer; background: none; border: 0; padding: 0; color: var(--ink); justify-self: start; }
+.brand { display: flex; align-items: center; gap: 12px; font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.015em; cursor: pointer; background: none; border: 0; padding: 0; color: var(--ink); justify-self: start; }
 .brand-mark { width: 36px; height: 36px; }
 .nav-links {
   display: flex; align-items: center; justify-content: center;
@@ -753,7 +753,7 @@ html { scroll-behavior: smooth; }
   box-shadow: none;
 }
 .brand-lockup { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.brand-word { font-family: var(--font-display); font-weight: 700; font-size: 28px; letter-spacing: -0.045em; color: var(--ink); line-height: 1; }
+.brand-word { font-family: var(--font-display); font-weight: 700; font-size: 28px; letter-spacing: -0.02em; color: var(--ink); line-height: 1; }
 .hero-wallets { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 22px; }
 .hero-wallets .text-muted { font-size: 13px; }
 

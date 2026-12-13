@@ -78,7 +78,7 @@ export const config = createConfig({
       projectId,
       showQrModal: true,
       metadata: {
-        name: 'QuantumSafe Smart Wallet',
+        name: 'Quantum Safe Wallet',
         description: 'Post-quantum ready smart wallet on QMS Testnet, Base Sepolia, and Arbitrum Sepolia',
         url: typeof window !== 'undefined' ? window.location.origin : 'https://quantumsafe.finance',
         icons: ['https://quantumsafe.finance/icon.png'],

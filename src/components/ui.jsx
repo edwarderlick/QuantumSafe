@@ -61,12 +61,15 @@ export function Icon({ name, size = 18, stroke = 2, className = '' }) {
   );
 }
 
-/* QuantumSafe mark: octagon vault + core diamond, in the light theme palette */
+export const BRAND_NAME = 'Quantum Safe';
+
+/* Quantum Safe mark: octagon vault + core diamond, in the light theme palette */
 export function LogoMark({ size = 30, className = '' }) {
   const uid = React.useId().replace(/:/g, '');
   const gid = 'qsg-' + uid;
   return (
     <svg className={'brand-mark ' + className} width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+      <title>Quantum Safe</title>
       <defs>
         <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#ff4fb8" />
@@ -80,7 +83,7 @@ export function LogoMark({ size = 30, className = '' }) {
   );
 }
 
-export function BrandLockup({ size = 72, wordmark = 'QuantumSafe' }) {
+export function BrandLockup({ size = 72, wordmark = BRAND_NAME }) {
   return (
     <span className="brand-lockup">
       <LogoMark size={size} />
@@ -370,7 +373,7 @@ export function ActionReadyBanner({ needAccount = true }) {
     return (
       <div style={{ marginBottom: 20 }}>
         <Alert tone="warn" title="Wrong network">
-          QuantumSafe runs on QMS Testnet (19480), Base Sepolia (84532), and Arbitrum Sepolia (421614). Switch before any transaction.
+          Quantum Safe runs on QMS Testnet (19480), Base Sepolia (84532), and Arbitrum Sepolia (421614). Switch before any transaction.
           <div className="row-wrap mt-8">
             <Button size="sm" onClick={switchToQms}>Switch to QMS Testnet</Button>
             <Button size="sm" variant="secondary" onClick={() => switchToChain(84532)}>Switch to Base Sepolia</Button>

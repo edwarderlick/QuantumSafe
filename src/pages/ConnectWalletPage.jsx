@@ -69,7 +69,7 @@ export default function ConnectWalletPage() {
             <div className="eyebrow">Step 1 of 4</div>
             <h1 style={{ margin: '8px 0 10px' }}>Connect your wallet</h1>
             <p className="lead" style={{ margin: 0 }}>
-              Your wallet becomes the owner of your QuantumSafe smart account. You'll approve the connection in your wallet. Nothing is
+              Your wallet becomes the owner of your Quantum Safe smart account. You'll approve the connection in your wallet. Nothing is
               sent or signed yet.
             </p>
 

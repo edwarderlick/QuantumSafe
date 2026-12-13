@@ -331,10 +331,10 @@ function AttackDemo() {
                 {hit ? '✕ Key recovered, funds at risk' : 'Waiting…'}
               </motion.span>
             </div>
-            {/* QuantumSafe */}
+            {/* Quantum Safe */}
             <div className={'panel ' + (hit ? 'safe' : '')}>
               <AnimatePresence>{hit && <motion.div className="panel-flash green" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />}</AnimatePresence>
-              <Badge tone="pink">QuantumSafe · W-OTS+</Badge>
+              <Badge tone="pink">Quantum Safe · W-OTS+</Badge>
               <div className="key-art">
                 {hit &&
                   [0, 1, 2].map((i) => (
@@ -566,7 +566,7 @@ export default function LandingPage() {
           <Reveal className="vs-copy">
             <div className="eyebrow">Measured on-chain</div>
             <h2 className="mt-8">ECDSA next to W-OTS+</h2>
-            <p className="text-body">Numbers from QuantumSafe’s validators on QMS Testnet (19480). The same contracts are also live on Base Sepolia (84532) and Arbitrum Sepolia (421614). Switch networks. The account address stays per chain.</p>
+            <p className="text-body">Numbers from Quantum Safe’s validators on QMS Testnet (19480). The same contracts are also live on Base Sepolia (84532) and Arbitrum Sepolia (421614). Switch networks. The account address stays per chain.</p>
           </Reveal>
           <Reveal className="vs-board">
             <div className="vs-col">

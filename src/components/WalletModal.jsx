@@ -143,7 +143,7 @@ export default function WalletModal() {
                 <div style={{ fontWeight: 600, marginTop: 4 }}>Wallet connected</div>
               </div>
             )}
-            <p className="text-muted mt-0">You're connected to QuantumSafe on <LiveNet extra={null} />.</p>
+            <p className="text-muted mt-0">You're connected to Quantum Safe on <LiveNet extra={null} />.</p>
 
             <div className="card-soft kv" style={{ padding: '6px 18px' }}>
               <div className="kv-row">
@@ -184,7 +184,7 @@ export default function WalletModal() {
             {!isCorrectChain && (
               <div className="mt-16">
                 <Alert tone="warn" title="Wrong network">
-                  Switch your wallet to QMS Testnet (19480), Base Sepolia (84532), or Arbitrum Sepolia (421614) to use QuantumSafe.
+                  Switch your wallet to QMS Testnet (19480), Base Sepolia (84532), or Arbitrum Sepolia (421614) to use Quantum Safe.
                 </Alert>
                 {switchToQms && (
                   <Button variant="dark" block className="mt-8" onClick={switchToQms}>

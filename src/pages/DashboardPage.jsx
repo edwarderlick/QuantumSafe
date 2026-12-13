@@ -98,7 +98,7 @@ export default function DashboardPage() {
   if (!isConnected) {
     main = {
       title: 'Connect your wallet to get started',
-      text: 'Your wallet will own your QuantumSafe smart account. It only takes a click.',
+      text: 'Your wallet will own your Quantum Safe smart account. It only takes a click.',
       cta: 'Connect wallet',
       onClick: openModal,
     };

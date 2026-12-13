@@ -96,7 +96,7 @@ export default function SettingsPage() {
   const buildManifest = () => ({
     owner: address || null,
     smartAccount: isConnected ? smartAccountAddress || null : null,
-    standard: 'ERC-4337 QuantumSafeAccount',
+    standard: 'ERC-4337 Quantum Safe account',
     activeValidator: activeValidator === 'pq' ? 'HashBasedValidator (W-OTS+)' : 'ECDSAValidator',
     contracts: {
       entryPoint: contractAddresses.entryPoint,

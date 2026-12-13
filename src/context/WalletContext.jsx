@@ -247,7 +247,7 @@ export function WalletProvider({ children }) {
     try {
       await switchChainAsync({ chainId: DEFAULT_CHAIN_ID });
     } catch (switchErr) {
-      console.warn('Network switch to a supported QuantumSafe chain failed:', switchErr);
+      console.warn('Network switch to a supported Quantum Safe chain failed:', switchErr);
     }
   };
 
@@ -313,7 +313,7 @@ export function WalletProvider({ children }) {
   const switchToChain = async (targetId) => {
     const id = Number(targetId);
     if (!isSupportedChain(id)) {
-      throw new Error('Unsupported chain. QuantumSafe runs on QMS Testnet (19480), Base Sepolia (84532), and Arbitrum Sepolia (421614).');
+      throw new Error('Unsupported chain. Quantum Safe runs on QMS Testnet (19480), Base Sepolia (84532), and Arbitrum Sepolia (421614).');
     }
     if (!switchChainAsync) {
       throw new Error('Wallet cannot switch networks from this session.');

@@ -20,7 +20,7 @@ export default function CreateAccountPage() {
   const [errorMsg, setErrorMsg] = useState('');
   const [result, setResult] = useState(null);
   const [logs, setLogs] = useState([
-    { tone: 'grey', msg: 'Ready to deploy your QuantumSafe smart account.' },
+    { tone: 'grey', msg: 'Ready to deploy your Quantum Safe smart account.' },
     { tone: 'grey', msg: 'Pick your security above, then press Create smart account.' },
   ]);
   const logRef = useRef(null);

@@ -1,4 +1,4 @@
-# QuantumSafe — Post-Quantum Ready Smart Account Wallet
+# Quantum Safe — Post-Quantum Ready Smart Account Wallet
 
 Modular ERC-4337 account-abstraction wallet on **QMS Testnet** (`19480`), **Base Sepolia** (`84532`), and **Arbitrum Sepolia** (`421614`). Create a smart account with your existing wallet (MetaMask / WalletConnect), send native tokens, then hot-swap the on-chain validator from classical ECDSA to hash-based **W-OTS+** at the **same CREATE2 address** on that chain.
 

@@ -260,7 +260,7 @@ export default function HistoryPage() {
               </span>
               <h3 className="mb-0">Connect to see your activity</h3>
               <p className="text-body">
-                This feed lists the real sends, deposits, and UserOps from your QuantumSafe smart account.
+                This feed lists the real sends, deposits, and UserOps from your Quantum Safe smart account.
               </p>
               <Button onClick={openModal}>Connect wallet</Button>
             </div>

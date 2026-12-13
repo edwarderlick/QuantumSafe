@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { SPRING, EASE } from '../motion';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useWallet } from '../context/WalletContext';
-import { Icon, LogoMark, BrandLockup, WalletLogo, WalletLogoRow, ChainLogo, detectInjectedWallet } from './ui';
+import { Icon, LogoMark, BrandLockup, WalletLogo, WalletLogoRow, ChainLogo, detectInjectedWallet, BRAND_NAME } from './ui';
 import { CHAINS_CONFIG, SUPPORTED_CHAIN_IDS, getExplorerAddressUrl } from '../contracts/addresses';
 import { guardAppPath } from '../utils/walletGates';
 
@@ -13,10 +13,10 @@ export const X_URL = 'https://x.com/QMSNetwork';
 function SocialLinks({ className = '' }) {
   return (
     <div className={'social-links' + (className ? ' ' + className : '')}>
-      <a href={X_URL} target="_blank" rel="noreferrer" aria-label="QuantumSafe on X" title="@QMSNetwork">
+      <a href={X_URL} target="_blank" rel="noreferrer" aria-label="Quantum Safe on X" title="@QMSNetwork">
         <Icon name="x" size={15} />
       </a>
-      <a href={GITHUB_URL} target="_blank" rel="noreferrer" aria-label="QuantumSafe on GitHub" title="GitHub">
+      <a href={GITHUB_URL} target="_blank" rel="noreferrer" aria-label="Quantum Safe on GitHub" title="GitHub">
         <Icon name="github" size={17} />
       </a>
     </div>
@@ -31,8 +31,8 @@ function getMenus(cfg) {
       label: 'About',
       featured: {
         visual: 'brand',
-        k: 'QuantumSafe',
-        t: 'QuantumSafe',
+        k: BRAND_NAME,
+        t: BRAND_NAME,
         d: 'Hash-chain signatures on the wallet you already use.',
         to: '/#quantum',
         tone: 'mist',
@@ -475,9 +475,9 @@ export function NavBar() {
       onMouseLeave={hideMega}
     >
       <nav className="qs-nav" aria-label="Main">
-        <button type="button" className="brand" onClick={() => navigate('/')} aria-label="QuantumSafe home">
+        <button type="button" className="brand" onClick={() => navigate('/')} aria-label="Quantum Safe home">
           <LogoMark size={36} />
-          QuantumSafe
+          {BRAND_NAME}
         </button>
         <div className="nav-links">
           {MENUS.map((m) => {
@@ -597,8 +597,8 @@ export function Footer() {
     <footer className="qs-footer">
       <div className="footer-inner">
         <div className="footer-col">
-          <button type="button" className="brand" style={{ marginBottom: 10 }} onClick={() => navigate('/')} aria-label="QuantumSafe home">
-            <LogoMark size={26} /> QuantumSafe
+          <button type="button" className="brand" style={{ marginBottom: 10 }} onClick={() => navigate('/')} aria-label="Quantum Safe home">
+            <LogoMark size={26} /> {BRAND_NAME}
           </button>
           <p className="text-muted" style={{ margin: 0, maxWidth: 420 }}>
             ERC-4337 smart accounts. W-OTS+ signatures. QMS Testnet (19480), Base Sepolia (84532), and Arbitrum Sepolia (421614).
@@ -632,7 +632,7 @@ export function Footer() {
         </div>
       </div>
       <div className="footer-bottom">
-        <span>© 2026 QuantumSafe Wallet · Testnet prototype</span>
+        <span>© 2026 Quantum Safe Wallet · Testnet prototype</span>
         <span className="footer-bottom-links">
           <a href={GITHUB_URL} target="_blank" rel="noreferrer">GitHub</a>
           <span aria-hidden="true">·</span>
