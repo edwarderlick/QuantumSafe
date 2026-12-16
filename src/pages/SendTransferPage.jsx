@@ -261,6 +261,7 @@ export default function SendTransferPage() {
         expended: isPq
           ? 'Leaf consumed — ' + Math.max(0, sigsBefore - 1) + ' signatures remaining in Batch #' + keyBatch
           : 'Classical secp256k1 signature — unlimited remaining',
+        note: result.previousKeyUsed ? 'The earlier attempt already used a one-time key.' : '',
       });
     } catch (err) {
       console.error('Transfer execution error:', err);
@@ -665,6 +666,9 @@ export default function SendTransferPage() {
                   </span>
                 </div>
                 <div className="kv-row"><span>Key used</span><span className="text-sm" id="modal-expended-ots">{receipt.expended}</span></div>
+                {receipt.note ? (
+                  <div className="kv-row"><span>Note</span><span className="text-sm">{receipt.note}</span></div>
+                ) : null}
                 {receipt.txHash && (
                   <div className="kv-row">
                     <span>Tx hash</span>

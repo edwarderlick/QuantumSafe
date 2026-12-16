@@ -1,7 +1,8 @@
 /** AES-GCM seed encryption. Passphrase → PBKDF2-SHA-256 → AES-256-GCM. */
 
 export const BACKUP_TYPE = 'quantumsafe-wots-backup';
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
+const CIPHER_VERSION = 1;
 export const DEFAULT_PBKDF2_ITERATIONS = 600000;
 export const MIN_PASSPHRASE_LENGTH = 10;
 
@@ -71,7 +72,7 @@ export async function encryptBytes(plainBytes, passphrase, { iterations = DEFAUL
   const key = await deriveAesKey(p, salt, iterations);
   const ct = await getSubtle().encrypt({ name: 'AES-GCM', iv }, key, plainBytes);
   return {
-    v: BACKUP_VERSION,
+    v: CIPHER_VERSION,
     kdf: 'pbkdf2',
     hash: 'SHA-256',
     iter: Number(iterations) || DEFAULT_PBKDF2_ITERATIONS,
@@ -141,7 +142,7 @@ export async function decryptSeedHex(blob, passphrase) {
   return seedBytesToHex(await decryptBytes(blob, passphrase));
 }
 
-export function makeBackupDocument({ account, chainId, batches }) {
+export function makeBackupDocument({ account, chainId, batches, spentLeaves = [] }) {
   return {
     type: BACKUP_TYPE,
     v: BACKUP_VERSION,
@@ -149,6 +150,7 @@ export function makeBackupDocument({ account, chainId, batches }) {
     chainId: Number(chainId),
     createdAt: Date.now(),
     batches: batches || [],
+    spentLeaves: Array.isArray(spentLeaves) ? spentLeaves : [],
   };
 }
 

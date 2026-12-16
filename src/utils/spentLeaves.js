@@ -2,6 +2,12 @@
 
 export const MAX_WOTS_LEAVES = 16;
 export const SPENT_LEAF_PREFIX = 'quantumsafe_spent_leaves';
+export const INCOMPLETE_LEDGER_PREFIX = 'quantumsafe_spent_incomplete';
+
+const SPENT_KEY_RE = new RegExp(
+  `^${SPENT_LEAF_PREFIX}_(\\d+)_(0x[a-fA-F0-9]{40})_(0x[a-fA-F0-9]{40})_e(\\d+)$`,
+  'i'
+);
 
 let storageOverride = null;
 let beforeSpentWrite = null;
@@ -85,11 +91,16 @@ export function readSpentMap(chainId, account, validator, epoch) {
         'The local Winternitz OTS spent-leaf record is damaged. Refusing to sign until it is repaired.'
       );
     }
+    const hashes = Array.isArray(rec.conflictHashes)
+      ? rec.conflictHashes.map((h) => normalizeOpHash(h)).filter((h) => h.length > 2)
+      : [];
     out[String(idx)] = {
       userOpHash: normalizeOpHash(rec.userOpHash),
       signature: rec.signature || '',
       at: rec.at || 0,
       batchNumber: rec.batchNumber ?? null,
+      blocked: !!rec.blocked,
+      ...(hashes.length ? { conflictHashes: hashes } : {}),
     };
   }
   return out;
@@ -144,6 +155,13 @@ export function markLeafSpent({
   }
   const map = readSpentMap(chainId, account, validator, epoch);
   const existing = map[String(idx)];
+  if (existing?.blocked) {
+    const err = new Error(
+      `Leaf ${idx} already signed two different UserOps. That one-time key is blocked.`
+    );
+    err.code = 'LEAF_REUSE_BLOCKED';
+    throw err;
+  }
   if (existing && existing.userOpHash && existing.userOpHash !== hash) {
     const err = new Error(
       `Leaf ${idx} already signed a different UserOp. Reusing that one-time key would leak the Winternitz secret.`
@@ -160,6 +178,13 @@ export function markLeafSpent({
   if (beforeSpentWrite) beforeSpentWrite({ map, rec, leafIndex: idx });
   const latest = readSpentMap(chainId, account, validator, epoch);
   const latestExisting = latest[String(idx)];
+  if (latestExisting?.blocked) {
+    const err = new Error(
+      `Leaf ${idx} already signed two different UserOps. That one-time key is blocked.`
+    );
+    err.code = 'LEAF_REUSE_BLOCKED';
+    throw err;
+  }
   if (latestExisting && latestExisting.userOpHash && latestExisting.userOpHash !== hash) {
     const err = new Error(
       `Leaf ${idx} already signed a different UserOp. Reusing that one-time key would leak the Winternitz secret.`
@@ -189,6 +214,179 @@ export function lastLeafReservedError() {
   return err;
 }
 
+export function incompleteLedgerError() {
+  const err = new Error(
+    'This backup has no used-key record, so a key that looks free here may already have signed in another browser. Start a new key batch before sending.'
+  );
+  err.code = 'BACKUP_LEDGER_INCOMPLETE';
+  return err;
+}
+
+function storageKeys() {
+  const s = store();
+  if (!s) return [];
+  if (typeof s.keys === 'function') return [...s.keys()];
+  if (typeof s.length === 'number' && typeof s.key === 'function') {
+    const out = [];
+    for (let i = 0; i < s.length; i += 1) {
+      const k = s.key(i);
+      if (k != null) out.push(k);
+    }
+    return out;
+  }
+  return Object.keys(s);
+}
+
+export function incompleteLedgerKey(chainId, account) {
+  return [
+    INCOMPLETE_LEDGER_PREFIX,
+    Number(chainId),
+    String(account || '').toLowerCase(),
+  ].join('_');
+}
+
+export function setIncompleteSpentLedger(chainId, account, incomplete) {
+  const s = store();
+  if (!s || !account) return;
+  const key = incompleteLedgerKey(chainId, account);
+  if (incomplete) s.setItem(key, '1');
+  else s.removeItem(key);
+}
+
+export function isIncompleteSpentLedger(chainId, account) {
+  const s = store();
+  if (!s || !account) return false;
+  return s.getItem(incompleteLedgerKey(chainId, account)) === '1';
+}
+
+/** Call only after a new batch is installed on-chain (rotation or first ECDSA→Winternitz install). */
+export function clearIncompleteAfterNewBatchLanded(chainId, account) {
+  setIncompleteSpentLedger(chainId, account, false);
+}
+
+function normalizeLeafRec(rec) {
+  if (!rec || typeof rec !== 'object') {
+    return { userOpHash: '', signature: '', at: 0, batchNumber: null, blocked: false };
+  }
+  const hashes = Array.isArray(rec.conflictHashes)
+    ? rec.conflictHashes.map((h) => normalizeOpHash(h)).filter((h) => h.length > 2)
+    : [];
+  return {
+    userOpHash: normalizeOpHash(rec.userOpHash),
+    signature: rec.signature || '',
+    at: rec.at || 0,
+    batchNumber: rec.batchNumber ?? null,
+    blocked: !!rec.blocked,
+    ...(hashes.length ? { conflictHashes: hashes } : {}),
+  };
+}
+
+function blockLeafRec(a, b) {
+  const hashes = [
+    ...new Set(
+      [
+        normalizeOpHash(a?.userOpHash),
+        normalizeOpHash(b?.userOpHash),
+        ...(a?.conflictHashes || []),
+        ...(b?.conflictHashes || []),
+      ]
+        .map((h) => normalizeOpHash(h))
+        .filter((h) => h.length > 2)
+    ),
+  ];
+  return {
+    userOpHash: hashes[0] || '',
+    signature: a?.signature || b?.signature || '',
+    at: a?.at || b?.at || Date.now(),
+    batchNumber: a?.batchNumber ?? b?.batchNumber ?? null,
+    blocked: true,
+    conflictHashes: hashes,
+  };
+}
+
+export function mergeSpentMaps(localMap, incomingMap) {
+  const out = {};
+  for (const [idx, rec] of Object.entries(localMap || {})) {
+    out[String(idx)] = normalizeLeafRec(rec);
+  }
+  let merged = 0;
+  let blocked = 0;
+  for (const [idx, incoming] of Object.entries(incomingMap || {})) {
+    const leaf = normalizeLeafRec(incoming);
+    const existing = out[String(idx)];
+    if (!existing) {
+      out[String(idx)] = leaf;
+      merged += 1;
+      if (leaf.blocked) blocked += 1;
+      continue;
+    }
+    const h1 = normalizeOpHash(existing.userOpHash);
+    const h2 = normalizeOpHash(leaf.userOpHash);
+    if (existing.blocked || leaf.blocked || (h1 && h2 && h1 !== h2)) {
+      const wasBlocked = !!existing.blocked;
+      out[String(idx)] = blockLeafRec(existing, leaf);
+      merged += 1;
+      if (!wasBlocked) blocked += 1;
+      continue;
+    }
+    const preferIncomingSig = leaf.signature && !existing.signature;
+    out[String(idx)] = {
+      userOpHash: h1 || h2,
+      signature: existing.signature || leaf.signature || '',
+      at: existing.at || leaf.at || 0,
+      batchNumber: existing.batchNumber ?? leaf.batchNumber ?? null,
+      blocked: false,
+    };
+    if (preferIncomingSig) merged += 1;
+  }
+  return { map: out, merged, blocked };
+}
+
+export function collectSpentLeaves({ chainId, ids } = {}) {
+  const idSet = new Set((ids || []).filter(Boolean).map((id) => String(id).toLowerCase()));
+  const chain = Number(chainId);
+  const records = [];
+  for (const key of storageKeys()) {
+    const m = String(key).match(SPENT_KEY_RE);
+    if (!m) continue;
+    if (Number(m[1]) !== chain) continue;
+    const account = m[2].toLowerCase();
+    if (idSet.size && !idSet.has(account)) continue;
+    const validator = m[3].toLowerCase();
+    const epoch = Number(m[4]);
+    records.push({
+      chainId: chain,
+      account,
+      validator,
+      epoch,
+      leaves: readSpentMap(chain, account, validator, epoch),
+    });
+  }
+  return records;
+}
+
+export function applySpentLeavesRecords(records, { alsoAccount } = {}) {
+  let merged = 0;
+  let blocked = 0;
+  for (const rec of records || []) {
+    const targets = [rec.account];
+    if (
+      alsoAccount &&
+      String(alsoAccount).toLowerCase() !== String(rec.account || '').toLowerCase()
+    ) {
+      targets.push(alsoAccount);
+    }
+    for (const account of targets) {
+      const local = readSpentMap(rec.chainId, account, rec.validator, rec.epoch);
+      const stats = mergeSpentMaps(local, rec.leaves);
+      writeSpentMap(rec.chainId, account, rec.validator, rec.epoch, stats.map);
+      merged += stats.merged;
+      blocked += stats.blocked;
+    }
+  }
+  return { merged, blocked };
+}
+
 export function countAvailableLeaves(onChainUsed, spentByIndex) {
   const used = Array.isArray(onChainUsed) ? onChainUsed : [];
   const spent = spentByIndex && typeof spentByIndex === 'object' ? spentByIndex : {};
@@ -201,7 +399,13 @@ export function countAvailableLeaves(onChainUsed, spentByIndex) {
   return n;
 }
 
-export function selectLeafIndex({ onChainUsed, spentByIndex, userOpHash, reserveLast = false } = {}) {
+export function selectLeafIndex({
+  onChainUsed,
+  spentByIndex,
+  userOpHash,
+  reserveLast = false,
+  incompleteLedger = false,
+} = {}) {
   const used = Array.isArray(onChainUsed) ? onChainUsed : [];
   const spent = spentByIndex && typeof spentByIndex === 'object' ? spentByIndex : {};
   const hash = normalizeOpHash(userOpHash);
@@ -209,7 +413,7 @@ export function selectLeafIndex({ onChainUsed, spentByIndex, userOpHash, reserve
   if (hash) {
     for (let i = 0; i < MAX_WOTS_LEAVES; i++) {
       const rec = spent[String(i)] || spent[i];
-      if (!rec) continue;
+      if (!rec || rec.blocked) continue;
       if (normalizeOpHash(rec.userOpHash) !== hash) continue;
       if (used[i]) continue;
       return {
@@ -218,6 +422,10 @@ export function selectLeafIndex({ onChainUsed, spentByIndex, userOpHash, reserve
         signature: rec.signature || null,
       };
     }
+  }
+
+  if (incompleteLedger && reserveLast) {
+    throw incompleteLedgerError();
   }
 
   if (reserveLast && countAvailableLeaves(used, spent) <= 1) {

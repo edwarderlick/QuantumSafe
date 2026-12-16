@@ -122,6 +122,42 @@ export function humanizeUserError(err) {
       raw,
     };
   }
+  if (code === 'BACKUP_LEDGER_INCOMPLETE' || hit(/backup has no used-key record/i)) {
+    return {
+      title: 'Start a new key batch before sending',
+      message:
+        'This backup has no used-key record. A key that looks free here may already have signed in another browser.',
+      next: 'Press Start new key batch, then send again.',
+      raw,
+    };
+  }
+  if (code === 'PENDING_RESEED_BLOCKED') {
+    return {
+      title: 'An earlier one-time key is still pending',
+      message:
+        'An earlier attempt already used a one-time key and is still pending. Starting a new key batch now could rotate to the wrong root.',
+      next: 'Retry that same action, or wait until it lands. Then start a new key batch if you still need one.',
+      raw,
+    };
+  }
+  if (code === 'PENDING_RESEED_CANNOT_RETRY') {
+    return {
+      title: 'This reseed cannot be submitted yet',
+      message:
+        'The earlier reseed already used a one-time key. It cannot be submitted right now.',
+      next: 'Try the same reseed again later when the fee drops. Do not start a new key batch.',
+      raw,
+    };
+  }
+  if (code === 'PENDING_USEROP_FEE_STALE' || hit(/already used a one-time key/i)) {
+    return {
+      title: 'This one-time key is already used',
+      message:
+        'The earlier attempt already used a one-time key. The fee in that signed operation is now below the network base fee, so it cannot be submitted yet.',
+      next: 'Try the same send again later when the fee drops. Do not sign a new operation for this retry.',
+      raw,
+    };
+  }
   if (code === 'LAST_LEAF_RESERVED' || hit(/last one-time key in this batch is saved/i)) {
     return {
       title: 'This last key is saved for a new batch',

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import {
+  BACKUP_TYPE,
+  BACKUP_VERSION,
   DEFAULT_PBKDF2_ITERATIONS,
   decryptSeedHex,
   encryptSeedHex,
@@ -52,8 +54,10 @@ import {
   setPqHistoryRpcLookup,
 } from '../contracts/accountService.js';
 import {
+  isIncompleteSpentLedger,
   markLeafSpent,
   readSpentMap,
+  selectLeafIndex,
   setSpentLeafStorage,
   withWotsAccountLock,
 } from '../utils/spentLeaves.js';
@@ -70,6 +74,15 @@ class MemoryStorage {
   }
   removeItem(k) {
     this.m.delete(k);
+  }
+  keys() {
+    return [...this.m.keys()];
+  }
+  get length() {
+    return this.m.size;
+  }
+  key(i) {
+    return [...this.m.keys()][i] ?? null;
   }
 }
 
@@ -123,16 +136,123 @@ describe('encrypted Winternitz OTS seed vault', () => {
     const parsed = parseBackupDocument(raw);
     await verifyBackupPassphrase(parsed, PASS);
     lockWotsSession();
-    setSeedStorage(new MemoryStorage());
+    const empty = new MemoryStorage();
+    setSeedStorage(empty);
+    setSpentLeafStorage(empty);
     const result = await restoreWotsBackup({
       raw,
       passphrase: PASS,
       accountAddress: ACCOUNT,
       chainId: 19480,
     });
-    assert.equal(result.spentLedgerMissing, true);
+    assert.equal(result.spentLedgerMissing, false);
+    assert.equal(result.spentLedgerIncluded, true);
+    assert.equal(doc.v, BACKUP_VERSION);
+    assert.ok(Array.isArray(doc.spentLeaves));
     assert.equal(result.batches, 1);
     assert.ok(getSessionSeed(ACCOUNT, 1, 19480));
+  });
+
+  it('includes the used-key record in a backup and merges it on restore', async () => {
+    await createRandomEncryptedSeed({
+      accountAddress: ACCOUNT,
+      batchNumber: 1,
+      chainId: 19480,
+      passphrase: PASS,
+      iterations: ITER,
+    });
+    markLeafSpent({
+      chainId: 19480,
+      account: ACCOUNT,
+      validator: VALIDATOR,
+      epoch: 1,
+      leafIndex: 0,
+      userOpHash: `0x${'aa'.repeat(32)}`,
+      signature: '0xsig-a',
+      batchNumber: 1,
+    });
+    const doc = buildWotsBackup({ account: ACCOUNT, candidateIds: [ACCOUNT], chainId: 19480 });
+    assert.equal(doc.v, 2);
+    assert.equal(doc.spentLeaves.length, 1);
+    assert.equal(doc.spentLeaves[0].leaves['0'].userOpHash, `0x${'aa'.repeat(32)}`);
+    assert.equal(doc.spentLeaves[0].leaves['0'].signature, '0xsig-a');
+
+    const other = new MemoryStorage();
+    setSeedStorage(other);
+    setSpentLeafStorage(other);
+    markLeafSpent({
+      chainId: 19480,
+      account: ACCOUNT,
+      validator: VALIDATOR,
+      epoch: 1,
+      leafIndex: 0,
+      userOpHash: `0x${'bb'.repeat(32)}`,
+      signature: '0xsig-b',
+      batchNumber: 1,
+    });
+    const result = await restoreWotsBackup({
+      raw: JSON.stringify(doc),
+      passphrase: PASS,
+      accountAddress: ACCOUNT,
+      chainId: 19480,
+    });
+    assert.equal(result.spentLedgerMissing, false);
+    assert.ok(result.spentLeavesMerged >= 1);
+    assert.ok(result.spentLeavesBlocked >= 1);
+    const merged = readSpentMap(19480, ACCOUNT, VALIDATOR, 1);
+    assert.equal(merged['0'].blocked, true);
+    assert.equal(isIncompleteSpentLedger(19480, ACCOUNT), false);
+  });
+
+  it('restores a version 1 backup and blocks new sends until rotation', async () => {
+    await createRandomEncryptedSeed({
+      accountAddress: ACCOUNT,
+      batchNumber: 1,
+      chainId: 19480,
+      passphrase: PASS,
+      iterations: ITER,
+    });
+    const doc = buildWotsBackup({ account: ACCOUNT, candidateIds: [ACCOUNT], chainId: 19480 });
+    const v1 = {
+      type: BACKUP_TYPE,
+      v: 1,
+      account: doc.account,
+      chainId: doc.chainId,
+      createdAt: doc.createdAt,
+      batches: doc.batches,
+    };
+    const other = new MemoryStorage();
+    setSeedStorage(other);
+    setSpentLeafStorage(other);
+    const result = await restoreWotsBackup({
+      raw: JSON.stringify(v1),
+      passphrase: PASS,
+      accountAddress: ACCOUNT,
+      chainId: 19480,
+    });
+    assert.equal(result.spentLedgerMissing, true);
+    assert.equal(result.spentLedgerIncluded, false);
+    assert.equal(isIncompleteSpentLedger(19480, ACCOUNT), true);
+    const unused = Array(16).fill(false);
+    assert.throws(
+      () =>
+        selectLeafIndex({
+          onChainUsed: unused,
+          spentByIndex: {},
+          userOpHash: `0x${'cc'.repeat(32)}`,
+          reserveLast: true,
+          incompleteLedger: true,
+        }),
+      (err) => err.code === 'BACKUP_LEDGER_INCOMPLETE'
+    );
+    const rotate = selectLeafIndex({
+      onChainUsed: unused,
+      spentByIndex: {},
+      userOpHash: `0x${'cc'.repeat(32)}`,
+      reserveLast: false,
+      incompleteLedger: true,
+    });
+    assert.equal(rotate.leafIndex, 0);
   });
 
   it('rejects a bad backup file', () => {

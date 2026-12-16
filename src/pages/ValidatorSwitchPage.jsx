@@ -73,7 +73,12 @@ export default function ValidatorSwitchPage() {
     setReseed({ status: 'pending' });
     try {
       const res = await reseedKeyAction();
-      setReseed({ status: 'success', nextBatch: res.nextBatch, txHash: res.txHash });
+      setReseed({
+        status: 'success',
+        nextBatch: res.nextBatch,
+        txHash: res.txHash,
+        note: res.previousKeyUsed ? 'The earlier attempt already used a one-time key.' : '',
+      });
     } catch (err) {
       console.error('Reseed error:', err);
       if (isCanceledByUser(err)) {
@@ -112,7 +117,12 @@ export default function ValidatorSwitchPage() {
     setSwitchState({ status: 'pending' });
     try {
       const result = await wallet.switchValidatorAction(scheme, isPaymasterSponsored);
-      setSwitchState({ status: 'success', txHash: result?.txHash, userOpHash: result?.userOpHash });
+      setSwitchState({
+        status: 'success',
+        txHash: result?.txHash,
+        userOpHash: result?.userOpHash,
+        note: result?.previousKeyUsed ? 'The earlier attempt already used a one-time key.' : '',
+      });
       setTimeout(() => {
         navigate('/send-transfer');
       }, 2500);
@@ -248,6 +258,7 @@ export default function ValidatorSwitchPage() {
               <div className="mt-16">
                 <Alert tone="success" title={'Key batch #' + reseed.nextBatch + ' generated'}>
                   Signatures reset to 16 / 16.{' '}
+                  {reseed.note ? <>{reseed.note} </> : null}
                   <a href={getExplorerTxUrl(reseed.txHash, chainConfig.chainId)} target="_blank" rel="noreferrer">View transaction ↗</a>
                 </Alert>
               </div>
@@ -301,6 +312,7 @@ export default function ValidatorSwitchPage() {
                       </div>
                     )}
                     <div className="text-sm mt-8">Paymaster: sponsored UserOp (direct relay). Taking you to Send…</div>
+                    {switchState.note ? <div className="text-sm mt-8">{switchState.note}</div> : null}
                   </Alert>
                 )}
                 {switchState.status === 'info' && (

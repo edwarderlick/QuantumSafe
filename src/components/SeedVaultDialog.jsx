@@ -47,12 +47,12 @@ const COPY = {
   },
   restore: {
     title: 'Restore a quantum key backup',
-    body: 'Choose the backup file and enter the passphrase you used when you saved it. The used-key record is not in this file.',
+    body: 'Choose the backup file and enter the passphrase you used when you saved it. New backups include the used-key record and merge it into this browser. An older backup without that record needs a new key batch before you send.',
     submit: 'Restore',
   },
   'restore-warn': {
     title: 'Backup restored',
-    body: 'The used-key record from this browser is not in the backup. Keys already used on-chain still cannot sign. If you signed in another browser, some keys may look free here until the chain marks them used.',
+    body: 'The used-key record from the backup was merged into this browser. Leaves this browser already marked used were kept.',
     submit: 'I understand',
   },
   'restore-conflict': {
@@ -77,6 +77,7 @@ export default function SeedVaultDialog({
   onDownloadAgain,
   conflictBatch,
   messages,
+  spentLedgerMissing,
 }) {
   const [passphrase, setPassphrase] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -107,6 +108,15 @@ export default function SeedVaultDialog({
   }, [open, busy, onCancel]);
 
   const copy = COPY[mode] || COPY.unlock;
+  const restoreWarnBody = spentLedgerMissing
+    ? 'This backup has no used-key record. Start a new key batch before sending. Keys already used on-chain still cannot sign.'
+    : copy.body;
+  const bodyText =
+    mode === 'restore-warn'
+      ? restoreWarnBody
+      : mode === 'seed-pair' && messages?.length
+        ? messages.join(' ')
+        : copy.body;
   const needsPass = mode === 'setup' || mode === 'migrate' || mode === 'unlock' || mode === 'restore';
   const needsConfirm = mode === 'setup' || mode === 'migrate';
 
@@ -149,9 +159,7 @@ export default function SeedVaultDialog({
                 <Icon name="close" size={16} />
               </button>
             </div>
-            <p className="text-muted mt-0">
-              {mode === 'seed-pair' && messages?.length ? messages.join(' ') : copy.body}
-            </p>
+            <p className="text-muted mt-0">{bodyText}</p>
 
             {error ? (
               <div className="mt-8">

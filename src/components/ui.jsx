@@ -8,6 +8,7 @@ import { QMS_FAUCET_URL, getChainConfig, getExplorerTxUrl } from '../contracts/a
 import { humanizeUserError, isCanceledByUser } from '../utils/userErrors';
 import { formatBalance } from '../utils/format';
 import { isAddress } from 'viem';
+import { previousKeyUsedNote, shouldHideMigrateBanner } from '../utils/pendingUserOp.js';
 
 /* Small inline icon set (stroke icons) */
 const paths = {
@@ -618,10 +619,19 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
   const explorerTx = success?.txHash || legacyMoved?.txHash;
   const movedAmt = success?.amountQms || legacyMoved?.amount;
 
-  if (isAccountStateLoading) return null;
-  if (newAccountCreated && settled) return null;
-  if (hideIfNothingToMove && !hasFundsToMove) return null;
-  if (!hasFundsToMove && !settled && !needsMigration) return null;
+  if (
+    shouldHideMigrateBanner({
+      isAccountStateLoading,
+      phase,
+      newAccountCreated,
+      settled,
+      hideIfNothingToMove,
+      hasFundsToMove,
+      needsMigration,
+    })
+  ) {
+    return null;
+  }
 
   const busy = moving || isActionLoading;
   const destTrim = dest.trim();
@@ -649,20 +659,22 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
     }
   };
 
-  if (settled && !hasFundsToMove) {
-    const greenTitle = legacyMoved
+  if (phase === 'success' || (settled && !hasFundsToMove)) {
+    const usedKeyNote = previousKeyUsedNote(success);
+    const greenTitle = legacyMoved || success
       ? 'Funds moved from old account ✓'
       : 'Nothing left to move on the old account';
     return (
       <div style={{ marginBottom: 20 }} id="migrate-account-banner" className="migrate-note">
         <Alert tone="success" title={greenTitle}>
-          {legacyMoved && movedAmt ? (
+          {movedAmt ? (
             <span>
               {formatBalance(movedAmt, symbol)} left the old account.
             </span>
           ) : (
             <span>Leftover on the old account is only a gas buffer (dust).</span>
           )}
+          {usedKeyNote ? <div className="text-sm mt-8">{usedKeyNote}</div> : null}
           {explorerTx ? (
             <div className="text-sm mt-8">
               <a

@@ -41,6 +41,7 @@ import {
   getPaymasterDeposit,
   getStuckFallbackBalance,
   resolveSmartAccount,
+  getNonceOrThrow,
 } from '../contracts/accountService';
 import { guardAppPath, getNextSetupPath } from '../utils/walletGates';
 import { recordActivity } from '../utils/activityLog';
@@ -51,6 +52,10 @@ import SeedVaultDialog from '../components/SeedVaultDialog';
 import EcdsaSignExplainDialog from '../components/EcdsaSignExplainDialog';
 import { isCanceledByUser } from '../utils/userErrors';
 import { listWotsBatches, MAX_WOTS_BATCH } from '../crypto/seedStore';
+import {
+  readPendingUserOp,
+  shouldPrepareAndBackupReseed,
+} from '../utils/pendingUserOp.js';
 import {
   buildWotsBackup,
   downloadWotsBackup,
@@ -804,7 +809,11 @@ export function WalletProvider({ children }) {
 
     if (purpose === 'restore') {
       const { restore } = await promptVault({ ...promptCfg, mode: 'restore' });
-      await promptVault({ ...promptCfg, mode: 'restore-warn' });
+      await promptVault({
+        ...promptCfg,
+        mode: 'restore-warn',
+        spentLedgerMissing: restore?.spentLedgerMissing,
+      });
       return restore;
     }
 
@@ -832,19 +841,35 @@ export function WalletProvider({ children }) {
         await promptVault({ ...promptCfg, mode: 'unlock' });
       } else {
         const { restore } = await promptVault({ ...promptCfg, mode: 'restore' });
-        await promptVault({ ...promptCfg, mode: 'restore-warn' });
+        await promptVault({
+          ...promptCfg,
+          mode: 'restore-warn',
+          spentLedgerMissing: restore?.spentLedgerMissing,
+        });
         return restore;
       }
     }
 
     if (purpose === 'reseed') {
-      await prepareReseedKey({
-        accountAddress: account,
-        ownerAddress: address,
-        chainId,
-      });
-      downloadCurrentBackup(account, chainId, ids);
-      await promptVault({ ...promptCfg, mode: 'backup-confirm' });
+      const pending = readPendingUserOp(chainId, account);
+      let prepareAndBackup = !pending;
+      if (pending) {
+        try {
+          const nonceNow = await getNonceOrThrow(account, chainId, pending.entryPoint);
+          prepareAndBackup = shouldPrepareAndBackupReseed(pending, nonceNow);
+        } catch {
+          prepareAndBackup = false;
+        }
+      }
+      if (prepareAndBackup) {
+        await prepareReseedKey({
+          accountAddress: account,
+          ownerAddress: address,
+          chainId,
+        });
+        downloadCurrentBackup(account, chainId, ids);
+        await promptVault({ ...promptCfg, mode: 'backup-confirm' });
+      }
     }
   };
 
@@ -1275,7 +1300,7 @@ export function WalletProvider({ children }) {
         chainId: activeChainId,
       });
 
-      const nextBatch = result?.nextBatch || keyBatch + 1;
+      const nextBatch = result?.nextBatch ?? keyBatch + 1;
       setSignaturesLeft(16);
       setKeyBatch(nextBatch);
       if (result?.txHash) setLastTxHash(result.txHash);
@@ -1670,6 +1695,7 @@ export function WalletProvider({ children }) {
         onDownloadAgain={() => downloadCurrentBackup()}
         conflictBatch={vaultPrompt?.batchNumber}
         messages={vaultPrompt?.messages}
+        spentLedgerMissing={vaultPrompt?.spentLedgerMissing}
       />
       <EcdsaSignExplainDialog
         open={!!ecdsaExplain}

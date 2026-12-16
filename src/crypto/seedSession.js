@@ -25,6 +25,11 @@ import {
   writeConflictEncryptedBlob,
   writeEncryptedBlob,
 } from './seedStore.js';
+import {
+  applySpentLeavesRecords,
+  collectSpentLeaves,
+  setIncompleteSpentLedger,
+} from '../utils/spentLeaves.js';
 
 export const WOTS_IDLE_MS = 10 * 60 * 1000;
 
@@ -375,7 +380,8 @@ export function buildWotsBackup({ account, candidateIds, chainId, maxBatch = MAX
     err.code = 'WOTS_SEED_MISSING';
     throw err;
   }
-  return makeBackupDocument({ account, chainId, batches });
+  const spentLeaves = collectSpentLeaves({ chainId, ids });
+  return makeBackupDocument({ account, chainId, batches, spentLeaves });
 }
 
 export function downloadWotsBackup(doc, filename) {
@@ -522,11 +528,30 @@ export async function restoreWotsBackup({ raw, passphrase: pass, accountAddress,
     candidateIds: [accountAddress, doc.account],
     chainId: doc.chainId,
   });
+  const spentIncluded = Array.isArray(doc.spentLeaves);
+  let spentLeavesMerged = 0;
+  let spentLeavesBlocked = 0;
+  if (spentIncluded) {
+    const stats = applySpentLeavesRecords(doc.spentLeaves, {
+      alsoAccount: accountAddress || doc.account,
+    });
+    spentLeavesMerged = stats.merged;
+    spentLeavesBlocked = stats.blocked;
+  }
+  const spentLedgerMissing = !spentIncluded;
+  const acc = accountAddress || doc.account;
+  if (acc) setIncompleteSpentLedger(doc.chainId, acc, spentLedgerMissing);
+  if (doc.account && acc && String(doc.account).toLowerCase() !== String(acc).toLowerCase()) {
+    setIncompleteSpentLedger(doc.chainId, doc.account, spentLedgerMissing);
+  }
   return {
     chainId: doc.chainId,
     account: doc.account,
     batches: pending.length,
-    spentLedgerMissing: true,
+    spentLedgerMissing,
+    spentLedgerIncluded: spentIncluded,
+    spentLeavesMerged,
+    spentLeavesBlocked,
     replaced: !!replace,
   };
 }

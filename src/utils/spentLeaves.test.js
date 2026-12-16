@@ -2,10 +2,16 @@ import assert from 'node:assert/strict';
 import { describe, it, beforeEach } from 'node:test';
 import {
   MAX_WOTS_LEAVES,
+  applySpentLeavesRecords,
+  clearIncompleteAfterNewBatchLanded,
+  collectSpentLeaves,
+  isIncompleteSpentLedger,
   markLeafSpent,
+  mergeSpentMaps,
   readSpentMap,
   selectLeafIndex,
   setBeforeSpentWrite,
+  setIncompleteSpentLedger,
   setSpentLeafStorage,
   spentLeavesKey,
   summarizeSpentLeaves,
@@ -23,6 +29,15 @@ class MemoryStorage {
   }
   removeItem(k) {
     this.m.delete(k);
+  }
+  keys() {
+    return [...this.m.keys()];
+  }
+  get length() {
+    return this.m.size;
+  }
+  key(i) {
+    return [...this.m.keys()][i] ?? null;
   }
 }
 
@@ -292,5 +307,144 @@ describe('Winternitz OTS local spent leaves', () => {
       reserveLast: true,
     });
     assert.equal(twoLeft.leafIndex, 14);
+  });
+
+  it('collects spent-leaf records for backup and merge-blocks a leaf that signed two hashes', () => {
+    markLeafSpent({
+      chainId: 19480,
+      account: ACCOUNT,
+      validator: VALIDATOR,
+      epoch: 1,
+      leafIndex: 0,
+      userOpHash: HASH_A,
+      signature: SIG_A,
+    });
+    const collected = collectSpentLeaves({ chainId: 19480, ids: [ACCOUNT] });
+    assert.equal(collected.length, 1);
+    assert.equal(collected[0].leaves['0'].userOpHash, HASH_A);
+
+    const local = {
+      0: { userOpHash: HASH_B, signature: '0xsigB', at: 1, batchNumber: 1 },
+    };
+    const { map, blocked } = mergeSpentMaps(local, collected[0].leaves);
+    assert.equal(map['0'].blocked, true);
+    assert.equal(blocked, 1);
+    assert.ok(map['0'].conflictHashes.includes(HASH_A));
+    assert.ok(map['0'].conflictHashes.includes(HASH_B));
+
+    applySpentLeavesRecords(
+      [
+        {
+          chainId: 19480,
+          account: ACCOUNT,
+          validator: VALIDATOR,
+          epoch: 1,
+          leaves: { 0: { userOpHash: HASH_B, signature: '0xsigB', at: 2, batchNumber: 1 } },
+        },
+      ],
+      { alsoAccount: ACCOUNT }
+    );
+    const after = readSpentMap(19480, ACCOUNT, VALIDATOR, 1);
+    assert.equal(after['0'].blocked, true);
+  });
+
+  it('blocks new sends after an incomplete restore and still allows rotation', () => {
+    setIncompleteSpentLedger(19480, ACCOUNT, true);
+    assert.equal(isIncompleteSpentLedger(19480, ACCOUNT), true);
+    assert.throws(
+      () =>
+        selectLeafIndex({
+          onChainUsed: unusedChain(),
+          spentByIndex: {},
+          userOpHash: HASH_A,
+          reserveLast: true,
+          incompleteLedger: true,
+        }),
+      (err) => err.code === 'BACKUP_LEDGER_INCOMPLETE'
+    );
+    const rotate = selectLeafIndex({
+      onChainUsed: unusedChain(),
+      spentByIndex: {},
+      userOpHash: HASH_A,
+      reserveLast: false,
+      incompleteLedger: true,
+    });
+    assert.equal(rotate.leafIndex, 0);
+    const lastOnly = unusedChain();
+    for (let i = 0; i < 15; i++) lastOnly[i] = true;
+    const last = selectLeafIndex({
+      onChainUsed: lastOnly,
+      spentByIndex: {},
+      userOpHash: HASH_A,
+      reserveLast: false,
+      incompleteLedger: true,
+    });
+    assert.equal(last.leafIndex, 15);
+  });
+
+  it('allows send and ECDSA switch after a landed rotation clears the incomplete flag', () => {
+    setIncompleteSpentLedger(19480, ACCOUNT, true);
+    assert.throws(
+      () =>
+        selectLeafIndex({
+          onChainUsed: unusedChain(),
+          spentByIndex: {},
+          userOpHash: HASH_A,
+          reserveLast: true,
+          incompleteLedger: true,
+        }),
+      (err) => err.code === 'BACKUP_LEDGER_INCOMPLETE'
+    );
+    clearIncompleteAfterNewBatchLanded(19480, ACCOUNT);
+    assert.equal(isIncompleteSpentLedger(19480, ACCOUNT), false);
+    const send = selectLeafIndex({
+      onChainUsed: unusedChain(),
+      spentByIndex: {},
+      userOpHash: HASH_A,
+      reserveLast: true,
+      incompleteLedger: isIncompleteSpentLedger(19480, ACCOUNT),
+    });
+    assert.equal(send.leafIndex, 0);
+    const spentAfterSend = {
+      0: { userOpHash: HASH_A, signature: SIG_A },
+    };
+    const toEcdsa = selectLeafIndex({
+      onChainUsed: unusedChain(),
+      spentByIndex: spentAfterSend,
+      userOpHash: HASH_B,
+      reserveLast: true,
+      incompleteLedger: isIncompleteSpentLedger(19480, ACCOUNT),
+    });
+    assert.equal(toEcdsa.leafIndex, 1);
+  });
+
+  it('does not clear the incomplete flag while a rotation is still pending', () => {
+    setIncompleteSpentLedger(19480, ACCOUNT, true);
+    assert.equal(isIncompleteSpentLedger(19480, ACCOUNT), true);
+    assert.throws(
+      () =>
+        selectLeafIndex({
+          onChainUsed: unusedChain(),
+          spentByIndex: {},
+          userOpHash: HASH_A,
+          reserveLast: true,
+          incompleteLedger: isIncompleteSpentLedger(19480, ACCOUNT),
+        }),
+      (err) => err.code === 'BACKUP_LEDGER_INCOMPLETE'
+    );
+    assert.equal(isIncompleteSpentLedger(19480, ACCOUNT), true);
+  });
+
+  it('skips a blocked leaf even when the hash matches', () => {
+    const spentByIndex = {
+      0: { userOpHash: HASH_A, signature: SIG_A, blocked: true, conflictHashes: [HASH_A, HASH_B] },
+    };
+    const pick = selectLeafIndex({
+      onChainUsed: unusedChain(),
+      spentByIndex,
+      userOpHash: HASH_A,
+    });
+    assert.equal(pick.leafIndex, 1);
+    assert.equal(pick.reused, false);
   });
 });

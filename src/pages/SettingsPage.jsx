@@ -68,7 +68,12 @@ export default function SettingsPage() {
     setReseed({ status: 'pending' });
     try {
       const res = await reseedKeyAction();
-      setReseed({ status: 'success', nextBatch: res.nextBatch, txHash: res.txHash });
+      setReseed({
+        status: 'success',
+        nextBatch: res.nextBatch,
+        txHash: res.txHash,
+        note: res.previousKeyUsed ? 'The earlier attempt already used a one-time key.' : '',
+      });
     } catch (err) {
       console.error('Settings reseed error:', err);
       if (isCanceledByUser(err)) {
@@ -221,6 +226,7 @@ export default function SettingsPage() {
                 <div className="mt-16">
                   <Alert tone="success" title="Post-quantum key reseed succeeded">
                     Fresh batch #{reseed.nextBatch} active with 16 one-time signatures.{' '}
+                    {reseed.note ? <>{reseed.note} </> : null}
                     <a href={getExplorerTxUrl(reseed.txHash, chainConfig.chainId)} target="_blank" rel="noreferrer">View transaction ↗</a>
                   </Alert>
                 </div>

@@ -59,9 +59,12 @@ import {
   MAX_WOTS_BATCH,
   pickPreparedPqBatch,
   readBatchMeta,
+  wasBatchInstalled,
 } from '../crypto/seedStore.js';
 import {
   MAX_WOTS_LEAVES,
+  clearIncompleteAfterNewBatchLanded,
+  isIncompleteSpentLedger,
   lastLeafReservedError,
   markLeafSpent,
   readSpentMap,
@@ -69,6 +72,21 @@ import {
   summarizeSpentLeaves,
   withWotsAccountLock,
 } from '../utils/spentLeaves.js';
+import {
+  clearPendingUserOp,
+  deserializeUserOp,
+  pendingFeeBelowBase,
+  pendingFeeStaleError,
+  pendingIsMoveFundsTo,
+  pendingNonceUsed,
+  pendingReseedBlockedError,
+  pendingReseedCannotRetryError,
+  planReseedAttempt,
+  previousKeyUsedMessage,
+  readPendingUserOp,
+  resolvePendingUserOp,
+  writePendingUserOp,
+} from '../utils/pendingUserOp.js';
 
 const publicClients = {
   [qmsTestnet.id]: createPublicClient({
@@ -230,7 +248,7 @@ function assertMined(receipt, hash, what, chainId = DEFAULT_CHAIN_ID) {
   }
 }
 
-async function getNonceOrThrow(accountAddress, chainId = DEFAULT_CHAIN_ID, entryPointAddress) {
+export async function getNonceOrThrow(accountAddress, chainId = DEFAULT_CHAIN_ID, entryPointAddress) {
   const { client, addrs } = chainCtx(chainId);
   const ep = entryPointAddress || addrs.entryPoint;
   try {
@@ -622,11 +640,13 @@ export async function selectWotsLeafForHash(
   const epoch = await readWotsEpoch(accountAddress, chainId, validator);
   const onChainUsed = await readOnChainUsedFlags(accountAddress, chainId, validator);
   const spentByIndex = readSpentMap(chainId, accountAddress, validator, epoch);
+  const incompleteLedger = isIncompleteSpentLedger(chainId, accountAddress);
   const pick = selectLeafIndex({
     onChainUsed,
     spentByIndex,
     userOpHash,
     reserveLast: !allowLastLeaf,
+    incompleteLedger,
   });
   return { ...pick, epoch, validator, onChainUsed };
 }
@@ -917,7 +937,7 @@ async function signUserOp({
       };
       if (pick.reused && pick.signature) {
         userOp.signature = pick.signature;
-        return { ...ctx, leafIndex: pick.leafIndex, reused: true, epoch: pick.epoch };
+        return { ...ctx, leafIndex: pick.leafIndex, reused: true, epoch: pick.epoch, validator: pick.validator };
       }
       markLeafSpent(spendArgs);
       const signature = signWotsUserOp(ctx.seedId, ctx.batchNumber, pick.leafIndex, userOpHash, chainId, {
@@ -925,7 +945,7 @@ async function signUserOp({
       });
       markLeafSpent({ ...spendArgs, signature });
       userOp.signature = signature;
-      return { ...ctx, leafIndex: pick.leafIndex, reused: false, epoch: pick.epoch };
+      return { ...ctx, leafIndex: pick.leafIndex, reused: false, epoch: pick.epoch, validator: pick.validator };
     });
   }
   if (typeof onBeforeEcdsaSign === 'function') {
@@ -936,6 +956,165 @@ async function signUserOp({
     message: { raw: userOpHash },
   });
   return null;
+}
+
+async function maybeClearPendingAfterNonce(accountAddress, chainId, entryPoint) {
+  const pending = readPendingUserOp(chainId, accountAddress);
+  if (!pending) return;
+  const current = await getNonceOrThrow(accountAddress, chainId, entryPoint || pending.entryPoint);
+  if (BigInt(current) > BigInt(pending.userOp.nonce)) {
+    clearPendingUserOp(chainId, accountAddress);
+  }
+}
+
+async function prepareAndSignUserOp({
+  walletClient,
+  accountAddress,
+  ownerAddress,
+  isPq,
+  callData,
+  callGasLimit,
+  verificationGasLimit,
+  preVerificationGas,
+  paymasterAndData,
+  chainId = DEFAULT_CHAIN_ID,
+  entryPointAddress,
+  hashBasedValidator,
+  nextKeyCommitment,
+  actionName,
+  onBeforeEcdsaSign,
+  skipPaymasterCheck = false,
+  nextBatch = null,
+  nextKeyRoot = null,
+}) {
+  const { addrs } = chainCtx(chainId);
+  const ep = entryPointAddress || addrs.entryPoint;
+  const nonce = await getNonceOrThrow(accountAddress, chainId, ep);
+  let previousKeyUsed = false;
+
+  if (isPq) {
+    const pending = readPendingUserOp(chainId, accountAddress);
+    const base = await readLiveBaseFee(chainId);
+    const decision = resolvePendingUserOp({
+      pending,
+      chainId,
+      account: accountAddress,
+      nonce,
+      callData,
+      currentNonce: nonce,
+      baseFee: base,
+      entryPoint: ep,
+    });
+    if (decision.action === 'clear-and-sign') {
+      clearPendingUserOp(chainId, accountAddress);
+    } else if (decision.action === 'fee-stale') {
+      throw pendingFeeStaleError();
+    } else if (decision.action === 'resubmit') {
+      return {
+        userOp: deserializeUserOp(decision.pending.userOp),
+        userOpHash: decision.pending.userOpHash,
+        reusedPending: true,
+        previousKeyUsed: false,
+        entryPoint: decision.pending.entryPoint || ep,
+        nextBatch: decision.pending.nextBatch ?? null,
+        nextKeyRoot: decision.pending.nextKeyRoot ?? null,
+      };
+    } else if (decision.previousKeyUsed) {
+      previousKeyUsed = true;
+    }
+  }
+
+  const fees = await userOpGasFees(chainId);
+  const userOp = {
+    sender: accountAddress,
+    nonce,
+    initCode: '0x',
+    callData,
+    callGasLimit,
+    verificationGasLimit,
+    preVerificationGas,
+    ...fees,
+    paymasterAndData: paymasterAndData || '0x',
+    signature: '0x',
+  };
+  if (!skipPaymasterCheck && userOp.paymasterAndData && userOp.paymasterAndData !== '0x') {
+    await assertPaymasterCanSponsor(userOp, chainId);
+  }
+  const userOpHash = await computeUserOpHash(userOp, chainId, ep);
+  const signedMeta = await signUserOp({
+    walletClient,
+    accountAddress,
+    ownerAddress,
+    isPq,
+    userOp,
+    userOpHash,
+    chainId,
+    hashBasedValidator,
+    nextKeyCommitment,
+    actionName,
+    onBeforeEcdsaSign,
+  });
+  if (isPq) {
+    writePendingUserOp({
+      userOp,
+      chainId,
+      entryPoint: ep,
+      account: accountAddress,
+      validator: signedMeta?.validator || hashBasedValidator || addrs.hashBasedValidator,
+      epoch: signedMeta?.epoch ?? 0,
+      leafIndex: signedMeta?.leafIndex,
+      userOpHash,
+      action: actionName || '',
+      nextBatch,
+      nextKeyRoot,
+    });
+  }
+  return {
+    userOp,
+    userOpHash,
+    reusedPending: false,
+    previousKeyUsed,
+    previousKeyUsedNote: previousKeyUsed ? previousKeyUsedMessage() : '',
+    entryPoint: ep,
+    nextBatch,
+    nextKeyRoot,
+  };
+}
+
+async function submitSignedUserOp({
+  walletClient,
+  userOp,
+  userOpHash,
+  ownerAddress,
+  chainId,
+  entryPoint,
+  accountAddress,
+  reusedPending,
+  minedLabel = 'EntryPoint.handleOps',
+}) {
+  const { client } = chainCtx(chainId);
+  const beneficiary = walletClient.account?.address || ownerAddress;
+  try {
+    const hash = await submitHandleOps(walletClient, userOp, beneficiary, chainId, entryPoint);
+    const receipt = await client.waitForTransactionReceipt({ hash });
+    assertMined(receipt, hash, minedLabel, chainId);
+    const outcome = readUserOpOutcome(receipt, userOpHash);
+    await maybeClearPendingAfterNonce(accountAddress, chainId, entryPoint);
+    if (!outcome.found || !outcome.success) {
+      failUserOp({ hash, userOpHash, receipt, outcome });
+    }
+    return { hash, receipt, outcome };
+  } catch (err) {
+    if (reusedPending && isUnderpricedFeeError(err)) {
+      throw pendingFeeStaleError();
+    }
+    try {
+      await maybeClearPendingAfterNonce(accountAddress, chainId, entryPoint);
+    } catch {
+      /* keep pending if nonce is unchanged */
+    }
+    throw err;
+  }
 }
 
 /**
@@ -969,13 +1148,6 @@ export async function switchValidator({
     throw err;
   }
 
-  if (isCurrentPq && !targetIsPq) {
-    const budget = await getAvailableWotsLeaves(accountAddress, chainId);
-    if (!budget.ledgerDamaged && budget.remaining === 1) {
-      throw lastLeafReservedError();
-    }
-  }
-
   const targetValidatorAddress = targetIsPq
     ? addrs.hashBasedValidator
     : addrs.ecdsaValidator;
@@ -997,50 +1169,46 @@ export async function switchValidator({
     args: [targetValidatorAddress, initData],
   });
 
-  const nonce = await getNonceOrThrow(accountAddress, chainId);
-  const fees = await userOpGasFees(chainId);
+  if (isCurrentPq && !targetIsPq) {
+    const pending = readPendingUserOp(chainId, accountAddress);
+    const retrying =
+      pending &&
+      String(pending.userOp?.callData || '').toLowerCase() === String(switchCallData).toLowerCase();
+    if (!retrying) {
+      const budget = await getAvailableWotsLeaves(accountAddress, chainId);
+      if (!budget.ledgerDamaged && budget.remaining === 1) {
+        throw lastLeafReservedError();
+      }
+    }
+  }
 
-  const userOp = {
-    sender: accountAddress,
-    nonce,
-    initCode: '0x',
-    callData: switchCallData,
-    callGasLimit: 400000n,
-    verificationGasLimit: isCurrentPq ? 450000n : 300000n,
-    preVerificationGas: 60000n,
-    ...fees,
-    paymasterAndData: usePaymaster ? addrs.basicPaymaster : '0x',
-    signature: '0x',
-  };
-
-  if (usePaymaster) await assertPaymasterCanSponsor(userOp, chainId);
-
-  const userOpHash = await computeUserOpHash(userOp, chainId);
-  await signUserOp({
+  const prepared = await prepareAndSignUserOp({
     walletClient,
     accountAddress,
     ownerAddress,
     isPq: isCurrentPq,
-    userOp,
-    userOpHash,
+    callData: switchCallData,
+    callGasLimit: 400000n,
+    verificationGasLimit: isCurrentPq ? 450000n : 300000n,
+    preVerificationGas: 60000n,
+    paymasterAndData: usePaymaster ? addrs.basicPaymaster : '0x',
     chainId,
     actionName: 'switch validator',
     onBeforeEcdsaSign,
+    skipPaymasterCheck: !usePaymaster,
   });
+  const { userOp, userOpHash } = prepared;
 
-  const hash = await submitHandleOps(
+  const { hash, receipt } = await submitSignedUserOp({
     walletClient,
     userOp,
-    walletClient.account?.address || ownerAddress,
-    chainId
-  );
-
-  const receipt = await client.waitForTransactionReceipt({ hash });
-  assertMined(receipt, hash, 'EntryPoint.handleOps', chainId);
-  const outcome = readUserOpOutcome(receipt, userOpHash);
-  if (!outcome.found || !outcome.success) {
-    failUserOp({ hash, userOpHash, receipt, outcome });
-  }
+    userOpHash,
+    ownerAddress,
+    chainId,
+    entryPoint: prepared.entryPoint,
+    accountAddress,
+    reusedPending: prepared.reusedPending,
+  });
 
   const onChain = await getActiveValidator(accountAddress, chainId);
   if (onChain?.toLowerCase() !== targetValidatorAddress.toLowerCase()) {
@@ -1052,7 +1220,9 @@ export async function switchValidator({
   }
 
   if (targetIsPq && preparedPq?.batchNumber) {
+    const firstInstall = !wasBatchInstalled(accountAddress, preparedPq.batchNumber, chainId);
     markBatchInstalled(accountAddress, preparedPq.batchNumber, chainId);
+    if (firstInstall) clearIncompleteAfterNewBatchLanded(chainId, accountAddress);
   }
 
   return {
@@ -1062,6 +1232,8 @@ export async function switchValidator({
     targetValidator: targetValidatorAddress,
     nextBatch: preparedPq?.batchNumber || null,
     merkleRoot: preparedPq?.merkleRoot || null,
+    previousKeyUsed: !!prepared.previousKeyUsed,
+    previousKeyUsedNote: prepared.previousKeyUsed ? previousKeyUsedMessage() : '',
   };
 }
 
@@ -1099,67 +1271,56 @@ export async function sendTransferUserOp({
     args: [recipientAddress, amountWei, '0x'],
   });
 
-  const nonce = await getNonceOrThrow(accountAddress, chainId);
-
   const currentValOnChain = await getActiveValidator(accountAddress, chainId);
   const isPq =
     currentValOnChain?.toLowerCase() === addrs.hashBasedValidator.toLowerCase();
   if (isPq) {
-    const budget = await getAvailableWotsLeaves(accountAddress, chainId);
-    if (budget.ledgerDamaged) {
-      const err = new Error(
-        'The local one-time-key log is damaged; signing is paused. Refresh and try again. Do not clear this site\'s data.'
-      );
-      err.code = 'LEAF_SPEND_RECORD_FAILED';
-      throw err;
-    }
-    if (budget.remaining === 1) {
-      throw lastLeafReservedError();
+    const pending = readPendingUserOp(chainId, accountAddress);
+    const retrying =
+      pending &&
+      String(pending.userOp?.callData || '').toLowerCase() === String(execCallData).toLowerCase();
+    if (!retrying) {
+      const budget = await getAvailableWotsLeaves(accountAddress, chainId);
+      if (budget.ledgerDamaged) {
+        const err = new Error(
+          'The local one-time-key log is damaged; signing is paused. Refresh and try again. Do not clear this site\'s data.'
+        );
+        err.code = 'LEAF_SPEND_RECORD_FAILED';
+        throw err;
+      }
+      if (budget.remaining === 1) {
+        throw lastLeafReservedError();
+      }
     }
   }
-  const fees = await userOpGasFees(chainId);
 
-  const userOp = {
-    sender: accountAddress,
-    nonce,
-    initCode: '0x',
-    callData: execCallData,
-    callGasLimit: 150000n,
-    verificationGasLimit: isPq ? 350000n : 220000n,
-    preVerificationGas: 60000n,
-    ...fees,
-    paymasterAndData: usePaymaster ? addrs.basicPaymaster : '0x',
-    signature: '0x',
-  };
-
-  if (usePaymaster) await assertPaymasterCanSponsor(userOp, chainId);
-
-  const userOpHash = await computeUserOpHash(userOp, chainId);
-  await signUserOp({
+  const prepared = await prepareAndSignUserOp({
     walletClient,
     accountAddress,
     ownerAddress,
     isPq,
-    userOp,
-    userOpHash,
+    callData: execCallData,
+    callGasLimit: 150000n,
+    verificationGasLimit: isPq ? 350000n : 220000n,
+    preVerificationGas: 60000n,
+    paymasterAndData: usePaymaster ? addrs.basicPaymaster : '0x',
     chainId,
     actionName: 'send',
     onBeforeEcdsaSign,
+    skipPaymasterCheck: !usePaymaster,
   });
+  const { userOp, userOpHash } = prepared;
 
-  const hash = await submitHandleOps(
+  const { hash, receipt, outcome } = await submitSignedUserOp({
     walletClient,
     userOp,
-    walletClient.account?.address || ownerAddress,
-    chainId
-  );
-
-  const receipt = await client.waitForTransactionReceipt({ hash });
-  assertMined(receipt, hash, 'EntryPoint.handleOps', chainId);
-  const outcome = readUserOpOutcome(receipt, userOpHash);
-  if (!outcome.found || !outcome.success) {
-    failUserOp({ hash, userOpHash, receipt, outcome });
-  }
+    userOpHash,
+    ownerAddress,
+    chainId,
+    entryPoint: prepared.entryPoint,
+    accountAddress,
+    reusedPending: prepared.reusedPending,
+  });
   const actualGasUsed = Number(outcome.actualGasUsed || receipt.gasUsed);
   const actualGasCost = outcome.actualGasCost || 0n;
 
@@ -1172,6 +1333,8 @@ export async function sendTransferUserOp({
     success: true,
     actualGasUsed,
     actualGasCost,
+    previousKeyUsed: !!prepared.previousKeyUsed,
+    previousKeyUsedNote: prepared.previousKeyUsed ? previousKeyUsedMessage() : '',
   };
 }
 
@@ -1281,11 +1444,69 @@ export async function rescueLegacyAccountFunds({
   }
 
   const nonce = await getNonceOrThrow(accountAddress, chainId, legacy.entryPoint);
-  const fees = await userOpGasFees(chainId);
-
   const callGasLimit = 150000n;
   const verificationGasLimit = isPq ? 350000n : 220000n;
   const preVerificationGas = 60000n;
+
+  if (isPq) {
+    const pending = readPendingUserOp(chainId, accountAddress);
+    if (
+      pending &&
+      !pendingNonceUsed(pending.userOp.nonce, nonce) &&
+      pendingIsMoveFundsTo(pending, dest)
+    ) {
+      const base = await readLiveBaseFee(chainId);
+      if (pendingFeeBelowBase(pending, base)) throw pendingFeeStaleError();
+      const prepared = await prepareAndSignUserOp({
+        walletClient,
+        accountAddress,
+        ownerAddress,
+        isPq: true,
+        callData: pending.userOp.callData,
+        callGasLimit: BigInt(pending.userOp.callGasLimit),
+        verificationGasLimit: BigInt(pending.userOp.verificationGasLimit),
+        preVerificationGas: BigInt(pending.userOp.preVerificationGas),
+        paymasterAndData: '0x',
+        chainId,
+        entryPointAddress: legacy.entryPoint,
+        hashBasedValidator: legacy.hashBasedValidator,
+        actionName: 'move funds',
+        onBeforeEcdsaSign,
+        skipPaymasterCheck: true,
+      });
+      const submitted = await submitSignedUserOp({
+        walletClient,
+        userOp: prepared.userOp,
+        userOpHash: prepared.userOpHash,
+        ownerAddress,
+        chainId,
+        entryPoint: prepared.entryPoint,
+        accountAddress,
+        reusedPending: prepared.reusedPending,
+        minedLabel: 'Old EntryPoint.handleOps',
+      });
+      return {
+        txHash: submitted.hash,
+        receipt: submitted.receipt,
+        userOpHash: prepared.userOpHash,
+        amountQms: formatEther(
+          BigInt(`0x${String(pending.userOp.callData || '').replace(/^0x/i, '').slice(72, 136) || '0'}`)
+        ),
+        recipientAddress: dest,
+        fromAddress: accountAddress,
+        predictedAddress: predicted,
+        customDestination: !destIsPredicted,
+        gasBufferQms: '0',
+        success: true,
+        actualGasUsed: Number(submitted.outcome.actualGasUsed || submitted.receipt.gasUsed),
+        actualGasCost: submitted.outcome.actualGasCost || 0n,
+        previousKeyUsed: !!prepared.previousKeyUsed,
+        previousKeyUsedNote: prepared.previousKeyUsed ? previousKeyUsedMessage() : '',
+      };
+    }
+  }
+
+  const fees = await userOpGasFees(chainId);
   const requiredPrefund =
     (callGasLimit + verificationGasLimit + preVerificationGas) * fees.maxFeePerGas;
 
@@ -1320,47 +1541,40 @@ export async function rescueLegacyAccountFunds({
     args: [dest, sendValue, '0x'],
   });
 
-  const userOp = {
-    sender: accountAddress,
-    nonce,
-    initCode: '0x',
-    callData: execCallData,
-    callGasLimit,
-    verificationGasLimit,
-    preVerificationGas,
-    ...fees,
-    paymasterAndData: '0x',
-    signature: '0x',
-  };
-
-  const userOpHash = await computeUserOpHash(userOp, chainId, legacy.entryPoint);
-  await signUserOp({
+  const prepared = await prepareAndSignUserOp({
     walletClient,
     accountAddress,
     ownerAddress,
     isPq,
-    userOp,
-    userOpHash,
+    callData: execCallData,
+    callGasLimit,
+    verificationGasLimit,
+    preVerificationGas,
+    paymasterAndData: '0x',
     chainId,
+    entryPointAddress: legacy.entryPoint,
     hashBasedValidator: isPq ? legacy.hashBasedValidator : undefined,
     actionName: 'move funds',
     onBeforeEcdsaSign,
+    skipPaymasterCheck: true,
   });
 
-  const beneficiary = walletClient.account?.address || ownerAddress;
-  const hash = await submitHandleOps(walletClient, userOp, beneficiary, chainId, legacy.entryPoint);
-
-  const receipt = await client.waitForTransactionReceipt({ hash });
-  assertMined(receipt, hash, 'Old EntryPoint.handleOps', chainId);
-  const outcome = readUserOpOutcome(receipt, userOpHash);
-  if (!outcome.found || !outcome.success) {
-    failUserOp({ hash, userOpHash, receipt, outcome });
-  }
+  const submitted = await submitSignedUserOp({
+    walletClient,
+    userOp: prepared.userOp,
+    userOpHash: prepared.userOpHash,
+    ownerAddress,
+    chainId,
+    entryPoint: prepared.entryPoint,
+    accountAddress,
+    reusedPending: prepared.reusedPending,
+    minedLabel: 'Old EntryPoint.handleOps',
+  });
 
   return {
-    txHash: hash,
-    receipt,
-    userOpHash,
+    txHash: submitted.hash,
+    receipt: submitted.receipt,
+    userOpHash: prepared.userOpHash,
     amountQms: formatEther(sendValue),
     recipientAddress: dest,
     fromAddress: accountAddress,
@@ -1368,8 +1582,10 @@ export async function rescueLegacyAccountFunds({
     customDestination: !destIsPredicted,
     gasBufferQms: formatEther(gasBuffer),
     success: true,
-    actualGasUsed: Number(outcome.actualGasUsed || receipt.gasUsed),
-    actualGasCost: outcome.actualGasCost || 0n,
+    actualGasUsed: Number(submitted.outcome.actualGasUsed || submitted.receipt.gasUsed),
+    actualGasCost: submitted.outcome.actualGasCost || 0n,
+    previousKeyUsed: !!prepared.previousKeyUsed,
+    previousKeyUsedNote: prepared.previousKeyUsed ? previousKeyUsedMessage() : '',
   };
 }
 
@@ -1839,12 +2055,59 @@ export async function reseedPQValidatorKey({
     );
   }
 
-  const prepared = await prepareReseedKey({ accountAddress, ownerAddress, chainId });
-  const nextBatch = prepared.nextBatch;
-  const newKeyRoot = prepared.merkleRoot;
+  const pending = readPendingUserOp(chainId, accountAddress);
+  const nonceNow = await getNonceOrThrow(accountAddress, chainId);
+  const plan = planReseedAttempt(pending, nonceNow);
 
-  // rotateKey increments the on-chain epoch. setValidator/initAccount would reset epoch to 1
-  // and keep usedLeaves, so old consumed keys would stay burned.
+  if (plan.clearPending) clearPendingUserOp(chainId, accountAddress);
+
+  if (plan.kind === 'blocked') {
+    throw pendingReseedBlockedError();
+  }
+
+  if (plan.kind === 'resubmit') {
+    const base = await readLiveBaseFee(chainId);
+    const decision = resolvePendingUserOp({
+      pending: plan.pending,
+      chainId,
+      account: accountAddress,
+      nonce: nonceNow,
+      callData: plan.pending.userOp.callData,
+      currentNonce: nonceNow,
+      baseFee: base,
+      entryPoint: addrs.entryPoint,
+    });
+    if (decision.action === 'fee-stale') throw pendingFeeStaleError();
+    if (decision.action !== 'resubmit') throw pendingReseedCannotRetryError();
+    const submitted = await submitSignedUserOp({
+      walletClient,
+      userOp: deserializeUserOp(decision.pending.userOp),
+      userOpHash: decision.pending.userOpHash,
+      ownerAddress,
+      chainId,
+      entryPoint: decision.pending.entryPoint || addrs.entryPoint,
+      accountAddress,
+      reusedPending: true,
+    });
+    const installedBatch = decision.pending.nextBatch;
+    if (installedBatch) {
+      markBatchInstalled(accountAddress, installedBatch, chainId);
+      clearIncompleteAfterNewBatchLanded(chainId, accountAddress);
+    }
+    return {
+      txHash: submitted.hash,
+      receipt: submitted.receipt,
+      userOpHash: decision.pending.userOpHash,
+      newKeyRoot: decision.pending.nextKeyRoot || null,
+      nextBatch: decision.pending.nextBatch ?? null,
+      previousKeyUsed: false,
+      previousKeyUsedNote: '',
+    };
+  }
+
+  const batch = await prepareReseedKey({ accountAddress, ownerAddress, chainId });
+  const nextBatch = batch.nextBatch;
+  const newKeyRoot = batch.merkleRoot;
   const rotateData = encodeFunctionData({
     abi: HashBasedValidatorABI,
     functionName: 'rotateKey',
@@ -1856,58 +2119,48 @@ export async function reseedPQValidatorKey({
     args: [addrs.hashBasedValidator, 0n, rotateData],
   });
 
-  const nonce = await getNonceOrThrow(accountAddress, chainId);
-  const fees = await userOpGasFees(chainId);
-
-  const userOp = {
-    sender: accountAddress,
-    nonce,
-    initCode: '0x',
-    callData: execCallData,
-    callGasLimit: 400000n,
-    verificationGasLimit: 450000n,
-    preVerificationGas: 60000n,
-    ...fees,
-    paymasterAndData: addrs.basicPaymaster,
-    signature: '0x',
-  };
-
-  await assertPaymasterCanSponsor(userOp, chainId);
-
-  const userOpHash = await computeUserOpHash(userOp, chainId);
-  await signUserOp({
+  const signedOp = await prepareAndSignUserOp({
     walletClient,
     accountAddress,
     ownerAddress,
     isPq: true,
-    userOp,
-    userOpHash,
+    callData: execCallData,
+    callGasLimit: 400000n,
+    verificationGasLimit: 450000n,
+    preVerificationGas: 60000n,
+    paymasterAndData: addrs.basicPaymaster,
     chainId,
     nextKeyCommitment: newKeyRoot,
+    actionName: 'reseed',
+    nextBatch,
+    nextKeyRoot: newKeyRoot,
   });
 
-  const hash = await submitHandleOps(
+  const submitted = await submitSignedUserOp({
     walletClient,
-    userOp,
-    walletClient.account?.address || ownerAddress,
-    chainId
-  );
+    userOp: signedOp.userOp,
+    userOpHash: signedOp.userOpHash,
+    ownerAddress,
+    chainId,
+    entryPoint: signedOp.entryPoint,
+    accountAddress,
+    reusedPending: signedOp.reusedPending,
+  });
 
-  const receipt = await client.waitForTransactionReceipt({ hash });
-  assertMined(receipt, hash, 'EntryPoint.handleOps', chainId);
-  const outcome = readUserOpOutcome(receipt, userOpHash);
-  if (!outcome.found || !outcome.success) {
-    failUserOp({ hash, userOpHash, receipt, outcome });
+  const installedBatch = signedOp.nextBatch || nextBatch;
+  if (installedBatch) {
+    markBatchInstalled(accountAddress, installedBatch, chainId);
+    clearIncompleteAfterNewBatchLanded(chainId, accountAddress);
   }
 
-  markBatchInstalled(accountAddress, nextBatch, chainId);
-
   return {
-    txHash: hash,
-    receipt,
-    userOpHash,
+    txHash: submitted.hash,
+    receipt: submitted.receipt,
+    userOpHash: signedOp.userOpHash,
     newKeyRoot,
-    nextBatch,
+    nextBatch: signedOp.nextBatch || nextBatch,
+    previousKeyUsed: !!signedOp.previousKeyUsed,
+    previousKeyUsedNote: signedOp.previousKeyUsed ? previousKeyUsedMessage() : '',
   };
 }
 
