@@ -2,7 +2,7 @@
 
 Modular ERC-4337 account-abstraction wallet on **QMS Testnet** (`19480`), **Base Sepolia** (`84532`), and **Arbitrum Sepolia** (`421614`). Create a smart account with your existing wallet (MetaMask / WalletConnect), send native tokens, then hot-swap the on-chain validator from classical ECDSA to hash-based **Winternitz OTS** at the **same CREATE2 address** on that chain.
 
-- **Live demo**: [https://quantumsafe-wallet.vercel.app](https://quantumsafe-wallet.vercel.app)
+- **Live demo**: [https://www.getquantumsafe.xyz](https://www.getquantumsafe.xyz/)
 - **GitHub**: [https://github.com/edwarderlick/QuantumSafe](https://github.com/edwarderlick/QuantumSafe)
 
 QMS Testnet can reset. After a reset, redeploy with `contracts/deploy.ps1` and keep `src/contracts/addresses.js` in sync with `contracts/deployed_addresses.json`.
