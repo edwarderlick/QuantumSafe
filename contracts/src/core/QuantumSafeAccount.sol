@@ -13,7 +13,7 @@ import "../interfaces/UserOperation.sol";
  * Architecture:
  * - Decoupled validation: Signature validation is delegated to an active validator module.
  * - Seamless validator switching: The account can switch from classical ECDSA (MetaMask/WalletConnect)
- *   to Post-Quantum Hash-Based OTS (NIST/WOTS) at any time through standard UserOperations.
+ *   to post-quantum hash-based Winternitz OTS at any time through standard UserOperations.
  * - Gas sponsorship ready: Compatible with ERC-4337 Paymasters.
  * - EIP-1271 Smart Contract signature verification support.
  */
@@ -158,7 +158,9 @@ contract QuantumSafeAccount is IAccount {
     }
 
     /**
-     * @notice EIP-1271 Standard signature verification method.
+     * @notice EIP-1271 signature verification.
+     * @dev staticcall forbids state changes, so this uses checkSignature (view),
+     *      not validateSignature (which records used Winternitz leaves).
      */
     function isValidSignature(
         bytes32 hash,
@@ -166,7 +168,7 @@ contract QuantumSafeAccount is IAccount {
     ) external view returns (bytes4 magicValue) {
         if (activeValidator != address(0)) {
             (bool success, bytes memory result) = activeValidator.staticcall(
-                abi.encodeWithSelector(IValidator.validateSignature.selector, address(this), hash, signature)
+                abi.encodeWithSelector(IValidator.checkSignature.selector, address(this), hash, signature)
             );
             if (success && result.length == 32) {
                 uint256 val = abi.decode(result, (uint256));

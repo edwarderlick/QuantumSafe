@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWallet } from '../context/WalletContext';
-import { guardAppPath } from '../utils/walletGates';
+import { guardAppPath, getNextSetupIndex } from '../utils/walletGates';
 import { LayoutGroup, motion } from 'framer-motion';
-import { EASE } from '../motion';
-import { QMS_FAUCET_URL, getChainConfig } from '../contracts/addresses';
+import { EASE, useTxStages } from '../motion';
+import { QMS_FAUCET_URL, getChainConfig, getExplorerTxUrl } from '../contracts/addresses';
+import { humanizeUserError, isCanceledByUser } from '../utils/userErrors';
+import { formatBalance } from '../utils/format';
+import { isAddress } from 'viem';
 
 /* Small inline icon set (stroke icons) */
 const paths = {
@@ -38,6 +41,8 @@ const paths = {
   chain: 'M9 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4h2M15 8h2a4 4 0 0 1 4 4 4 4 0 0 1-4 4h-2M9 12h6',
   clock: 'M12 8v4l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
   list: 'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01',
+  eye: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  eyeOff: 'M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24M1 1l22 22',
 };
 
 const filled = {
@@ -192,7 +197,7 @@ export function FaucetLink({ className = 'link-btn', children }) {
 }
 
 /* Pill button. variant: primary | outline | secondary | dark | danger | success */
-export function Button({ variant = 'primary', size, arrow = false, loading = false, block = false, children, className = '', icon, ...rest }) {
+export function Button({ variant = 'primary', size, arrow = false, loading = false, block = false, children, className = '', icon, disabled, ...rest }) {
   const hasArrow = arrow && (variant === 'primary' || variant === 'outline');
   const cls = [
     'btn',
@@ -203,7 +208,7 @@ export function Button({ variant = 'primary', size, arrow = false, loading = fal
     className,
   ].join(' ');
   return (
-    <button type="button" className={cls} disabled={loading || rest.disabled} {...rest}>
+    <button type="button" className={cls} disabled={!!(loading || disabled)} {...rest}>
       {loading && <span className="spinner" />}
       {!loading && icon && <Icon name={icon} size={18} />}
       <span>{children}</span>
@@ -274,6 +279,47 @@ export function shortHash(h, a = 10, b = 8) {
   return h.length > a + b + 3 ? h.slice(0, a) + '…' + h.slice(-b) : h;
 }
 
+/** Shortened address with a copy button. */
+export function AddressCopy({ value, chars = 6, tail = 4, className = '' }) {
+  if (!value) return <span className="text-muted">—</span>;
+  return (
+    <span className={'addr-copy ' + className}>
+      <span className="mono" title={value}>{shortHash(value, chars, tail)}</span>
+      <CopyButton value={value} />
+    </span>
+  );
+}
+
+export { formatBalance };
+
+export function actionBusyLabel(stage) {
+  if (stage <= 0) return 'Signing…';
+  if (stage === 1) return 'Sending…';
+  return 'Confirming…';
+}
+
+/** Short human message plus a details toggle for the raw error. */
+export function ErrorDetails({ error, children }) {
+  const info = error ? humanizeUserError(error) : null;
+  const raw = info?.raw || '';
+  return (
+    <div className="error-human">
+      {children || (
+        <>
+          {info?.message ? <p className="mt-0 mb-0">{info.message}</p> : null}
+          {info?.next ? <p className="text-sm mt-8 mb-0">{info.next}</p> : null}
+        </>
+      )}
+      {raw ? (
+        <details className="error-details">
+          <summary>Details</summary>
+          <pre>{raw}</pre>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 export function PageHead({ eyebrow, title, children, right }) {
   return (
     <div className="page-head row between" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
@@ -329,32 +375,157 @@ export function Stepper({ current, steps, onGo, done = [] }) {
 }
 
 export const SETUP_STEPS = [
-  { label: 'Connect wallet', path: '/connect-wallet' },
+  { label: 'Connect', path: '/connect-wallet' },
   { label: 'Create account', path: '/create-account' },
-  { label: 'Choose security', path: '/validator-switch' },
+  { label: 'Turn on Winternitz OTS', path: '/validator-switch' },
   { label: 'Send', path: '/send-transfer' },
 ];
 
-/* Stepper that marks steps done from the real wallet state */
+/* Stepper that marks finished steps from wallet state and highlights the next one. */
 export function SetupStepper({ current, onGo }) {
-  const { isConnected, isAccountDeployed } = useWallet();
+  const {
+    isConnected,
+    isAccountDeployed,
+    activeValidator,
+    needsMigration,
+    isFactoryAccountDeployed,
+    legacyAccountAddress,
+  } = useWallet();
+  const next = getNextSetupIndex({
+    isConnected,
+    isAccountDeployed,
+    activeValidator,
+    needsMigration,
+    isFactoryAccountDeployed,
+  });
   const go = (path) => {
-    onGo?.(guardAppPath(path, { isConnected, isAccountDeployed }));
+    onGo?.(guardAppPath(path, {
+      isConnected,
+      isAccountDeployed,
+      needsMigration,
+      isFactoryAccountDeployed,
+    }));
   };
+  const createDone = isConnected && (isFactoryAccountDeployed || (!legacyAccountAddress && isAccountDeployed));
   return (
     <Stepper
-      current={current}
+      current={current || next}
       steps={SETUP_STEPS}
       onGo={go}
-      done={[isConnected, isConnected && isAccountDeployed, false, false]}
+      done={[
+        isConnected,
+        createDone,
+        createDone && activeValidator === 'pq',
+        false,
+      ]}
     />
+  );
+}
+
+export function WotsBurnNote() {
+  const { locallyBurnedLeaves, signaturesLeft, activeValidator, wotsLedgerDamaged } = useWallet();
+  if (wotsLedgerDamaged) {
+    return (
+      <div style={{ marginBottom: 16 }} id="wots-ledger-damaged">
+        <Alert tone="error" title="The local one-time-key log is damaged; signing is paused">
+          Refresh and try again. Do not clear this site's data, because that removes the used-key log.
+        </Alert>
+      </div>
+    );
+  }
+  if (activeValidator !== 'pq' || !locallyBurnedLeaves) return null;
+  const n = Number(locallyBurnedLeaves) || 0;
+  const title =
+    n === 1
+      ? 'One signature was used on a send that did not go through'
+      : n + ' signatures were used on sends that did not go through';
+  return (
+    <div style={{ marginBottom: 16 }} id="wots-burn-note">
+      <Alert tone="warn" title={title}>
+        Each Winternitz OTS key can sign only once, even if you canceled in the wallet or the transaction failed.
+        This count is {signaturesLeft} left in the current batch.
+      </Alert>
+    </div>
+  );
+}
+
+export function WotsRotationPrompt({ loading, onReseed }) {
+  const {
+    activeValidator,
+    signaturesLeft,
+    locallyBurnedLeaves,
+    keyBatch,
+    isLastKeyReserved,
+    wotsLedgerDamaged,
+  } = useWallet();
+  if (activeValidator !== 'pq') return null;
+  if (wotsLedgerDamaged) return null;
+  const left = Number(signaturesLeft) || 0;
+  const burned = Number(locallyBurnedLeaves) || 0;
+  if (left === 0) {
+    return (
+      <div style={{ marginBottom: 16 }} id="wots-rotation-prompt">
+        <Alert tone="warn" title="No clean key is left on this device">
+          Every one-time key in this batch is used here, including canceled attempts. Signing is paused until you restore a backup with unused keys, or this account is recovered another way.
+        </Alert>
+      </div>
+    );
+  }
+  if (left > 2) return null;
+  const last = left === 1 || isLastKeyReserved;
+  return (
+    <div style={{ marginBottom: 16 }} id="wots-rotation-prompt">
+      <Alert
+        tone="warn"
+        title={last ? 'This last key is saved for a new batch' : 'Start a new key batch soon'}
+      >
+        {last
+          ? 'A batch has 16 one-time keys. The last unused key can only install a new batch, so a send cannot spend it and lock the account. Start a new key batch now.'
+          : `Only ${left} keys left in batch #${keyBatch}. Start a new batch before a send spends the last key.`}
+        {burned
+          ? ` This count includes ${burned} canceled attempt${burned === 1 ? '' : 's'} on this device.`
+          : ''}
+        {onReseed && (
+          <div className="mt-8">
+            <Button
+              size="sm"
+              variant="dark"
+              id="wots-start-new-batch-btn"
+              loading={!!loading}
+              disabled={!!loading}
+              onClick={onReseed}
+            >
+              {loading ? 'Signing…' : 'Start new key batch'}
+            </Button>
+          </div>
+        )}
+      </Alert>
+    </div>
+  );
+}
+
+export function FundsWaitingBanner() {
+  const { waitingFunds, isAccountDeployed, nativeSymbol, chainConfig } = useWallet();
+  const symbol = nativeSymbol || chainConfig.symbol;
+  if (isAccountDeployed || !waitingFunds?.address) return null;
+  return (
+    <div style={{ marginBottom: 20 }} id="funds-waiting-banner">
+      <Alert tone="pink" title="Your funds are waiting here, create your account to use them">
+        {waitingFunds.amount || formatBalance(0, symbol)} is already at this address.
+        Create the account to start sending it.
+        <div className="mt-8">
+          <AddressCopy value={waitingFunds.address} />
+        </div>
+      </Alert>
+    </div>
   );
 }
 
 /** Blocks a page that needs a connected wallet, a supported chain, and (optionally) a live smart account. */
 export function ActionReadyBanner({ needAccount = true }) {
   const navigate = useNavigate();
-  const { isConnected, isCorrectChain, isAccountDeployed, openModal, switchToQms, switchToChain } = useWallet();
+  const { isConnected, isCorrectChain, isAccountDeployed, needsMigration, isFactoryAccountDeployed, openModal, switchToQms, switchToChain } = useWallet();
+  const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
 
   if (!isConnected) {
     return (
@@ -384,7 +555,7 @@ export function ActionReadyBanner({ needAccount = true }) {
     );
   }
 
-  if (needAccount && !isAccountDeployed) {
+  if (needAccount && mustCreate) {
     return (
       <div style={{ marginBottom: 20 }}>
         <Alert tone="warn" title="Create the smart account first">
@@ -398,4 +569,227 @@ export function ActionReadyBanner({ needAccount = true }) {
   }
 
   return null;
+}
+
+/** Old accounts bake in the previous EntryPoint and stay unsafe after a redeploy. */
+export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
+  const navigate = useNavigate();
+  const {
+    needsMigration,
+    smartAccountAddress,
+    factoryPredictedAddress,
+    legacyAccountAddress,
+    nativeSymbol,
+    chainConfig,
+    rescueLegacyFundsAction,
+    isActionLoading,
+    smartAccountBalance,
+    legacyAccountBalance,
+    legacyMoved,
+    legacyDustOnly,
+    newAccountCreated,
+    activeChainId,
+    address,
+    accountSalt,
+    isAccountStateLoading,
+  } = useWallet();
+  const symbol = nativeSymbol || chainConfig.symbol;
+  const predicted = factoryPredictedAddress || '';
+  const oldAddr = legacyAccountAddress || smartAccountAddress;
+  const [dest, setDest] = useState('');
+  const [destEdited, setDestEdited] = useState(false);
+  const [phase, setPhase] = useState('edit');
+  const [moving, setMoving] = useState(false);
+  const [error, setError] = useState(null);
+  const [success, setSuccess] = useState(null);
+  const moveStage = useTxStages(moving, 3, [1200, 2800]);
+
+  useEffect(() => {
+    setDest(predicted || '');
+    setDestEdited(false);
+    setError(null);
+    setSuccess(null);
+    setPhase('edit');
+  }, [predicted, activeChainId, address]);
+
+  const saltLabel = `salt ${accountSalt != null ? accountSalt.toString() : '0'}`;
+  const settled = !!legacyDustOnly;
+  const hasFundsToMove = !settled && (needsMigration || !!legacyAccountAddress);
+  const explorerTx = success?.txHash || legacyMoved?.txHash;
+  const movedAmt = success?.amountQms || legacyMoved?.amount;
+
+  if (isAccountStateLoading) return null;
+  if (newAccountCreated && settled) return null;
+  if (hideIfNothingToMove && !hasFundsToMove) return null;
+  if (!hasFundsToMove && !settled && !needsMigration) return null;
+
+  const busy = moving || isActionLoading;
+  const destTrim = dest.trim();
+  const destValid = destTrim ? isAddress(destTrim, { strict: false }) : false;
+  const destNorm = destTrim.toLowerCase();
+  const predictedNorm = (predicted || '').toLowerCase();
+  const isCustom = destEdited && destNorm && predictedNorm && destNorm !== predictedNorm;
+
+  const handleMove = async () => {
+    setError(null);
+    setMoving(true);
+    try {
+      const result = await rescueLegacyFundsAction(destTrim, { allowCustomDestination: isCustom });
+      setSuccess(result);
+      setPhase('success');
+    } catch (err) {
+      if (isCanceledByUser(err)) {
+        setPhase('edit');
+        return;
+      }
+      setError(err);
+      setPhase('edit');
+    } finally {
+      setMoving(false);
+    }
+  };
+
+  if (settled && !hasFundsToMove) {
+    const greenTitle = legacyMoved
+      ? 'Funds moved from old account ✓'
+      : 'Nothing left to move on the old account';
+    return (
+      <div style={{ marginBottom: 20 }} id="migrate-account-banner" className="migrate-note">
+        <Alert tone="success" title={greenTitle}>
+          {legacyMoved && movedAmt ? (
+            <span>
+              {formatBalance(movedAmt, symbol)} left the old account.
+            </span>
+          ) : (
+            <span>Leftover on the old account is only a gas buffer (dust).</span>
+          )}
+          {explorerTx ? (
+            <div className="text-sm mt-8">
+              <a
+                href={getExplorerTxUrl(explorerTx, chainConfig.chainId)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                View on {chainConfig.explorerName} ↗
+              </a>
+            </div>
+          ) : null}
+          {!newAccountCreated ? (
+            <div className="migrate-actions">
+              <Button size="sm" arrow onClick={() => navigate('/create-account')}>Create a new account</Button>
+            </div>
+          ) : null}
+        </Alert>
+      </div>
+    );
+  }
+
+  if (phase === 'confirm') {
+    return (
+      <div style={{ marginBottom: 20 }} id="migrate-account-banner">
+        <Alert tone="warn" title="Confirm destination">
+          Review the full destination before this send. Funds leave the old account and cannot be pulled back from a wrong address.
+          <div className="migrate-confirm">
+            <div className="text-sm">From (old account)</div>
+            <div className="mono migrate-addr">{oldAddr}</div>
+            <div className="text-sm mt-8">To</div>
+            <div className="mono migrate-addr" id="migrate-confirm-dest">{destTrim}</div>
+            {isCustom ? (
+              <div className="text-sm mt-8">
+                This is not the factory ECDSA address
+                {' '}
+                <span className="mono migrate-addr">{predicted}</span>
+                . You typed this destination.
+              </div>
+            ) : (
+              <div className="text-sm mt-8">
+                This is the new factory ECDSA account ({saltLabel}) for your connected wallet.
+              </div>
+            )}
+          </div>
+          {error ? (
+            <div className="mt-8">
+              <Alert tone="error" title={humanizeUserError(error).title}>
+                <ErrorDetails error={error} />
+              </Alert>
+            </div>
+          ) : null}
+          <div className="migrate-actions">
+            <Button size="sm" onClick={handleMove} loading={busy} disabled={busy || !destValid}>
+              {busy ? actionBusyLabel(moveStage) : 'Confirm move'}
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setPhase('edit')} disabled={busy}>
+              Back
+            </Button>
+          </div>
+        </Alert>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ marginBottom: 20 }} id="migrate-account-banner">
+      <Alert tone="warn" title="Move funds to a new account">
+        This smart account was created with an older EntryPoint. That version can still drain or take over this account.
+        Create a new account, then move remaining {symbol} from the old address. This send uses the old EntryPoint
+        and pays gas from the old account (no paymaster).
+        {legacyMoved && !legacyDustOnly ? (
+          <div className="text-sm mt-8">New funds arrived on the old account.</div>
+        ) : null}
+        {oldAddr ? (
+          <div className="text-sm mt-8">Old account: <AddressCopy value={oldAddr} /></div>
+        ) : null}
+        {(legacyAccountBalance || smartAccountBalance) &&
+        (!legacyAccountAddress ||
+          legacyAccountAddress.toLowerCase() === smartAccountAddress?.toLowerCase()) ? (
+          <div className="text-sm mt-8">Balance: {legacyAccountBalance || smartAccountBalance}</div>
+        ) : legacyAccountBalance ? (
+          <div className="text-sm mt-8">Old balance: {legacyAccountBalance}</div>
+        ) : null}
+        {predicted ? (
+          <div className="text-sm mt-8">
+            New account (factory ECDSA, {saltLabel}): <AddressCopy value={predicted} />
+          </div>
+        ) : null}
+        <div className="field migrate-dest">
+          <label className="field-label" htmlFor="migrate-dest-input">Destination</label>
+          <input
+            id="migrate-dest-input"
+            className={'input mono ' + (destTrim && !destValid ? 'bad' : destValid ? 'ok' : '')}
+            value={dest}
+            disabled={busy}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="0x… new account or another address"
+            onChange={(e) => {
+              setDestEdited(true);
+              setDest(e.target.value.trim());
+            }}
+          />
+          <span className="field-help">
+            Defaults to the factory ECDSA address for this wallet ({saltLabel}). Paste a different address only if you mean to.
+          </span>
+        </div>
+        {error ? (
+          <div className="mt-8">
+            <Alert tone="error" title={humanizeUserError(error).title}>
+              <ErrorDetails error={error} />
+            </Alert>
+          </div>
+        ) : null}
+        <div className="migrate-actions">
+          <Button
+            size="sm"
+            onClick={() => { setError(null); setPhase('confirm'); }}
+            disabled={busy || !destValid}
+          >
+            Move all funds
+          </Button>
+          <Button size="sm" variant="secondary" arrow onClick={() => navigate('/create-account')} disabled={busy}>
+            Create a new account
+          </Button>
+        </div>
+      </Alert>
+    </div>
+  );
 }

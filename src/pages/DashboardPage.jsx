@@ -2,7 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
-import { Alert, Badge, Button, CopyButton, Icon, PageHead, WalletLogo, LiveNet, FaucetLink, detectInjectedWallet } from '../components/ui';
+import { Alert, Badge, Button, Icon, PageHead, WalletLogo, LiveNet, FaucetLink, detectInjectedWallet, MigrateAccountBanner, FundsWaitingBanner, WotsBurnNote, WotsRotationPrompt, AddressCopy, ErrorDetails } from '../components/ui';
+import { humanizeUserError } from '../utils/userErrors';
 import { loadActivity, activityTitle, relativeTime } from '../utils/activityLog';
 import { getExplorerTxUrl, getExplorerAddressUrl } from '../contracts/addresses';
 import { motion } from 'framer-motion';
@@ -14,12 +15,10 @@ export default function DashboardPage() {
   const wallet = useWallet();
   const {
     isConnected,
-    shortAddress,
     address,
     balance,
     disconnect,
     smartAccountAddress,
-    shortSmartAddress,
     activeValidator,
     signaturesLeft,
     keyBatch,
@@ -33,6 +32,9 @@ export default function DashboardPage() {
     chainConfig,
     nativeSymbol,
     lastTxHash,
+    waitingFunds,
+    needsMigration,
+    isFactoryAccountDeployed,
   } = wallet;
   const symbol = nativeSymbol || chainConfig.symbol;
   const chainName = chainConfig.name;
@@ -43,13 +45,14 @@ export default function DashboardPage() {
 
   const isPq = activeValidator === 'pq';
   const sigPct = Math.max(0, Math.min(100, (Number(signaturesLeft) / 16) * 100));
+  const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
 
   const handleReseed = async () => {
     if (!isConnected) {
       openModal();
       return;
     }
-    if (!isAccountDeployed) {
+    if (mustCreate) {
       navigate('/create-account');
       return;
     }
@@ -68,7 +71,8 @@ export default function DashboardPage() {
         txHash: res.txHash,
       });
     } catch (err) {
-      setNotice({ tone: 'error', title: 'Reseed failed', body: err?.shortMessage || err?.message });
+      const info = humanizeUserError(err);
+      setNotice({ tone: 'error', title: info.title, body: info.message, next: info.next, error: err });
     } finally {
       setReseeding(false);
     }
@@ -82,7 +86,7 @@ export default function DashboardPage() {
   };
 
   const handleDisconnect = () => {
-    if (window.confirm('Disconnect active session (' + shortAddress + ')?')) {
+    if (window.confirm('Disconnect active session (' + (address || '') + ')?')) {
       disconnect();
     }
   };
@@ -102,18 +106,29 @@ export default function DashboardPage() {
       cta: 'Connect wallet',
       onClick: openModal,
     };
-  } else if (!isAccountDeployed) {
+  } else if (mustCreate) {
     main = {
-      title: 'Next: create your smart account',
-      text: `Deploy your ERC-4337 smart account on ${chainName}. Your wallet pays the factory transaction; later sends can use the paymaster.`,
+      title: waitingFunds
+        ? 'Your funds are waiting here, create your account to use them'
+        : 'Next: create your smart account',
+      text: waitingFunds
+        ? `${waitingFunds.amount} is already at your new address. Create the account to start using it.`
+        : `Deploy your ERC-4337 smart account on ${chainName}. Your wallet pays the factory transaction; later sends can use the paymaster.`,
       cta: 'Create smart account',
       onClick: () => navigate('/create-account'),
     };
+  } else if (!isPq) {
+    main = {
+      title: 'Next: turn on Winternitz OTS',
+      text: 'Your account is live with classic signatures. Turn on Winternitz OTS so sends use one-time hash-based keys. Your address stays the same.',
+      cta: 'Turn on Winternitz OTS',
+      onClick: () => navigate('/validator-switch'),
+    };
   } else {
     main = {
-      title: 'You are all set',
-      text: 'Your smart account is live. Send a transfer signed with your ' + (isPq ? 'quantum-safe W-OTS+ key.' : 'ECDSA key.'),
-      cta: 'Send a transfer',
+      title: 'Next: send',
+      text: 'Your smart account is live with Winternitz OTS. Send a transfer signed with your quantum-safe key.',
+      cta: 'Send',
       onClick: () => navigate('/send-transfer'),
     };
   }
@@ -127,7 +142,7 @@ export default function DashboardPage() {
             isConnected ? (
               <div className="row-wrap">
                 <span className="addr" title={'Smart Account: ' + smartAccountAddress + '\nEOA Signer: ' + address}>
-                  <WalletLogo id={detectInjectedWallet().id} size={16} /> {shortAddress}
+                  <WalletLogo id={detectInjectedWallet().id} size={16} /> <AddressCopy value={address} />
                 </span>
                 <Button size="sm" variant="secondary" icon="power" id="dashboard-disconnect-btn" onClick={handleDisconnect}>
                   Disconnect
@@ -137,11 +152,13 @@ export default function DashboardPage() {
           }>
             Your balance, smart account and security status in one place.
           </PageHead>
+          <MigrateAccountBanner />
+          <FundsWaitingBanner />
 
           {stuckFallback && (
             <div className="mb-16" style={{ marginBottom: 20 }}>
               <Alert tone="warn" title={`${stuckFallback.amountQms} ${symbol} is stuck on a guessed address`}>
-                {stuckFallback.amountQms} {symbol} is at <span className="mono">{stuckFallback.address}</span>. That address is not an
+                {stuckFallback.amountQms} {symbol} is at <AddressCopy value={stuckFallback.address} />. That address is not an
                 ERC-4337 account, so sends cannot spend it. Create the real smart account and deposit to the CREATE2 address shown here.
               </Alert>
             </div>
@@ -151,6 +168,8 @@ export default function DashboardPage() {
             <div className="mb-16" style={{ marginBottom: 20 }}>
               <Alert tone={notice.tone} title={notice.title} onClose={() => setNotice(null)}>
                 {notice.body}{' '}
+                {notice.next ? <span>{notice.next} </span> : null}
+                {notice.error ? <ErrorDetails error={notice.error}><></></ErrorDetails> : null}
                 {notice.txHash && (
                   <a href={getExplorerTxUrl(notice.txHash, chainConfig.chainId)} target="_blank" rel="noreferrer">
                     View transaction ↗
@@ -193,7 +212,7 @@ export default function DashboardPage() {
                   account, so fund it first if it's empty.
                 </p>
                 <div className="row-wrap mt-24">
-                  <Button icon="send" id="btn-send" onClick={() => (isConnected ? navigate(isAccountDeployed ? '/send-transfer' : '/create-account') : openModal())}>Send</Button>
+                  <Button icon="send" id="btn-send" onClick={() => (isConnected ? navigate(mustCreate ? '/create-account' : '/send-transfer') : openModal())}>Send</Button>
                   <Button
                     variant="secondary"
                     icon={copied ? 'check' : 'copy'}
@@ -207,7 +226,7 @@ export default function DashboardPage() {
                   >
                     {copied ? 'Copied smart account' : isAccountDeployed ? 'Receive (copy smart account)' : 'Create account to receive'}
                   </Button>
-                  <Button variant="secondary" icon="plus" onClick={() => (isConnected ? navigate(isAccountDeployed ? '/send-transfer' : '/create-account') : openModal())}>Add funds</Button>
+                  <Button variant="secondary" icon="plus" onClick={() => (isConnected ? navigate(mustCreate ? '/create-account' : '/send-transfer') : openModal())}>Add funds</Button>
                 </div>
                 <p className="text-muted text-xs mt-8 mb-0">
                   Need test tokens for wallet gas? <FaucetLink />
@@ -221,12 +240,12 @@ export default function DashboardPage() {
                   <span className="t">Create account</span>
                   <span className="s">Deploy your smart account</span>
                 </TiltCard>
-                <TiltCard as="button" type="button" className="action-tile" id="btn-switch" onClick={() => navigate(isAccountDeployed ? '/validator-switch' : '/create-account')}>
+                <TiltCard as="button" type="button" className="action-tile" id="btn-switch" onClick={() => navigate(mustCreate ? '/create-account' : '/validator-switch')}>
                   <span className="mega-mark mark-layers"><Icon name="swap" size={18} /></span>
                   <span className="t">Switch security</span>
-                  <span className="s">ECDSA or W-OTS+</span>
+                  <span className="s">ECDSA or Winternitz OTS</span>
                 </TiltCard>
-                <TiltCard as="button" type="button" className="action-tile" onClick={() => navigate(isAccountDeployed ? '/send-transfer' : '/create-account')}>
+                <TiltCard as="button" type="button" className="action-tile" onClick={() => navigate(mustCreate ? '/create-account' : '/send-transfer')}>
                   <span className="mega-mark mark-send"><Icon name="send" size={18} /></span>
                   <span className="t">Send</span>
                   <span className="s">Transfer {symbol}</span>
@@ -274,7 +293,7 @@ export default function DashboardPage() {
                             target="_blank"
                             rel="noreferrer"
                           >
-                            {item.txHash.slice(0, 8)}…↗
+                            {item.txHash.slice(0, 6)}…{item.txHash.slice(-4)} ↗
                           </a>
                         ) : null}
                       </li>
@@ -297,14 +316,13 @@ export default function DashboardPage() {
                   <div className="kv-row">
                     <span>Smart account</span>
                     <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
-                      <span className="mono" title={smartAccountAddress || ''}>{isConnected ? shortSmartAddress || '0x…' : '—'}</span>
-                      {isConnected && smartAccountAddress && <CopyButton value={smartAccountAddress} />}
+                      {isConnected && smartAccountAddress ? <AddressCopy value={smartAccountAddress} /> : <span className="mono">{isConnected ? '0x…' : '—'}</span>}
                     </span>
                   </div>
                   <div className="kv-row">
                     <span>Owner wallet</span>
                     <span className={'wallet-chip' + (isConnected ? ' mono' : '')}>
-                      {isConnected ? <><WalletLogo id={detectInjectedWallet().id} size={16} /> {shortAddress}</> : 'Not connected'}
+                      {isConnected ? <><WalletLogo id={detectInjectedWallet().id} size={16} /> <AddressCopy value={address} /></> : 'Not connected'}
                     </span>
                   </div>
                   <div className="kv-row">
@@ -325,7 +343,7 @@ export default function DashboardPage() {
                 <div className="card-title">
                   <h3>Security</h3>
                   <Badge tone={isPq ? 'green' : 'amber'} dot={isPq ? 'pulse' : 'amber'}>
-                    <span id="dash-quantum-badge">{isPq ? 'Post-Quantum W-OTS+ Active' : 'Classic ECDSA (quantum-vulnerable)'}</span>
+                    <span id="dash-quantum-badge">{isPq ? 'Post-Quantum Winternitz OTS Active' : 'Classic ECDSA (quantum-vulnerable)'}</span>
                   </Badge>
                 </div>
                 <div className="row">
@@ -333,7 +351,7 @@ export default function DashboardPage() {
                   <div>
                     <div className="label">Active validator</div>
                     <div style={{ fontWeight: 600 }} id="dash-validator-name">
-                      {isPq ? 'Post-Quantum Guard (W-OTS+)' : 'Standard EVM (ECDSA secp256k1)'}
+                      {isPq ? 'Post-Quantum Guard (Winternitz OTS)' : 'Standard EVM (ECDSA secp256k1)'}
                     </div>
                   </div>
                 </div>
@@ -351,6 +369,8 @@ export default function DashboardPage() {
                     )}
                   </span>
                 </div>
+                {isPq && <div className="mt-16"><WotsBurnNote /></div>}
+                {isPq && <WotsRotationPrompt loading={reseeding} onReseed={handleReseed} />}
                 {isPq && (
                   <div className={'progress mt-8 ' + (isKeyLowWarning ? 'low' : '')}>
                     <motion.span initial={{ scaleX: 0 }} animate={{ scaleX: sigPct / 100 }} transition={{ duration: 1.2, ease: EASE, delay: 0.3 }} />
@@ -360,18 +380,13 @@ export default function DashboardPage() {
                   <span className="label">Key batch</span>
                   <span id="dash-key-batch" style={{ fontWeight: 600 }}>{isPq ? 'Batch #' + keyBatch : 'N/A'}</span>
                 </div>
-                {isPq && isKeyLowWarning && (
-                  <div className="mt-16">
-                    <Alert tone="warn" title="Running low on keys">Reseed a fresh batch so you can keep sending.</Alert>
-                  </div>
-                )}
                 <div className="row mt-24">
                   <Button
                     variant="secondary"
                     block
                     icon="swap"
                     id="dash-quick-switch-btn"
-                    onClick={() => navigate(isAccountDeployed ? '/validator-switch' : '/create-account')}
+                    onClick={() => navigate(mustCreate ? '/create-account' : '/validator-switch')}
                   >
                     Switch
                   </Button>
@@ -381,15 +396,16 @@ export default function DashboardPage() {
                     icon="refresh"
                     id="dash-quick-reseed-btn"
                     loading={reseeding}
+                    disabled={reseeding}
                     onClick={
-                      !isAccountDeployed
+                      mustCreate
                         ? () => navigate('/create-account')
                         : isPq
                         ? handleReseed
                         : () => navigate('/validator-switch')
                     }
                   >
-                    {!isAccountDeployed ? 'Create account first' : isPq ? (reseeding ? 'Reseeding…' : 'Reseed keys') : 'Turn on W-OTS+'}
+                    {mustCreate ? 'Create account first' : isPq ? (reseeding ? 'Signing…' : 'Reseed keys') : 'Turn on Winternitz OTS'}
                   </Button>
                 </div>
               </StaggerItem>

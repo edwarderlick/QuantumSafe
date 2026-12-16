@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Icon } from './ui';
+import { Icon, ErrorDetails } from './ui';
+import { humanizeUserError } from '../utils/userErrors';
 import { useWallet } from '../context/WalletContext';
 import { QuantumLoader, SuccessBurst, ErrorMark, TxSteps, EASE } from '../motion';
 
@@ -69,8 +70,10 @@ export default function TxModal({ open, status = 'pending', steps = [], stage = 
               {status === 'error' && (
                 <motion.div key="error" className="center" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.35, ease: EASE }}>
                   <ErrorMark size={92} />
-                  <h2 style={{ fontSize: 24, margin: '6px 0 4px' }}>{error?.title || 'Transaction failed'}</h2>
-                  <p className="text-muted text-sm break mt-8">{error?.msg}</p>
+                  <h2 style={{ fontSize: 24, margin: '6px 0 4px' }}>{humanizeUserError(error).title}</h2>
+                  <div className="text-muted text-sm break mt-8" style={{ textAlign: 'left' }}>
+                    <ErrorDetails error={error} />
+                  </div>
                   {error?.txHash && error?.href && (
                     <p className="mt-8"><a href={error.href} target="_blank" rel="noreferrer">View transaction on {explorerName} ↗</a></p>
                   )}

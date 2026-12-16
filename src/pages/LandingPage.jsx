@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, useInView, useScroll, useTransform, useSpring, AnimatePresence } from 'framer-motion';
 import Layout from '../components/Layout';
 import { Button, Icon, Badge, WalletLogoRow, LiveNet, FaucetLink } from '../components/ui';
-import { useWallet } from '../context/WalletContext';
+import { useWallet, GAS_ESTIMATES } from '../context/WalletContext';
 import { AnimatedNumber, EASE, Reveal, WordReveal, Skeleton } from '../motion';
 import { EdgeField, PointerGlow } from '../components/Atmosphere';
 
@@ -15,6 +15,7 @@ function useTelemetry() {
   useEffect(() => {
     let alive = true;
     const updateRealTelemetry = async () => {
+      if (document.hidden) return;
       try {
         const t0 = performance.now();
         const res = await fetch('https://rpc.testnet.qms.finance', {
@@ -33,9 +34,14 @@ function useTelemetry() {
     };
     updateRealTelemetry();
     const telemetryInterval = setInterval(updateRealTelemetry, 10000);
+    const onVis = () => {
+      if (!document.hidden) updateRealTelemetry();
+    };
+    document.addEventListener('visibilitychange', onVis);
     return () => {
       alive = false;
       clearInterval(telemetryInterval);
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, []);
   return telemetry;
@@ -59,20 +65,61 @@ function FloatChip({ style, delay = 0, icon, k, v, keep, className = '' }) {
   );
 }
 
-function Hero({ telemetry }) {
-  const navigate = useNavigate();
-  const { isConnected, openModal } = useWallet();
+const HeroVisual = React.memo(function HeroVisual() {
   const [show3d, setShow3d] = useState(false);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    // Mount the 3D scene after first paint so the page appears instantly
-    const id = 'requestIdleCallback' in window ? window.requestIdleCallback(() => setShow3d(true), { timeout: 700 }) : setTimeout(() => setShow3d(true), 300);
+    const id = 'requestIdleCallback' in window ? window.requestIdleCallback(() => setShow3d(true), { timeout: 900 }) : setTimeout(() => setShow3d(true), 400);
     return () => ('cancelIdleCallback' in window ? window.cancelIdleCallback(id) : clearTimeout(id));
   }, []);
 
   return (
-    <section className="hero2">
+    <motion.div className="hero2-visual" initial={{ scale: 0.98 }} animate={{ scale: 1 }} transition={{ duration: 0.8, ease: EASE }}>
+      <div className="qh-clip">
+        <AnimatePresence>
+          {!ready && (
+            <motion.div className="qh-fallback" exit={{ opacity: 0, scale: 0.9 }} transition={{ duration: 0.6 }}>
+              <div className="orb" />
+            </motion.div>
+          )}
+        </AnimatePresence>
+        {show3d && (
+          <Suspense fallback={null}>
+            <motion.div style={{ position: 'absolute', inset: 0 }} initial={{ opacity: 0 }} animate={{ opacity: ready ? 1 : 0 }} transition={{ duration: 1 }}>
+              <QuantumHero onReady={() => setReady(true)} />
+            </motion.div>
+          </Suspense>
+        )}
+      </div>
+      <div className="float-layer">
+        <FloatChip style={{ top: '8%', left: '10%' }} delay={0.9} icon="shield" k="Signature" v="Winternitz OTS verified" keep />
+        <FloatChip style={{ bottom: '16%', left: '12%' }} delay={1.2} icon="key" k="One-time keys" v="16 per batch" />
+        <FloatChip style={{ top: '12%', right: '8%' }} delay={1.05} icon="bolt" k="Gas" v="Inner UserOp sponsored" />
+        <FloatChip style={{ bottom: '10%', right: '10%' }} delay={1.4} icon="lock" k="Address" v="Same forever" className="wide-only" />
+        <FloatChip style={{ top: '46%', left: '14%' }} delay={1.55} icon="swap" k="Switch" v="ECDSA ↔ Winternitz OTS" className="wide-only" />
+      </div>
+    </motion.div>
+  );
+});
+
+function Hero({ telemetry }) {
+  const navigate = useNavigate();
+  const { isConnected, openModal } = useWallet();
+  const heroRef = useRef(null);
+
+  useEffect(() => {
+    const el = heroRef.current;
+    if (!el) return undefined;
+    const io = new IntersectionObserver(([entry]) => {
+      el.classList.toggle('hero-off', !entry.isIntersecting);
+    }, { rootMargin: '40px', threshold: 0 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  return (
+    <section className="hero2" ref={heroRef}>
       <div className="grid-bg" />
       <div className="glow-blob b1" />
       <div className="glow-blob b2" />
@@ -88,7 +135,7 @@ function Hero({ telemetry }) {
                 {telemetry.online === false ? (
                   <span>QMS Testnet · 19480 · Base · Arb Sepolia</span>
                 ) : (
-                  <span>QMS Testnet · W-OTS+ live · Base · Arb Sepolia</span>
+                  <span>QMS Testnet · Winternitz OTS live · Base · Arb Sepolia</span>
                 )}
               </span>
             </motion.div>
@@ -102,7 +149,7 @@ function Hero({ telemetry }) {
               </span>
             </h1>
             <motion.p className="lead" style={{ marginTop: 24 }} initial={{ y: 10 }} animate={{ y: 0 }} transition={{ duration: 0.6, ease: EASE, delay: 0.08 }}>
-              Your usual wallet stays the owner. Switch sends to W-OTS+ — keccak256 chains on QMS Testnet, with Base Sepolia and Arbitrum Sepolia as extra EVM testnets.
+              Connect the wallet you already use. It deploys the account and submits UserOps. After you switch to the hash-based validator, the browser seed authorizes sends; the owner wallet only submits the transaction. keccak256 chains on QMS Testnet, with Base Sepolia and Arbitrum Sepolia as extra EVM testnets.
             </motion.p>
 
             <motion.div className="hero2-actions" initial={{ y: 10 }} animate={{ y: 0 }} transition={{ duration: 0.5, ease: EASE, delay: 0.04 }}>
@@ -156,31 +203,7 @@ function Hero({ telemetry }) {
             </motion.div>
           </div>
 
-          <motion.div className="hero2-visual" initial={{ scale: 0.98 }} animate={{ scale: 1 }} transition={{ duration: 0.8, ease: EASE }}>
-            <div className="qh-clip">
-              <AnimatePresence>
-                {!ready && (
-                  <motion.div className="qh-fallback" exit={{ opacity: 0, scale: 0.9 }} transition={{ duration: 0.6 }}>
-                    <div className="orb" />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-              {show3d && (
-                <Suspense fallback={null}>
-                  <motion.div style={{ position: 'absolute', inset: 0 }} initial={{ opacity: 0 }} animate={{ opacity: ready ? 1 : 0 }} transition={{ duration: 1 }}>
-                    <QuantumHero onReady={() => setReady(true)} />
-                  </motion.div>
-                </Suspense>
-              )}
-            </div>
-            <div className="float-layer">
-              <FloatChip style={{ top: '8%', left: '10%' }} delay={0.9} icon="shield" k="Signature" v="W-OTS+ verified" keep />
-              <FloatChip style={{ bottom: '16%', left: '12%' }} delay={1.2} icon="key" k="One-time keys" v="16 per batch" />
-              <FloatChip style={{ top: '12%', right: '8%' }} delay={1.05} icon="bolt" k="Gas" v="Inner UserOp sponsored" />
-              <FloatChip style={{ bottom: '10%', right: '10%' }} delay={1.4} icon="lock" k="Address" v="Same forever" className="wide-only" />
-              <FloatChip style={{ top: '46%', left: '14%' }} delay={1.55} icon="swap" k="Switch" v="ECDSA ↔ W-OTS+" className="wide-only" />
-            </div>
-          </motion.div>
+          <HeroVisual />
         </div>
         <motion.div className="scroll-cue" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.4, duration: 0.8 }}>
           <span className="mouse" /> Scroll to see how it works
@@ -191,7 +214,7 @@ function Hero({ telemetry }) {
 }
 
 /* ---------- marquee ---------- */
-const TAGS = ['W-OTS+', 'keccak256 chains', 'ERC-4337', 'QMS 19480', 'Base Sepolia', 'Arbitrum Sepolia', 'HashBasedValidator', '16 keys / batch', 'Paymaster on testnet', 'ECDSA ↔ W-OTS+', 'EntryPoint'];
+const TAGS = ['Winternitz OTS', 'keccak256 chains', 'ERC-4337', 'QMS 19480', 'Base Sepolia', 'Arbitrum Sepolia', 'HashBasedValidator', '16 keys / batch', 'Paymaster on testnet', 'ECDSA ↔ Winternitz OTS', 'EntryPoint'];
 function Marquee() {
   const row = (rev) => (
     <div className={'marquee-row' + (rev ? ' rev' : '')} aria-hidden={rev ? 'true' : undefined}>
@@ -220,15 +243,30 @@ function AttackDemo() {
   useEffect(() => {
     if (!inView) return undefined;
     let timers = [];
+    let stopped = false;
     const cycle = () => {
+      if (stopped || document.hidden) return;
       setPhase(0);
       timers.push(setTimeout(() => setPhase(1), 700));
       timers.push(setTimeout(() => setPhase(2), 1800));
       timers.push(setTimeout(() => setPhase(3), 2400));
       timers.push(setTimeout(cycle, 6200));
     };
+    const onVis = () => {
+      if (document.hidden) {
+        timers.forEach(clearTimeout);
+        timers = [];
+        return;
+      }
+      cycle();
+    };
     cycle();
-    return () => timers.forEach(clearTimeout);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      stopped = true;
+      timers.forEach(clearTimeout);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [inView, run]);
 
   const hit = phase >= 2;
@@ -241,7 +279,7 @@ function AttackDemo() {
             <h2 className="mt-8">ECDSA has a curve. That’s the hole.</h2>
           </div>
           <p>
-            Put an ECDSA public key on-chain and a large enough quantum computer can recover the private key. W-OTS+ never puts a curve on-chain. It puts a hash.
+            Put an ECDSA public key on-chain and a large enough quantum computer can recover the private key. Winternitz OTS never puts a curve on-chain. It puts a hash.
           </p>
         </Reveal>
 
@@ -334,7 +372,7 @@ function AttackDemo() {
             {/* Quantum Safe */}
             <div className={'panel ' + (hit ? 'safe' : '')}>
               <AnimatePresence>{hit && <motion.div className="panel-flash green" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />}</AnimatePresence>
-              <Badge tone="pink">Quantum Safe · W-OTS+</Badge>
+              <Badge tone="pink">Quantum Safe · Winternitz OTS</Badge>
               <div className="key-art">
                 {hit &&
                   [0, 1, 2].map((i) => (
@@ -347,7 +385,7 @@ function AttackDemo() {
                 </motion.svg>
               </div>
               <h3>The hash still checks</h3>
-              <p className="text-muted mt-0">W-OTS+ is keccak256 chains. There is no curve for Shor to solve.</p>
+              <p className="text-muted mt-0">Winternitz OTS is keccak256 chains. There is no curve for Shor to solve.</p>
               <motion.span className="status-pill" style={{ background: hit ? 'var(--green-50)' : 'var(--surface-2)', color: hit ? 'var(--green)' : 'var(--body)' }} animate={phase >= 3 ? { scale: [0.9, 1.08, 1] } : { scale: 1 }}>
                 {hit ? '✓ Still safe' : 'Waiting…'}
               </motion.span>
@@ -365,7 +403,7 @@ function AttackDemo() {
   );
 }
 
-/* ---------- W-OTS+ hash chain ---------- */
+/* ---------- Winternitz OTS hash chain ---------- */
 function HashChain() {
   const nodes = [
     { t: 'Secret key', s: 'random seed', cls: 'start' },
@@ -435,14 +473,14 @@ function HashChain() {
 /* ---------- how it works: editorial rail, not three identical cards ---------- */
 function Steps() {
   const navigate = useNavigate();
-  const { openModal, isConnected, isAccountDeployed } = useWallet();
+  const { openModal, guardPath } = useWallet();
   const ref = useRef(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.85', 'end 0.6'] });
   const scaleY = useSpring(scrollYProgress, { stiffness: 120, damping: 26 });
   const steps = [
-    { n: '01', t: 'Plug in the wallet you already have', d: 'MetaMask, Rabby, WalletConnect. That key becomes the owner. No new seed phrase.', cta: 'Connect', go: () => openModal(), logos: true },
-    { n: '02', t: 'Deploy the smart account', d: 'One ERC-4337 account on QMS Testnet (default), Base Sepolia, or Arbitrum Sepolia. Pick W-OTS+ now or stay on ECDSA and switch later.', cta: 'Create account', go: () => navigate('/create-account') },
-    { n: '03', t: 'Send. One key, one signature.', d: 'The one-time W-OTS+ key is used locally. EntryPoint posts the user operation. Address does not change.', cta: 'Send', go: () => navigate(isConnected && isAccountDeployed ? '/send-transfer' : '/create-account') },
+    { n: '01', t: 'Plug in the wallet you already have', d: 'MetaMask, Rabby, WalletConnect. That wallet deploys the account and later submits UserOps. No new seed phrase.', cta: 'Connect', go: () => openModal(), logos: true },
+    { n: '02', t: 'Deploy the smart account', d: 'One ERC-4337 account on QMS Testnet (default), Base Sepolia, or Arbitrum Sepolia. Pick Winternitz OTS now or stay on ECDSA and switch later.', cta: 'Create account', go: () => navigate('/create-account') },
+    { n: '03', t: 'Send. One key, one signature.', d: 'The one-time Winternitz OTS key is used locally. EntryPoint posts the user operation. Address does not change.', cta: 'Send', go: () => navigate(guardPath('/send-transfer')) },
   ];
   return (
     <section className="section band band-pink" id="how">
@@ -450,7 +488,7 @@ function Steps() {
         <Reveal className="how-copy">
           <div className="eyebrow">The whole flow</div>
           <h2 className="mt-8">Three moves. Same address.</h2>
-          <p className="text-body">No CLI. No new mnemonic. The owner wallet you already use stays in charge.</p>
+          <p className="text-body">No CLI. No new mnemonic. After the hash-based validator is on, the browser seed controls the account. The owner wallet only submits transactions.</p>
         </Reveal>
         <div className="how-rail" ref={ref}>
           <span className="how-line"><motion.i style={{ scaleY }} /></span>
@@ -514,13 +552,13 @@ function Features() {
           <Reveal className="bento-hero">
             <span className="eyebrow" style={{ color: '#ff7fcb' }}>The address does not move</span>
             <h2>16 one-time keys. Then a new batch. Same account.</h2>
-            <p>W-OTS+ keys are spent once. Reseed from Settings when you have a few left. The smart-account address on the selected chain stays put.</p>
+            <p>Winternitz OTS keys are spent once. Reseed from Settings when you have a few left. The smart-account address on the selected chain stays put.</p>
             <button type="button" className="link-btn" onClick={() => navigate('/settings')}>Keys &amp; batches →</button>
           </Reveal>
           <Reveal delay={0.08} className="bento-tile pink">
             <span className="eyebrow">Owner</span>
-            <h3>Your existing wallet signs as owner.</h3>
-            <p className="text-muted">Switch ECDSA ↔ W-OTS+ whenever. The factory keeps the same counterfactual address.</p>
+            <h3>After the switch, the browser seed authorizes sends.</h3>
+            <p className="text-muted">The connected wallet deploys the account and later only submits UserOps. The factory keeps the same counterfactual address.</p>
             <div className="mt-8"><WalletLogoRow size={26} /></div>
           </Reveal>
           <Reveal delay={0.14} className="bento-tile gold">
@@ -537,10 +575,9 @@ function Features() {
 export default function LandingPage() {
   const navigate = useNavigate();
   const { hash } = useLocation();
-  const { gasEstimates } = useWallet();
   const telemetry = useTelemetry();
-  const ecdsa = gasEstimates?.ecdsa;
-  const pq = gasEstimates?.pq;
+  const ecdsa = GAS_ESTIMATES.ecdsa;
+  const pq = GAS_ESTIMATES.pq;
 
   useEffect(() => {
     if (!hash) return undefined;
@@ -565,7 +602,7 @@ export default function LandingPage() {
         <div className="container container-wide vs-wrap">
           <Reveal className="vs-copy">
             <div className="eyebrow">Measured on-chain</div>
-            <h2 className="mt-8">ECDSA next to W-OTS+</h2>
+            <h2 className="mt-8">ECDSA next to Winternitz OTS</h2>
             <p className="text-body">Numbers from Quantum Safe’s validators on QMS Testnet (19480). The same contracts are also live on Base Sepolia (84532) and Arbitrum Sepolia (421614). Switch networks. The account address stays per chain.</p>
           </Reveal>
           <Reveal className="vs-board">
@@ -579,7 +616,7 @@ export default function LandingPage() {
             </div>
             <div className="vs-mid" aria-hidden="true">vs</div>
             <div className="vs-col hot">
-              <span className="vs-tag pink">W-OTS+</span>
+              <span className="vs-tag pink">Winternitz OTS</span>
               <ul>
                 <li><strong>Quantum</strong> Hash chains. No curve to solve.</li>
                 <li><strong>Gas</strong> {pq?.gasUnits || '~466,000'} (~3.4×), paymaster-covered</li>
@@ -601,10 +638,10 @@ export default function LandingPage() {
           <div className="faq-list">
             {[
               ['Is this real money?', <>No. Testnets only: QMS Testnet (19480, default), Base Sepolia (84532), and Arbitrum Sepolia (421614). Test tokens only. There is no bridge. <FaucetLink>Get them from the official faucet ↗</FaucetLink></>],
-              ['Do I need a new seed phrase?', 'No. The wallet you connect is the owner. W-OTS+ keys are generated for the smart account.'],
-              ['Where are the W-OTS+ seeds?', 'In this prototype they live in browser storage so you can try the flow. Production would use a hardware enclave or a salted passphrase.'],
+              ['Do I need a new seed phrase?', 'No. Connect the wallet you already have. After you switch to Winternitz OTS, that wallet only submits transactions. The browser seed is what authorizes sends.'],
+              ['Where are the Winternitz OTS seeds?', 'In this prototype they live in browser storage so you can try the flow. Production would use a hardware enclave or a salted passphrase.'],
               ['Who pays gas?', 'Your wallet pays the outer handleOps transaction. BasicPaymaster covers inner UserOp execution from its EntryPoint deposit. Creating the account is a factory transaction paid by your wallet.'],
-              ['What happens after 16 signatures?', 'That W-OTS+ batch is spent. Reseed from Security or Settings. The account address does not change.'],
+              ['What happens after 16 signatures?', 'That Winternitz OTS batch is spent. Reseed from Security or Settings. The account address does not change.'],
             ].map(([q, a]) => (
               <details className="disclosure" key={q}>
                 <summary>{q}</summary>

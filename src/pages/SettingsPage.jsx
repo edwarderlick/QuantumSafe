@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
 import { getExplorerTxUrl, getExplorerAddressUrl } from '../contracts/addresses';
-import { Alert, Badge, Button, CopyButton, PageHead, WalletLogo, LiveNet, FaucetLink, detectInjectedWallet, ActionReadyBanner } from '../components/ui';
+import { Alert, Badge, Button, PageHead, WalletLogo, LiveNet, FaucetLink, detectInjectedWallet, ActionReadyBanner, MigrateAccountBanner, WotsBurnNote, WotsRotationPrompt, AddressCopy, ErrorDetails, actionBusyLabel } from '../components/ui';
+import { humanizeUserError, isCanceledByUser } from '../utils/userErrors';
 import { motion } from 'framer-motion';
 import { AnimatedNumber, Stagger, StaggerItem, EASE } from '../motion';
 import { PageAura } from '../components/Atmosphere';
@@ -18,6 +19,9 @@ export default function SettingsPage() {
     signaturesLeft,
     keyBatch,
     reseedKeyAction,
+    backupWotsKeyAction,
+    restoreWotsKeyAction,
+    wotsUnlocked,
     openModal,
     activeValidator,
     topUpPaymasterAction,
@@ -27,23 +31,27 @@ export default function SettingsPage() {
     chainConfig,
     nativeSymbol,
     contractAddresses,
+    needsMigration,
+    isFactoryAccountDeployed,
   } = wallet;
+  const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
   const symbol = nativeSymbol || chainConfig.symbol;
 
   const [reseed, setReseed] = useState({ status: 'idle' });
   const [topUp, setTopUp] = useState({ status: 'idle' });
   const [customTopUp, setCustomTopUp] = useState('');
+  const [vaultMsg, setVaultMsg] = useState({ status: 'idle' });
 
   const isPq = activeValidator === 'pq';
   const sigPct = Math.max(0, Math.min(100, (Number(signaturesLeft) / 16) * 100));
-  const low = Number(signaturesLeft) <= 3;
+  const low = Number(signaturesLeft) <= 2;
 
   const handleReseed = async () => {
     if (!isConnected) {
       openModal();
       return;
     }
-    if (!isAccountDeployed) {
+    if (mustCreate) {
       navigate('/create-account');
       return;
     }
@@ -52,7 +60,7 @@ export default function SettingsPage() {
       return;
     }
     const confirmed = window.confirm(
-      'Reseed W-OTS+ batch #' +
+      'Reseed Winternitz OTS batch #' +
         (keyBatch + 1) +
         `?\n\nThis generates 16 new one-time keys and updates HashBasedValidator on ${chainConfig.name}. Your smart-account address stays the same.`
     );
@@ -63,7 +71,11 @@ export default function SettingsPage() {
       setReseed({ status: 'success', nextBatch: res.nextBatch, txHash: res.txHash });
     } catch (err) {
       console.error('Settings reseed error:', err);
-      setReseed({ status: 'error', msg: err?.shortMessage || err?.message });
+      if (isCanceledByUser(err)) {
+        setReseed({ status: 'idle' });
+        return;
+      }
+      setReseed({ status: 'error', error: err });
     }
   };
 
@@ -75,7 +87,7 @@ export default function SettingsPage() {
     const value = String(amt ?? '').trim();
     const n = parseFloat(value);
     if (!value || !Number.isFinite(n) || n <= 0) {
-      setTopUp({ status: 'error', msg: `Enter how much ${symbol} to add to the paymaster deposit.` });
+      setTopUp({ status: 'error', error: new Error(`Enter how much ${symbol} to add to the paymaster deposit.`) });
       return;
     }
     setTopUp({ status: 'pending', amount: value });
@@ -84,7 +96,7 @@ export default function SettingsPage() {
       setTopUp({ status: 'success', amount: value, txHash: res?.txHash });
       setCustomTopUp('');
     } catch (err) {
-      setTopUp({ status: 'error', amount: value, msg: err?.shortMessage || err?.message });
+      setTopUp({ status: 'error', amount: value, error: err });
     }
   };
 
@@ -97,7 +109,7 @@ export default function SettingsPage() {
     owner: address || null,
     smartAccount: isConnected ? smartAccountAddress || null : null,
     standard: 'ERC-4337 Quantum Safe account',
-    activeValidator: activeValidator === 'pq' ? 'HashBasedValidator (W-OTS+)' : 'ECDSAValidator',
+    activeValidator: activeValidator === 'pq' ? 'HashBasedValidator (Winternitz OTS)' : 'ECDSAValidator',
     contracts: {
       entryPoint: contractAddresses.entryPoint,
       hashBasedValidator: contractAddresses.hashBasedValidator,
@@ -112,10 +124,10 @@ export default function SettingsPage() {
           signaturesCapacity: 16,
           quantumSafe: true,
         }
-      : { quantumSafe: false, note: 'ECDSA has unlimited signatures; W-OTS+ batches apply after you switch validator.' },
+      : { quantumSafe: false, note: 'ECDSA has unlimited signatures; Winternitz OTS batches apply after you switch validator.' },
     network: `${chainConfig.name} (Chain ID: ${chainConfig.chainId})`,
     rpc: chainConfig.rpcUrl,
-    notice: 'Testnet prototype. W-OTS+ private seeds are stored in this browser. No on-chain freeze exists in this release.',
+    notice: 'Testnet prototype. Winternitz OTS seeds are encrypted in this browser. Back up the encrypted file. No on-chain freeze exists in this release.',
     generatedAt: new Date().toISOString(),
   });
 
@@ -140,7 +152,10 @@ export default function SettingsPage() {
           <PageHead eyebrow="Settings" title="Keys & settings">
             Check your quantum-safe key health, refresh keys, and manage the gas paymaster.
           </PageHead>
+          <MigrateAccountBanner />
           <ActionReadyBanner needAccount={false} />
+          <WotsBurnNote />
+          <WotsRotationPrompt loading={reseed.status === 'pending'} onReseed={handleReseed} />
 
           <Stagger onMount className="grid grid-2" stagger={0.1}>
             {/* Key health */}
@@ -160,18 +175,18 @@ export default function SettingsPage() {
                   </div>
                   <div className={'progress mt-16 ' + (low ? 'low' : '')}><motion.span initial={{ scaleX: 0 }} animate={{ scaleX: sigPct / 100 }} transition={{ duration: 1.2, ease: EASE, delay: 0.3 }} /></div>
                   <p className="text-muted">
-                    {signaturesLeft} of 16 W-OTS+ signatures left in batch #{keyBatch}. Each key signs once. Reseed before you run out.
+                    {signaturesLeft} of 16 Winternitz OTS signatures left in batch #{keyBatch}. Each key signs once. The last key is saved to start a new batch.
                   </p>
                 </>
               ) : (
                 <>
                   <div className="stat-value" style={{ fontSize: 32 }}>Unlimited</div>
-                  <p className="text-muted">Classic ECDSA can sign as often as you like. Switch to W-OTS+ when you want one-time hash-based keys.</p>
+                  <p className="text-muted">Classic ECDSA can sign as often as you like. Switch to Winternitz OTS when you want one-time hash-based keys.</p>
                 </>
               )}
               <div className="kv">
-                <div className="kv-row"><span>Active validator</span><span>{isPq ? 'W-OTS+ (quantum-safe)' : 'ECDSA (classic)'}</span></div>
-                <div className="kv-row"><span>Key batch</span><span>{isPq ? 'Batch #' + keyBatch : 'N/A until W-OTS+ is on'}</span></div>
+                <div className="kv-row"><span>Active validator</span><span>{isPq ? 'Winternitz OTS (quantum-safe)' : 'ECDSA (classic)'}</span></div>
+                <div className="kv-row"><span>Key batch</span><span>{isPq ? 'Batch #' + keyBatch : 'N/A until Winternitz OTS is on'}</span></div>
               </div>
               <div className="mt-24">
                 <Button
@@ -180,20 +195,21 @@ export default function SettingsPage() {
                   arrow={reseed.status !== 'pending'}
                   id="reseed-canopy-btn"
                   loading={reseed.status === 'pending'}
+                  disabled={reseed.status === 'pending'}
                   onClick={
-                    !isAccountDeployed
+                    mustCreate
                       ? () => navigate('/create-account')
                       : isPq
                       ? handleReseed
                       : () => navigate('/validator-switch')
                   }
                 >
-                  {!isAccountDeployed
+                  {mustCreate
                     ? 'Create your smart account first'
                     : !isPq
-                    ? 'Switch to W-OTS+ to use batches'
+                    ? 'Switch to Winternitz OTS to use batches'
                     : reseed.status === 'pending'
-                    ? `Reseeding key batch on ${chainConfig.name}…`
+                    ? 'Signing…'
                     : reseed.status === 'success'
                     ? 'Batch #' + reseed.nextBatch + ' online · 16 keys ready'
                     : reseed.status === 'error'
@@ -211,7 +227,9 @@ export default function SettingsPage() {
               )}
               {reseed.status === 'error' && (
                 <div className="mt-16">
-                  <Alert tone="error" title="Key reseed error" onClose={() => setReseed({ status: 'idle' })}>{reseed.msg}</Alert>
+                  <Alert tone="error" title={humanizeUserError(reseed.error).title} onClose={() => setReseed({ status: 'idle' })}>
+                  <ErrorDetails error={reseed.error} />
+                </Alert>
                 </div>
               )}
             </StaggerItem>
@@ -281,7 +299,7 @@ export default function SettingsPage() {
                     loading={topUp.status === 'pending'}
                     disabled={topUp.status === 'pending'}
                   >
-                    {topUp.status === 'pending' ? `Depositing ${topUp.amount} ${symbol}…` : 'Top up'}
+                    {topUp.status === 'pending' ? actionBusyLabel(1) : 'Top up'}
                   </Button>
                 </form>
               </div>
@@ -299,16 +317,99 @@ export default function SettingsPage() {
                 </div>
               )}
               {topUp.status === 'error' && (
-                <div className="mt-16"><Alert tone="error" title="Paymaster top-up failed" onClose={() => setTopUp({ status: 'idle' })}>{topUp.msg}</Alert></div>
+                <div className="mt-16">
+                  <Alert tone="error" title={humanizeUserError(topUp.error).title} onClose={() => setTopUp({ status: 'idle' })}>
+                    <ErrorDetails error={topUp.error} />
+                  </Alert>
+                </div>
               )}
             </StaggerItem>
           </Stagger>
+
+          <div className="card mt-24">
+            <div className="card-title">
+              <h3>Quantum key backup</h3>
+              {wotsUnlocked ? <Badge tone="green" dot="">Unlocked</Badge> : <Badge tone="amber" dot="amber">Locked</Badge>}
+            </div>
+            <p className="text-muted mt-0">
+              The Winternitz OTS seed is encrypted with your passphrase. Download a backup before you clear this site or switch browsers. The backup does not include the used-key record. Keys already used on-chain still cannot sign.
+            </p>
+            <div className="row-wrap mt-16">
+              <Button
+                variant="primary"
+                icon="download"
+                id="settings-backup-wots-btn"
+                loading={vaultMsg.status === 'backup'}
+                onClick={async () => {
+                  if (!isConnected) {
+                    openModal();
+                    return;
+                  }
+                  setVaultMsg({ status: 'backup' });
+                  try {
+                    await backupWotsKeyAction();
+                    setVaultMsg({ status: 'backup-ok' });
+                  } catch (err) {
+                    setVaultMsg({ status: 'error', error: err });
+                  }
+                }}
+              >
+                Back up your quantum key
+              </Button>
+              <Button
+                variant="secondary"
+                icon="key"
+                id="settings-restore-wots-btn"
+                loading={vaultMsg.status === 'restore'}
+                onClick={async () => {
+                  if (!isConnected) {
+                    openModal();
+                    return;
+                  }
+                  setVaultMsg({ status: 'restore' });
+                  try {
+                    await restoreWotsKeyAction();
+                    setVaultMsg({ status: 'restore-ok' });
+                  } catch (err) {
+                    if (isCanceledByUser(err)) {
+                      setVaultMsg({ status: 'idle' });
+                      return;
+                    }
+                    setVaultMsg({ status: 'error', error: err });
+                  }
+                }}
+              >
+                Restore from backup
+              </Button>
+            </div>
+            {vaultMsg.status === 'backup-ok' && (
+              <div className="mt-16">
+                <Alert tone="success" title="Backup downloaded" onClose={() => setVaultMsg({ status: 'idle' })}>
+                  Keep the JSON file and your passphrase together. The used-key record stays in this browser only.
+                </Alert>
+              </div>
+            )}
+            {vaultMsg.status === 'restore-ok' && (
+              <div className="mt-16">
+                <Alert tone="success" title="Backup restored" onClose={() => setVaultMsg({ status: 'idle' })}>
+                  Your encrypted quantum key is in this browser. The used-key record was not in the file. Keys already used on-chain still cannot sign.
+                </Alert>
+              </div>
+            )}
+            {vaultMsg.status === 'error' && (
+              <div className="mt-16">
+                <Alert tone="error" title={humanizeUserError(vaultMsg.error).title} onClose={() => setVaultMsg({ status: 'idle' })}>
+                  <ErrorDetails error={vaultMsg.error} />
+                </Alert>
+              </div>
+            )}
+          </div>
 
           {/* Account */}
           <div className="card mt-24">
             <div className="card-title">
               <h3>Account details</h3>
-              <button type="button" className="link-btn text-sm" onClick={() => navigate(isAccountDeployed ? '/validator-switch' : '/create-account')}>Change security →</button>
+              <button type="button" className="link-btn text-sm" onClick={() => navigate(mustCreate ? '/create-account' : '/validator-switch')}>Change security →</button>
             </div>
             <div className="kv">
               <div className="kv-row">
@@ -316,16 +417,14 @@ export default function SettingsPage() {
                 <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
                   <span className={'wallet-chip' + (address ? ' mono text-sm break' : '')}>
                     {address ? <WalletLogo id={detectInjectedWallet().id} size={16} /> : null}
-                    {address || 'Not connected'}
+                    {address ? <AddressCopy value={address} /> : 'Not connected'}
                   </span>
-                  {address && <CopyButton value={address} />}
                 </span>
               </div>
               <div className="kv-row">
                 <span>Smart account</span>
                 <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
-                  <span className="mono text-sm break">{(isConnected && smartAccountAddress) || '—'}</span>
-                  {isConnected && smartAccountAddress && <CopyButton value={smartAccountAddress} />}
+                  {isConnected && smartAccountAddress ? <AddressCopy value={smartAccountAddress} /> : '—'}
                 </span>
               </div>
               <div className="kv-row"><span>Network</span><LiveNet extra={null} /></div>
@@ -347,7 +446,7 @@ export default function SettingsPage() {
               <Badge>Honest limits</Badge>
             </div>
             <p className="text-muted mt-0">
-              This release has no on-chain freeze. W-OTS+ private seeds live in this browser. Disconnect to drop the session. For test {symbol}, use the faucet.
+              This release has no on-chain freeze. Winternitz OTS seeds are encrypted in this browser. Disconnect or idle locks the decrypted key. For test {symbol}, use the faucet.
             </p>
             <div className="row-wrap mt-16">
               <FaucetLink className="btn btn-secondary" />

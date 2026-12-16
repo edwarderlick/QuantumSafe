@@ -2,19 +2,19 @@ import React, { useEffect, useRef } from 'react';
 
 /*
  * Interactive quantum hero: a glowing qubit core inside a hash lattice, orbiting electrons,
- * a ring of hash blocks (the W-OTS+ chain) and a particle field that moves away from the pointer.
+ * a ring of hash blocks (the Winternitz OTS chain) and a particle field that moves away from the pointer.
  * three.js is loaded lazily (this whole file is a separate chunk).
  */
 function makeGlowTexture(THREE, inner, outer) {
   const c = document.createElement('canvas');
-  c.width = c.height = 256;
+  c.width = c.height = 128;
   const g = c.getContext('2d');
-  const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
   grd.addColorStop(0, inner);
   grd.addColorStop(0.35, outer);
   grd.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grd;
-  g.fillRect(0, 0, 256, 256);
+  g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -37,14 +37,15 @@ function initScene(THREE, mount, { mobile, reduce, onReady }) {
   const disposables = [];
   const track = (o) => (disposables.push(o), o);
 
+  const dpr = window.devicePixelRatio || 1;
   const renderer = new THREE.WebGLRenderer({
     alpha: true,
-    antialias: !mobile,
-    powerPreference: mobile ? 'low-power' : 'high-performance',
+    antialias: !mobile && dpr < 1.25,
+    powerPreference: 'low-power',
     stencil: false,
     depth: true,
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.15 : 1.4));
+  renderer.setPixelRatio(Math.min(dpr, mobile ? 1 : 1.2));
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   mount.appendChild(renderer.domElement);
@@ -103,7 +104,7 @@ function initScene(THREE, mount, { mobile, reduce, onReady }) {
     const g = new THREE.Group();
     g.rotation.set(...d.rot);
     const ring = new THREE.Mesh(
-      track(new THREE.TorusGeometry(d.r, 0.012, 6, mobile ? 64 : 96)),
+      track(new THREE.TorusGeometry(d.r, 0.012, 6, mobile ? 48 : 64)),
       track(new THREE.MeshBasicMaterial({ color: d.color, transparent: true, opacity: 0.55 }))
     );
     g.add(ring);
@@ -116,7 +117,7 @@ function initScene(THREE, mount, { mobile, reduce, onReady }) {
     return { g, e, d, phase: Math.random() * Math.PI * 2 };
   });
 
-  // Hash-block ring (the W-OTS+ chain)
+  // Hash-block ring (the Winternitz OTS chain)
   const chain = new THREE.Group();
   chain.rotation.set(1.25, 0, 0.18);
   const blockGeo = track(new THREE.BoxGeometry(0.2, 0.2, 0.2));
@@ -132,7 +133,7 @@ function initScene(THREE, mount, { mobile, reduce, onReady }) {
     b.add(new THREE.LineSegments(blockEdgeGeo, blockEdgeMat));
     chain.add(b);
   }
-  const chainLine = new THREE.Mesh(track(new THREE.TorusGeometry(R, 0.006, 5, mobile ? 64 : 96)), track(new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.6 })));
+  const chainLine = new THREE.Mesh(track(new THREE.TorusGeometry(R, 0.006, 5, mobile ? 48 : 64)), track(new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.6 })));
   chain.add(chainLine);
   root.add(chain);
 
@@ -200,12 +201,18 @@ function initScene(THREE, mount, { mobile, reduce, onReady }) {
   const tmp = new THREE.Vector3();
   const clock = new THREE.Clock();
   let t = 0;
+  let acc = 0;
 
   const frame = () => {
     const dt = Math.min(clock.getDelta(), 0.05);
+    acc += dt;
+    const interval = pointer.active || boost > 0.02 ? 1 / 45 : 1 / 30;
+    if (acc < interval) return;
+    const step = acc;
+    acc = 0;
     boost *= 0.95;
     const sp = 1 + boost * 3;
-    t += dt * sp;
+    t += step * sp;
 
     pointer.x += (pointer.tx - pointer.x) * 0.06;
     pointer.y += (pointer.ty - pointer.y) * 0.06;

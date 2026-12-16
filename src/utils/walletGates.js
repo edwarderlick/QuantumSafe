@@ -17,12 +17,51 @@ export function pathNameOf(target) {
  * Keep setup order: connect → create account → send / validator switch.
  * External links and in-page hashes pass through.
  */
-export function guardAppPath(target, { isConnected, isAccountDeployed } = {}) {
+export function guardAppPath(target, {
+  isConnected,
+  isAccountDeployed,
+  needsMigration,
+  isFactoryAccountDeployed,
+} = {}) {
   if (!target || typeof target !== 'string') return target;
   if (target.startsWith('http') || target.startsWith('/#')) return target;
   const pathname = pathNameOf(target);
   if (!LIVE_ACCOUNT_PATHS.has(pathname)) return target;
   if (!isConnected) return '/connect-wallet';
   if (!isAccountDeployed) return '/create-account';
+  if (needsMigration && !isFactoryAccountDeployed) return '/create-account';
   return target;
+}
+
+export function mustCreateFirst({ isAccountDeployed, needsMigration, isFactoryAccountDeployed } = {}) {
+  if (!isAccountDeployed) return true;
+  if (needsMigration && !isFactoryAccountDeployed) return true;
+  return false;
+}
+
+/** Next incomplete setup step: Connect → Create → Turn on Winternitz OTS → Send. */
+export function getNextSetupPath({
+  isConnected,
+  isAccountDeployed,
+  activeValidator,
+  needsMigration,
+  isFactoryAccountDeployed,
+} = {}) {
+  if (!isConnected) return '/connect-wallet';
+  if (mustCreateFirst({ isAccountDeployed, needsMigration, isFactoryAccountDeployed })) return '/create-account';
+  if (activeValidator !== 'pq') return '/validator-switch';
+  return '/send-transfer';
+}
+
+export function getNextSetupIndex({
+  isConnected,
+  isAccountDeployed,
+  activeValidator,
+  needsMigration,
+  isFactoryAccountDeployed,
+} = {}) {
+  if (!isConnected) return 1;
+  if (mustCreateFirst({ isAccountDeployed, needsMigration, isFactoryAccountDeployed })) return 2;
+  if (activeValidator !== 'pq') return 3;
+  return 4;
 }

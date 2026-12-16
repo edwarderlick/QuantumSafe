@@ -6,106 +6,86 @@ import {
   toHex,
   pad,
   hexToBytes,
-  bytesToHex,
 } from 'viem';
+import {
+  copyEncryptedBatch,
+  hasEncryptedSeed,
+  listWotsBatches,
+  MAX_WOTS_BATCH,
+  readBatchMeta,
+  readPlaintextSeed,
+  writeBatchMeta,
+} from './seedStore.js';
+import { getSessionSeed, setSessionSeed } from './seedSession.js';
 
 export const DIGIT_COUNT = 67;
 export const MAX_KEYS = 16; // 16 leaves (depth 4)
 
-/**
- * [TESTNET PROTOTYPE ONLY]
- * Deterministically derives an account seed for a given account and batch.
- * WARNING: Key seeds are stored locally in browser localStorage for testnet experimentation only.
- * Production implementations must use WebCrypto password-derived keys (PBKDF2/Argon2) or a hardware enclave.
- */
 const QMS_CHAIN_ID = 19480;
 
-function seedStorageKey(accountAddress, batchNumber, chainId = QMS_CHAIN_ID) {
-  return `quantumsafe_seed_${Number(chainId)}_${accountAddress.toLowerCase()}_b${batchNumber}`;
-}
-
-function metaStorageKey(accountAddress, batchNumber, chainId = QMS_CHAIN_ID) {
-  return `quantumsafe_batch_meta_${Number(chainId)}_${accountAddress.toLowerCase()}_b${batchNumber}`;
-}
-
-function legacySeedKey(accountAddress, batchNumber) {
-  return `quantumsafe_seed_${accountAddress.toLowerCase()}_b${batchNumber}`;
-}
-
-function legacyMetaKey(accountAddress, batchNumber) {
-  return `quantumsafe_batch_meta_${accountAddress.toLowerCase()}_b${batchNumber}`;
-}
-
-function readStorage(namespacedKey, legacyKey, chainId) {
-  const ns = localStorage.getItem(namespacedKey);
-  if (ns) return ns;
-  if (Number(chainId) === QMS_CHAIN_ID && legacyKey) {
-    return localStorage.getItem(legacyKey);
-  }
-  return null;
-}
-
-export function getOrCreateAccountSeed(accountAddress, batchNumber = 1, chainId = QMS_CHAIN_ID) {
-  const storageKey = seedStorageKey(accountAddress, batchNumber, chainId);
-  let seed = readStorage(storageKey, legacySeedKey(accountAddress, batchNumber), chainId);
-  if (!seed) {
-    const randomBytes = new Uint8Array(32);
-    crypto.getRandomValues(randomBytes);
-    seed = bytesToHex(randomBytes);
-  }
-  localStorage.setItem(storageKey, seed);
-  return seed;
-}
-
 export function readExistingWotsSeed(accountAddress, batchNumber = 1, chainId = QMS_CHAIN_ID) {
-  return readStorage(
-    seedStorageKey(accountAddress, batchNumber, chainId),
-    legacySeedKey(accountAddress, batchNumber),
-    chainId
+  const session = getSessionSeed(accountAddress, batchNumber, chainId);
+  if (session) return session;
+  if (hasEncryptedSeed(accountAddress, batchNumber, chainId)) return null;
+  return readPlaintextSeed(accountAddress, batchNumber, chainId);
+}
+
+export function requireSessionSeed(accountAddress, batchNumber = 1, chainId = QMS_CHAIN_ID) {
+  const session = getSessionSeed(accountAddress, batchNumber, chainId);
+  if (session) return session;
+  if (hasEncryptedSeed(accountAddress, batchNumber, chainId)) {
+    const err = new Error('Unlock your quantum key with your passphrase to sign.');
+    err.code = 'SEED_LOCKED';
+    throw err;
+  }
+  const plain = readPlaintextSeed(accountAddress, batchNumber, chainId);
+  if (plain) return plain;
+  const err = new Error(
+    'This browser does not have the Winternitz OTS seeds that match the key on this smart account. Restore a backup or send from the browser where you turned on Winternitz OTS.'
   );
+  err.code = 'WOTS_SEED_MISSING';
+  throw err;
+}
+
+/**
+ * New batches must be created with createRandomEncryptedSeed. This never writes a plain-text seed.
+ */
+export function getOrCreateAccountSeed(accountAddress, batchNumber = 1, chainId = QMS_CHAIN_ID) {
+  return requireSessionSeed(accountAddress, batchNumber, chainId);
 }
 
 export function copyWotsBatch(fromId, fromBatch, toId, toBatch, chainId = QMS_CHAIN_ID) {
+  const copied = copyEncryptedBatch(fromId, fromBatch, toId, toBatch, chainId);
   const seed = readExistingWotsSeed(fromId, fromBatch, chainId);
-  if (!seed) return false;
-  localStorage.setItem(seedStorageKey(toId, toBatch, chainId), seed);
-  const meta = readStorage(
-    metaStorageKey(fromId, fromBatch, chainId),
-    legacyMetaKey(fromId, fromBatch),
-    chainId
-  );
-  if (meta) localStorage.setItem(metaStorageKey(toId, toBatch, chainId), meta);
-  return true;
+  if (seed) setSessionSeed(toId, toBatch, chainId, seed);
+  return copied || !!seed;
+}
+
+function peekMerkleRoot(id, batchNumber, chainId) {
+  const meta = readBatchMeta(id, batchNumber, chainId);
+  if (meta?.merkleRoot) return meta.merkleRoot;
+  const seed = readExistingWotsSeed(id, batchNumber, chainId);
+  if (!seed) return null;
+  return buildBatchFromSeed(seed, id, batchNumber).merkleRoot;
 }
 
 /**
- * Finds a locally stored W-OTS+ batch whose Merkle root matches the on-chain commitment.
+ * Finds a locally stored Winternitz OTS batch whose Merkle root matches the on-chain commitment.
  * Create used to seed from the owner EOA; signing used the smart-account address — those diverge.
  */
-export function findWotsBatchForRoot(expectedRoot, candidateIds, maxBatch = 12, chainId = QMS_CHAIN_ID) {
+export function findWotsBatchForRoot(
+  expectedRoot,
+  candidateIds,
+  maxBatch = MAX_WOTS_BATCH,
+  chainId = QMS_CHAIN_ID
+) {
   if (!expectedRoot || expectedRoot === `0x${'00'.repeat(32)}`) return null;
   const want = expectedRoot.toLowerCase();
-  const ids = [...new Set((candidateIds || []).filter(Boolean).map((id) => id.toLowerCase()))];
-
-  for (const id of ids) {
-    for (let b = 1; b <= maxBatch; b++) {
-      const seed = readExistingWotsSeed(id, b, chainId);
-      const metaRaw = readStorage(metaStorageKey(id, b, chainId), legacyMetaKey(id, b), chainId);
-      if (!seed && !metaRaw) continue;
-
-      let root = null;
-      if (seed) {
-        root = generatePQKeyBatch(id, b, chainId).merkleRoot;
-      } else if (metaRaw) {
-        try {
-          root = JSON.parse(metaRaw).merkleRoot;
-        } catch {
-          root = null;
-        }
-      }
-      if (root && root.toLowerCase() === want) {
-        return { seedId: id, batchNumber: b, merkleRoot: root };
-      }
+  const listed = listWotsBatches(candidateIds, maxBatch, chainId);
+  for (const item of listed) {
+    const root = item.merkleRoot || peekMerkleRoot(item.seedId, item.batchNumber, chainId);
+    if (root && root.toLowerCase() === want) {
+      return { seedId: item.seedId, batchNumber: item.batchNumber, merkleRoot: root };
     }
   }
   return null;
@@ -166,11 +146,7 @@ export function computeOtsPkLeaf(accountSeed, leafIndex) {
   );
 }
 
-/**
- * Generates the full 16-leaf Merkle Tree batch for Winternitz OTS+.
- */
-export function generatePQKeyBatch(accountAddress, batchNumber = 1, chainId = QMS_CHAIN_ID) {
-  const accountSeed = getOrCreateAccountSeed(accountAddress, batchNumber, chainId);
+export function buildBatchFromSeed(accountSeed, accountAddress, batchNumber = 1) {
   const otsRoots = [];
   for (let k = 0; k < MAX_KEYS; k++) {
     otsRoots.push(computeOtsPkLeaf(accountSeed, k));
@@ -197,7 +173,7 @@ export function generatePQKeyBatch(accountAddress, batchNumber = 1, chainId = QM
   // Merkle Root
   const merkleRoot = keccak256(concat([hexToBytes(l3[0]), hexToBytes(l3[1])]));
 
-  const batch = {
+  return {
     accountAddress,
     batchNumber,
     accountSeed,
@@ -207,43 +183,41 @@ export function generatePQKeyBatch(accountAddress, batchNumber = 1, chainId = QM
     l3,
     merkleRoot,
   };
+}
 
-  // Cache batch structure in localStorage
+/**
+ * Generates the full 16-leaf Merkle Tree batch for Winternitz OTS.
+ * Uses the unlocked (or leftover plaintext) seed. Never writes a plain-text seed.
+ */
+export function generatePQKeyBatch(accountAddress, batchNumber = 1, chainId = QMS_CHAIN_ID) {
+  const accountSeed = requireSessionSeed(accountAddress, batchNumber, chainId);
+  const batch = buildBatchFromSeed(accountSeed, accountAddress, batchNumber);
   try {
-    localStorage.setItem(
-      metaStorageKey(accountAddress, batchNumber, chainId),
-      JSON.stringify({
-        accountAddress,
-        batchNumber,
-        merkleRoot,
-        otsRoots,
-        l1,
-        l2,
-        l3,
-      })
-    );
+    const prev = readBatchMeta(accountAddress, batchNumber, chainId) || {};
+    writeBatchMeta(accountAddress, batchNumber, chainId, {
+      ...prev,
+      accountAddress,
+      batchNumber,
+      merkleRoot: batch.merkleRoot,
+      otsRoots: batch.otsRoots,
+      l1: batch.l1,
+      l2: batch.l2,
+      l3: batch.l3,
+    });
   } catch (err) {
     console.warn('Could not cache batch metadata to localStorage:', err);
   }
-
   return batch;
 }
 
 /**
- * Retrieves cached batch or generates a new one.
+ * Retrieves cached batch or generates a new one from the unlocked seed.
  */
 export function getStoredBatch(accountAddress, batchNumber = 1, chainId = QMS_CHAIN_ID) {
+  const seed = requireSessionSeed(accountAddress, batchNumber, chainId);
   try {
-    const raw = readStorage(
-      metaStorageKey(accountAddress, batchNumber, chainId),
-      legacyMetaKey(accountAddress, batchNumber),
-      chainId
-    );
-    if (raw) {
-      const data = JSON.parse(raw);
-      const seed = getOrCreateAccountSeed(accountAddress, batchNumber, chainId);
-      return { ...data, accountSeed: seed };
-    }
+    const data = readBatchMeta(accountAddress, batchNumber, chainId);
+    if (data) return { ...data, accountSeed: seed };
   } catch (e) {
     console.warn('Error reading stored batch:', e);
   }
@@ -264,12 +238,35 @@ export function getMerkleProof(batch, leafIndex) {
 }
 
 /**
- * Signs a 32-byte message hash using Winternitz OTS+ leaf index,
- * producing the exact 2,304-byte signature required by HashBasedValidator.sol.
+ * HashBasedValidator binds nextKeyCommitment as keccak256(abi.encode(userOpHash, nextCommitment)).
  */
-export function signWotsUserOp(accountAddress, batchNumber, leafIndex, messageHash, chainId = QMS_CHAIN_ID) {
+export function bindRotationDigest(userOpHash, nextKeyCommitment) {
+  if (!nextKeyCommitment) return userOpHash;
+  const zero = `0x${'00'.repeat(32)}`;
+  if (String(nextKeyCommitment).toLowerCase() === zero) return userOpHash;
+  return keccak256(
+    encodeAbiParameters(
+      [{ type: 'bytes32' }, { type: 'bytes32' }],
+      [userOpHash, nextKeyCommitment]
+    )
+  );
+}
+
+/**
+ * Signs a 32-byte message hash using Winternitz OTS leaf index,
+ * producing the 2,304-byte Merkle signature (plus 32 bytes when rotating).
+ */
+export function signWotsUserOp(
+  accountAddress,
+  batchNumber,
+  leafIndex,
+  messageHash,
+  chainId = QMS_CHAIN_ID,
+  { nextKeyCommitment } = {}
+) {
+  const digest = bindRotationDigest(messageHash, nextKeyCommitment);
   const batch = getStoredBatch(accountAddress, batchNumber, chainId);
-  const digits = computeDigits(messageHash);
+  const digits = computeDigits(digest);
   const sigLeaves = [];
 
   for (let i = 0; i < DIGIT_COUNT; i++) {
@@ -292,6 +289,9 @@ export function signWotsUserOp(accountAddress, batchNumber, leafIndex, messageHa
     ...sigLeaves.map(hexToBytes),
     ...proof.map(hexToBytes),
   ];
+  if (nextKeyCommitment && String(nextKeyCommitment).toLowerCase() !== `0x${'00'.repeat(32)}`) {
+    allParts.push(hexToBytes(pad(nextKeyCommitment, { size: 32 })));
+  }
 
   return toHex(concat(allParts));
 }

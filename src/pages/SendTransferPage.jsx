@@ -4,7 +4,8 @@ import { isAddress, getAddress } from 'viem';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
 import { getExplorerTxUrl } from '../contracts/addresses';
-import { Alert, Badge, Button, CopyButton, Icon, SetupStepper, FaucetLink, shortHash, ActionReadyBanner } from '../components/ui';
+import { Alert, Badge, Button, CopyButton, Icon, SetupStepper, FaucetLink, shortHash, ActionReadyBanner, AddressCopy, ErrorDetails, actionBusyLabel, formatBalance, MigrateAccountBanner, FundsWaitingBanner, WotsBurnNote, WotsRotationPrompt } from '../components/ui';
+import { humanizeUserError, isCanceledByUser } from '../utils/userErrors';
 import TxModal from '../components/TxModal';
 import { AnimatedNumber, Stagger, StaggerItem, useTxStages } from '../motion';
 import { PageAura } from '../components/Atmosphere';
@@ -17,12 +18,13 @@ export default function SendTransferPage() {
     isConnected,
     openModal,
     balance,
-    shortSmartAddress,
     activeValidator,
     gasEstimates,
     signaturesLeft,
     keyBatch,
     isKeyLowWarning,
+    isLastKeyReserved,
+    reseedKeyAction,
     smartAccountBalance,
     rawSmartAccountBalance,
     depositAction,
@@ -32,6 +34,11 @@ export default function SendTransferPage() {
     chainConfig,
     nativeSymbol,
     contractAddresses,
+    activeChainId,
+    nextSetupPath,
+    needsMigration,
+    isFactoryAccountDeployed,
+    isAccountStateLoading,
   } = wallet;
   const symbol = nativeSymbol || chainConfig.symbol;
 
@@ -45,6 +52,7 @@ export default function SendTransferPage() {
   const [customDeposit, setCustomDeposit] = useState('');
   const [depositMsg, setDepositMsg] = useState(null);
   const [modalError, setModalError] = useState(null); // same error, shown in the tx modal until dismissed
+  const [reseeding, setReseeding] = useState(false);
 
   const isPq = activeValidator === 'pq';
   const currentGasInfo = isPq ? gasEstimates.pq : gasEstimates.ecdsa;
@@ -52,24 +60,62 @@ export default function SendTransferPage() {
   const ticker = symbol;
   const txStage = useTxStages(sending, 3, [1300, 3000]);
   const txSteps = [
-    { label: isPq ? 'Signing with W-OTS+' : 'Signing in your wallet', sub: isPq ? 'One-time hash-based key, generated on this device' : 'Approve the UserOp in your wallet' },
+    { label: isPq ? 'Signing with Winternitz OTS' : 'Signing in your wallet', sub: isPq ? 'One-time hash-based key, generated on this device' : 'Approve the UserOp in your wallet' },
     { label: 'Submitting UserOp', sub: 'handleOps to the EntryPoint' },
     { label: `Confirming on ${chainConfig.shortName}`, sub: 'Waiting for the block to include it' },
   ];
   const currentBalance = rawSmartAccountBalance || 0;
 
   useEffect(() => {
-    if (isConnected && isCorrectChain && !isAccountDeployed) {
-      navigate('/create-account', { replace: true });
+    if (isAccountStateLoading) return;
+    if (
+      isConnected &&
+      isCorrectChain &&
+      (!isAccountDeployed || (needsMigration && !isFactoryAccountDeployed))
+    ) {
+      navigate(nextSetupPath || '/create-account', { replace: true });
     }
-  }, [isConnected, isCorrectChain, isAccountDeployed, navigate]);
+  }, [
+    isConnected,
+    isCorrectChain,
+    isAccountDeployed,
+    needsMigration,
+    isFactoryAccountDeployed,
+    isAccountStateLoading,
+    navigate,
+    nextSetupPath,
+  ]);
+
+  useEffect(() => {
+    setError(null);
+    setReceipt(null);
+    setModalError(null);
+    setDepositMsg(null);
+  }, [activeChainId]);
 
   const recTrim = recipient.trim();
   const recValid = recTrim ? isAddress(recTrim, { strict: false }) : null;
-  const overBalance = amount !== '' && parseFloat(amount || '0') > currentBalance;
+  const amtNum = parseFloat(amount);
+  const overBalance = amount !== '' && Number.isFinite(amtNum) && amtNum > currentBalance;
+  const amountOk = amount !== '' && Number.isFinite(amtNum) && amtNum > 0 && !overBalance;
+  const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
+  const noCleanKeys = isPq && (wallet.wotsLedgerDamaged || signaturesLeft <= 0);
+  const lastKeyBlocked = isPq && isLastKeyReserved;
+  const canSend =
+    isConnected &&
+    !mustCreate &&
+    recValid === true &&
+    amountOk &&
+    !sending &&
+    !lastKeyBlocked &&
+    !noCleanKeys;
+  const gasReserve = isPq ? 0.001 : 0.0004;
+  const maxSendable = Math.max(0, currentBalance - gasReserve);
 
   const setQuickAmount = (fraction) => {
-    setAmount((currentBalance * fraction).toFixed(3));
+    const raw = fraction >= 1 ? maxSendable : currentBalance * fraction;
+    const capped = Math.min(Math.max(0, raw), maxSendable);
+    setAmount(capped > 0 ? capped.toFixed(4) : '0.0000');
   };
 
   const handleDeposit = async (amt) => {
@@ -80,7 +126,7 @@ export default function SendTransferPage() {
       });
       return;
     }
-    if (!isAccountDeployed) {
+    if (mustCreate) {
       setDepositMsg({
         tone: 'error',
         text: 'Create your smart account first. There is no live account to deposit into yet.',
@@ -100,12 +146,15 @@ export default function SendTransferPage() {
       const res = await depositAction(value);
       setDepositMsg({
         tone: 'success',
-        text: `Smart account funded with ${value} ${symbol}.`,
+        text: `Smart account funded with ${formatBalance(value, symbol)}.`,
         txHash: res?.txHash,
+        amount: value,
+        to: wallet.smartAccountAddress,
       });
       setCustomDeposit('');
     } catch (err) {
-      setDepositMsg({ tone: 'error', text: 'Deposit failed: ' + (err?.shortMessage || err?.message) });
+      const info = humanizeUserError(err);
+      setDepositMsg({ tone: 'error', title: info.title, text: info.message, next: info.next, error: err });
     } finally {
       setDepositing(false);
       setDepositingAmt('');
@@ -135,7 +184,7 @@ export default function SendTransferPage() {
       return;
     }
 
-    if (!isAccountDeployed) {
+    if (mustCreate) {
       setError({
         title: 'Create your smart account first',
         msg: 'handleOps cannot run against an empty address. Open Create account, deploy, then send.',
@@ -159,10 +208,26 @@ export default function SendTransferPage() {
       return;
     }
 
+    if (isPq && wallet.wotsLedgerDamaged) {
+      setError({
+        title: 'The local one-time-key log is damaged; signing is paused',
+        msg: "Refresh and try again. Do not clear this site's data, because that removes the used-key log.",
+      });
+      return;
+    }
+
     if (isPq && signaturesLeft <= 0) {
       setError({
-        title: 'Out of quantum-safe signatures',
-        msg: 'All 16 signatures in this W-OTS+ key batch are used. Reseed a fresh batch on the Security or Settings page.',
+        title: 'No clean key is left on this device',
+        msg: 'Every one-time key in this batch is used here, including canceled attempts.',
+      });
+      return;
+    }
+
+    if (isPq && isLastKeyReserved) {
+      setError({
+        title: 'This last key is saved for a new batch',
+        msg: 'A send cannot use the last one-time key. Start a new key batch first.',
       });
       return;
     }
@@ -199,18 +264,21 @@ export default function SendTransferPage() {
       });
     } catch (err) {
       console.error('Transfer execution error:', err);
-      const errMsg = err?.shortMessage || err?.message || 'Transfer failed';
-      const title = err?.code === 'INFRA_MISSING' || err?.code === 'FALLBACK_ACCOUNT'
-        ? 'Transfer did not execute'
-        : err?.isUserOpMissing
-          ? 'Explorer success is not a transfer'
-          : err?.isUserOpReverted
-            ? 'UserOp inner call failed'
-            : 'Transaction failed';
+      if (isCanceledByUser(err)) {
+        return;
+      }
+      const info = humanizeUserError(err);
       const errObj = {
-        title,
-        msg: errMsg,
+        title: info.title,
+        msg: info.message,
+        next: info.next,
+        raw: info.raw,
         txHash: err?.txHash,
+        isUserOpReverted: err?.isUserOpReverted,
+        isUserOpMissing: err?.isUserOpMissing,
+        code: err?.code,
+        message: err?.message,
+        shortMessage: err?.shortMessage,
       };
       setError(errObj);
       setModalError({ ...errObj, href: err?.txHash ? getExplorerTxUrl(err.txHash, chainConfig.chainId) : null });
@@ -224,6 +292,31 @@ export default function SendTransferPage() {
     navigate('/dashboard');
   };
 
+  const handleReseed = async () => {
+    if (!isConnected) {
+      openModal();
+      return;
+    }
+    if (mustCreate) {
+      navigate('/create-account');
+      return;
+    }
+    setReseeding(true);
+    setError(null);
+    try {
+      const res = await reseedKeyAction();
+      setError(null);
+      setReceipt(null);
+      return res;
+    } catch (err) {
+      if (isCanceledByUser(err)) return;
+      const info = humanizeUserError(err);
+      setError({ title: info.title, msg: info.message, next: info.next, raw: info.raw, code: err?.code });
+    } finally {
+      setReseeding(false);
+    }
+  };
+
   return (
     <Layout>
       <div className="page">
@@ -231,6 +324,10 @@ export default function SendTransferPage() {
         <div className="container">
           <SetupStepper current={4} onGo={navigate} />
           <ActionReadyBanner />
+          <FundsWaitingBanner />
+          <MigrateAccountBanner hideIfNothingToMove />
+          <WotsBurnNote />
+          <WotsRotationPrompt loading={reseeding} onReseed={handleReseed} />
           <div className="page-head row between" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <div>
               <div className="eyebrow">Step 4 of 4 · Send</div>
@@ -262,11 +359,11 @@ export default function SendTransferPage() {
                     <AnimatedNumber value={parseFloat(smartAccountBalance) || 0} decimals={4} startOnView={false} suffix={` ${symbol}`} />
                   </div>
                   <div className="text-muted mt-8">
-                    Sent from your smart account ({shortSmartAddress ? <span className="mono" id="card-smart-addr-short">{shortSmartAddress}</span> : <span id="card-smart-addr-short">not created yet</span>}). Your
-                    wallet has <strong id="card-eoa-balance-val">{balance || '—'}</strong>. Need gas? <FaucetLink />
+                    Sent from your smart account ({wallet.smartAccountAddress ? <AddressCopy value={wallet.smartAccountAddress} /> : <span id="card-smart-addr-short">not created yet</span>}). Your
+                    wallet has <strong id="card-eoa-balance-val">{balance || `0.0000 ${symbol}`}</strong>. Need gas? <FaucetLink />
                   </div>
                 </div>
-                {!isAccountDeployed ? (
+                {mustCreate ? (
                   <div className="mt-16">
                     <Alert tone="warn" title="Create the smart account first">
                       This address is only a CREATE2 prediction. There is no bytecode yet, so a deposit would sit on an empty account. Deploy it, then fund it.
@@ -327,13 +424,19 @@ export default function SendTransferPage() {
                 )}
                 {depositMsg && (
                   <div className="mt-16">
-                    <Alert tone={depositMsg.tone} onClose={() => setDepositMsg(null)}>
+                    <Alert tone={depositMsg.tone} title={depositMsg.title} onClose={() => setDepositMsg(null)}>
                       {depositMsg.text}
+                      {depositMsg.to ? (
+                        <div className="mt-8">To <AddressCopy value={depositMsg.to} /></div>
+                      ) : null}
+                      {depositMsg.next && depositMsg.tone === 'error' ? (
+                        <div className="text-sm mt-8">{depositMsg.next}</div>
+                      ) : null}
+                      {depositMsg.error ? <ErrorDetails error={depositMsg.error}><></></ErrorDetails> : null}
                       {depositMsg.txHash && (
-                        <>
-                          {' '}
+                        <div className="mt-8">
                           <a href={getExplorerTxUrl(depositMsg.txHash, chainConfig.chainId)} target="_blank" rel="noreferrer">View transaction ↗</a>
-                        </>
+                        </div>
                       )}
                     </Alert>
                   </div>
@@ -368,7 +471,7 @@ export default function SendTransferPage() {
                   <div className="row between">
                     <label className="field-label" htmlFor="transfer-amount-input">2. Amount</label>
                     <span className="text-muted">
-                      Available: <strong id="smart-account-available-amt">{smartAccountBalance || `0.0000 ${symbol}`}</strong>
+                      Available: <strong id="smart-account-available-amt">{smartAccountBalance || formatBalance(0, symbol)}</strong>
                     </span>
                   </div>
                   <div className="input-wrap">
@@ -388,11 +491,12 @@ export default function SendTransferPage() {
                     {[0.25, 0.5, 0.75].map((f) => (
                       <button type="button" key={f} className="chip" onClick={() => setQuickAmount(f)}>{f * 100}%</button>
                     ))}
-                    <button type="button" className="chip" onClick={() => setQuickAmount(1)}>Max</button>
+                    <button type="button" className="chip" onClick={() => setQuickAmount(1)} title={`Leaves ${formatBalance(gasReserve, symbol)} for gas`}>Max</button>
                   </div>
+                  <span className="field-help">Max leaves {formatBalance(gasReserve, symbol)} so the send can cover gas.</span>
                   {overBalance && (
                     <Alert tone="warn" title="Amount is more than your smart account balance">
-                      Smart account holds <strong>{smartAccountBalance}</strong>, you entered <strong>{amount || '0'} {symbol}</strong>. The transfer would
+                      Smart account holds <strong>{smartAccountBalance}</strong>, you entered <strong>{formatBalance(amount, symbol)}</strong>. The transfer would
                       fail, so deposit more first.
                     </Alert>
                   )}
@@ -400,7 +504,7 @@ export default function SendTransferPage() {
 
                 <hr className="divider" />
                 <p className="text-muted mt-0">
-                  <Icon name="lock" size={14} className="inline" /> Testnet prototype: W-OTS+ private seeds are kept in this browser's storage.
+                  <Icon name="lock" size={14} className="inline" /> Testnet prototype: Winternitz OTS private seeds are kept in this browser's storage.
                 </p>
               </div>
             </StaggerItem>
@@ -410,14 +514,14 @@ export default function SendTransferPage() {
               <div className="card">
                 <h3>3. Review & send</h3>
                 <div className="kv">
-                  <div className="kv-row"><span>You send</span><span><strong id="summary-amount">{amount || '0.00'}</strong> <span id="summary-ticker">{ticker}</span></span></div>
+                  <div className="kv-row"><span>You send</span><span><strong id="summary-amount">{amount !== '' && Number.isFinite(amtNum) ? formatBalance(amtNum) : '0.0000'}</strong> <span id="summary-ticker">{ticker}</span></span></div>
                   <div className="kv-row">
                     <span>To</span>
-                    <span className={recTrim ? 'mono text-sm' : 'text-muted'} id="summary-recipient">
-                      {recTrim ? (recTrim.length > 18 ? recTrim.slice(0, 10) + '...' + recTrim.slice(-6) : recTrim) : 'Not set'}
+                    <span id="summary-recipient">
+                      {recTrim ? <AddressCopy value={recTrim} /> : <span className="text-muted">Not set</span>}
                     </span>
                   </div>
-                  <div className="kv-row"><span>Signed with</span><span id="summary-validator">{isPq ? 'W-OTS+ (post-quantum)' : 'ECDSA (classic)'}</span></div>
+                  <div className="kv-row"><span>Signed with</span><span id="summary-validator">{isPq ? 'Winternitz OTS (post-quantum)' : 'ECDSA (classic)'}</span></div>
                   <div className="kv-row"><span>Computation gas</span><span id="summary-gas-cost">{currentGasInfo.gasUnits} gas (paymaster-sponsored)</span></div>
                   <div className="kv-row"><span>Gas overhead</span><span id="summary-gas-overhead" className="text-sm">{currentGasInfo.overhead}</span></div>
                   <div className="kv-row"><span>Inner UserOp fee</span><span>Paymaster (EntryPoint deposit)</span></div>
@@ -428,6 +532,7 @@ export default function SendTransferPage() {
                       {isPq ? (
                         <>
                           {signaturesLeft} / 16 (Batch #{keyBatch}) {isKeyLowWarning && <Badge tone="red">Low</Badge>}
+                          {wallet.locallyBurnedLeaves ? ' · includes canceled attempts' : ''}
                         </>
                       ) : (
                         'Unlimited (Classical EVM)'
@@ -440,7 +545,7 @@ export default function SendTransferPage() {
                 {error && (
                   <motion.div className="mt-16" id="userop-error-banner" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
                     <Alert tone="error" title={error.title} onClose={() => setError(null)}>
-                      <span className="text-sm">{error.msg}</span>
+                      <ErrorDetails error={error} />
                       {error.txHash && (
                         <div className="mt-8">
                           <a href={getExplorerTxUrl(error.txHash, chainConfig.chainId)} target="_blank" rel="noreferrer">View transaction on {chainConfig.explorerName} ↗</a>
@@ -452,34 +557,60 @@ export default function SendTransferPage() {
                 </AnimatePresence>
 
                 <div className="mt-24">
+                  {lastKeyBlocked ? (
+                    <Button
+                      size="lg"
+                      block
+                      arrow={!reseeding}
+                      id="broadcast-cta-button"
+                      loading={reseeding}
+                      disabled={reseeding || mustCreate}
+                      onClick={() => {
+                        if (reseeding) return;
+                        if (!isConnected) {
+                          openModal();
+                          return;
+                        }
+                        if (mustCreate) {
+                          navigate('/create-account');
+                          return;
+                        }
+                        handleReseed();
+                      }}
+                    >
+                      {reseeding ? 'Signing…' : 'Start new key batch'}
+                    </Button>
+                  ) : (
                   <Button
                     size="lg"
                     block
                     arrow={!sending}
                     id="broadcast-cta-button"
                     loading={sending}
+                    disabled={sending || (isConnected && !mustCreate && !canSend)}
                     onClick={() => {
+                      if (sending) return;
                       if (!isConnected) {
                         openModal();
                         return;
                       }
-                      if (!isAccountDeployed) {
+                      if (mustCreate) {
                         navigate('/create-account');
                         return;
                       }
+                      if (!canSend) return;
                       triggerTransactionSigning();
                     }}
                   >
                     {!isConnected
                       ? 'Connect wallet to send'
-                      : !isAccountDeployed
+                      : mustCreate
                       ? 'Create your smart account first'
                       : sending
-                      ? isPq
-                        ? 'Signing with W-OTS+ (2,304 bytes)…'
-                        : 'Confirm in your wallet…'
+                      ? actionBusyLabel(txStage)
                       : 'Confirm & send'}
                   </Button>
+                  )}
                   <p className="text-muted text-xs center mt-8 mb-0">
                     {isPq ? 'Your post-quantum signature is generated locally on this device.' : 'You will confirm the UserOp in your wallet.'}
                   </p>
@@ -493,8 +624,8 @@ export default function SendTransferPage() {
               <details className="disclosure">
                 <summary>What happens when I press send?</summary>
                 <div className="disclosure-body text-body text-sm stack-sm">
-                  <div><strong>1. Sign.</strong> {isPq ? 'A one-time W-OTS+ key signs your transfer locally.' : 'Your wallet signs the UserOp with ECDSA.'}</div>
-                  <div><strong>2. Submit.</strong> The signed UserOperation goes to the EntryPoint ({contractAddresses.entryPoint.slice(0, 6)}...{contractAddresses.entryPoint.slice(-4)}).</div>
+                  <div><strong>1. Sign.</strong> {isPq ? 'A one-time Winternitz OTS key signs your transfer locally.' : 'Your wallet signs the UserOp with ECDSA.'}</div>
+                  <div><strong>2. Submit.</strong> The signed UserOperation goes to the EntryPoint (<AddressCopy value={contractAddresses.entryPoint} />).</div>
                   <div><strong>3. Settle.</strong> Your smart account sends the {symbol}, and the paymaster sponsors the execution gas.</div>
                 </div>
               </details>
@@ -510,8 +641,8 @@ export default function SendTransferPage() {
         status={receipt ? 'success' : modalError ? 'error' : 'pending'}
         steps={txSteps}
         stage={txStage}
-        pendingTitle={isPq ? 'Signing quantum-safe…' : 'Confirm in your wallet…'}
-        pendingNote={'Sending ' + (amount || '0.001') + ' ' + ticker + ' to ' + (recTrim.length > 18 ? recTrim.slice(0, 8) + '...' + recTrim.slice(-6) : recTrim)}
+        pendingTitle={actionBusyLabel(txStage)}
+        pendingNote={'Sending ' + formatBalance(amount || 0, ticker) + (recTrim ? ' to ' + shortHash(recTrim, 6, 4) : '')}
         error={modalError}
         onClose={receipt ? closeReceipt : () => setModalError(null)}
       >
@@ -520,12 +651,12 @@ export default function SendTransferPage() {
               <div className="center">
                 <h2 id="receipt-title" style={{ fontSize: 28, margin: 0 }}>Sent!</h2>
                 <div className="stat-value mt-8" style={{ fontSize: 44 }} id="modal-receipt-amount">
-                  <AnimatedNumber value={parseFloat(receipt.amount) || 0} decimals={String(receipt.amount).split('.')[1]?.length || 0} duration={0.9} startOnView={false} /><span className="stat-unit">{ticker}</span>
+                  <AnimatedNumber value={parseFloat(receipt.amount) || 0} decimals={4} duration={0.9} startOnView={false} /><span className="stat-unit">{ticker}</span>
                 </div>
                 <p className="text-muted mt-8">Mined on {chainConfig.name}{isPq ? ', signed with your quantum-safe key' : ''}.</p>
               </div>
               <div className="card-soft kv mt-16" style={{ padding: '6px 18px' }}>
-                <div className="kv-row"><span>To</span><span className="mono text-xs break" id="modal-receipt-recipient">{receipt.recipient}</span></div>
+                <div className="kv-row"><span>To</span><span id="modal-receipt-recipient"><AddressCopy value={receipt.recipient} /></span></div>
                 <div className="kv-row"><span>Network fee</span><span>Sponsored UserOp (BasicPaymaster)</span></div>
                 <div className="kv-row">
                   <span>Gas used</span>

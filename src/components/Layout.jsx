@@ -39,8 +39,8 @@ function getMenus(cfg) {
       },
       items: [
         { t: 'How you actually use it', d: 'Connect, deploy, send. Three moves.', to: '/#how', mark: 'use' },
-        { t: 'W-OTS+ hash chains', d: 'keccak256 forward. Nobody goes back.', to: '/#wots', mark: 'spark' },
-        { t: 'ECDSA vs W-OTS+', d: 'Gas, key reuse, and what breaks.', to: '/#compare', mark: 'layers' },
+        { t: 'Winternitz OTS hash chains', d: 'keccak256 forward. Nobody goes back.', to: '/#wots', mark: 'spark' },
+        { t: 'ECDSA vs Winternitz OTS', d: 'Gas, key reuse, and what breaks.', to: '/#compare', mark: 'layers' },
         { t: 'Questions', d: 'Testnet, seeds, the 16-signature batch.', to: '/#faq', mark: 'rings' },
       ],
     },
@@ -58,9 +58,9 @@ function getMenus(cfg) {
       items: [
         { t: 'Connect wallet', d: 'MetaMask, Rabby, WalletConnect, Coinbase.', to: '/connect-wallet', mark: 'wallet' },
         { t: 'Create account', d: `Deploy an ERC-4337 smart account on ${cfg.shortName}.`, to: '/create-account', mark: 'plus' },
-        { t: 'Send', d: 'One W-OTS+ key, one transfer.', to: '/send-transfer', mark: 'send' },
+        { t: 'Send', d: 'One Winternitz OTS key, one transfer.', to: '/send-transfer', mark: 'send' },
         { t: 'Activity', d: 'Sends, deposits, and UserOps from this smart account.', to: '/history', mark: 'clock' },
-        { t: 'Choose validator', d: 'ECDSA or W-OTS+. Same address either way.', to: '/validator-switch', mark: 'shield' },
+        { t: 'Turn on Winternitz OTS', d: 'ECDSA or Winternitz OTS. Same address either way.', to: '/validator-switch', mark: 'shield' },
         { t: 'Keys & settings', d: 'Batches, owner wallet, reseed.', to: '/settings', mark: 'gear' },
       ],
     },
@@ -398,9 +398,14 @@ export function NavBar() {
   const [mobileSection, setMobileSection] = useState(null);
   const location = useLocation();
   const navigate = useNavigate();
-  const { chainConfig, isConnected, isAccountDeployed } = useWallet();
+  const { chainConfig, isConnected, isAccountDeployed, needsMigration, isFactoryAccountDeployed } = useWallet();
   const MENUS = getMenus(chainConfig);
-  const gate = (target) => guardAppPath(target, { isConnected, isAccountDeployed });
+  const gate = (target) => guardAppPath(target, {
+    isConnected,
+    isAccountDeployed,
+    needsMigration,
+    isFactoryAccountDeployed,
+  });
   const closeTimer = useRef(0);
   const wrapRef = useRef(null);
 
@@ -593,8 +598,13 @@ export function NavBar() {
 export function Footer() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { chainConfig, isConnected, isAccountDeployed } = useWallet();
-  const gate = (target) => guardAppPath(target, { isConnected, isAccountDeployed });
+  const { chainConfig, isConnected, isAccountDeployed, needsMigration, isFactoryAccountDeployed } = useWallet();
+  const gate = (target) => guardAppPath(target, {
+    isConnected,
+    isAccountDeployed,
+    needsMigration,
+    isFactoryAccountDeployed,
+  });
   return (
     <footer className="qs-footer">
       <div className="footer-inner">
@@ -603,7 +613,7 @@ export function Footer() {
             <LogoMark size={26} /> {BRAND_NAME}
           </button>
           <p className="text-muted" style={{ margin: 0, maxWidth: 420 }}>
-            ERC-4337 smart accounts. W-OTS+ signatures. QMS Testnet (19480), Base Sepolia (84532), and Arbitrum Sepolia (421614).
+            ERC-4337 smart accounts. Winternitz OTS signatures. QMS Testnet (19480), Base Sepolia (84532), and Arbitrum Sepolia (421614).
           </p>
           <div className="mt-8"><WalletLogoRow size={22} /></div>
           <SocialLinks className="footer-social" />
@@ -621,8 +631,8 @@ export function Footer() {
           <h4>About</h4>
           <button type="button" onClick={() => goTo('/#how', navigate, location.pathname)}>How it works</button>
           <button type="button" onClick={() => goTo('/#quantum', navigate, location.pathname)}>The quantum problem</button>
-          <button type="button" onClick={() => goTo('/#wots', navigate, location.pathname)}>W-OTS+ hash chains</button>
-          <button type="button" onClick={() => navigate(gate('/validator-switch'))}>Choose validator</button>
+          <button type="button" onClick={() => goTo('/#wots', navigate, location.pathname)}>Winternitz OTS hash chains</button>
+          <button type="button" onClick={() => navigate(gate('/validator-switch'))}>Turn on Winternitz OTS</button>
         </div>
         <div className="footer-col">
           <h4>Network</h4>

@@ -54,7 +54,7 @@ export function EdgeField() {
       {EDGE_CUBES.map((c) => (
         <span key={c.cls} className={'hash-cube ' + c.cls} style={c.style} />
       ))}
-      <span className="edge-label el-left">W-OTS+</span>
+      <span className="edge-label el-left">Winternitz OTS</span>
       <span className="edge-label el-right">ERC-4337</span>
     </div>
   );
@@ -68,10 +68,10 @@ export function PageAura() {
   );
 }
 
-export function SiteAura() {
+export const SiteAura = React.memo(function SiteAura() {
   return (
     <div className="site-aura" aria-hidden="true">
       <div className="color-mesh" />
     </div>
   );
-}
+});

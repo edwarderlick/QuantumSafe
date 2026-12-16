@@ -29,4 +29,14 @@ interface IValidator {
         bytes32 userOpHash,
         bytes calldata signature
     ) external returns (uint256 validationData);
+
+    /**
+     * @notice Read-only signature check. Must not write storage (EIP-1271 uses staticcall).
+     * @return validationData 0 on success, 1 on signature failure.
+     */
+    function checkSignature(
+        address account,
+        bytes32 userOpHash,
+        bytes calldata signature
+    ) external view returns (uint256 validationData);
 }

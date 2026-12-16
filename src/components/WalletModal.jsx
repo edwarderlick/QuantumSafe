@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useWallet } from '../context/WalletContext';
-import { Icon, Badge, Alert, Button, WalletLogo, WalletLogoRow, LiveNet, detectInjectedWallet } from './ui';
+import { Icon, Badge, Alert, Button, WalletLogo, WalletLogoRow, LiveNet, detectInjectedWallet, AddressCopy, ErrorDetails } from './ui';
+import { humanizeUserError } from '../utils/userErrors';
 import { AnimatePresence, motion } from 'framer-motion';
 import { QuantumLoader, SuccessBurst, EASE } from '../motion';
 
@@ -150,18 +151,18 @@ export default function WalletModal() {
                 <span>Wallet (owner)</span>
                 <span className="wallet-chip">
                   <WalletLogo id={injectedId} size={18} />
-                  <span className="mono">{shortAddress}</span>
+                  <AddressCopy value={address} />
                 </span>
               </div>
               <div className="kv-row">
                 <span>Smart account</span>
-                <span className={smartAccountAddress ? 'mono text-pink' : 'text-muted'}>
-                  {smartAccountAddress ? smartAccountAddress.slice(0, 6) + '...' + smartAccountAddress.slice(-4) : 'Not created yet'}
+                <span className={smartAccountAddress ? 'text-pink' : 'text-muted'}>
+                  {smartAccountAddress ? <AddressCopy value={smartAccountAddress} /> : 'Not created yet'}
                 </span>
               </div>
               <div className="kv-row">
                 <span>Security</span>
-                <span>{activeValidator === 'pq' ? 'Quantum-safe (W-OTS+)' : 'Classic (ECDSA)'}</span>
+                <span>{activeValidator === 'pq' ? 'Quantum-safe (Winternitz OTS)' : 'Classic (ECDSA)'}</span>
               </div>
               <div className="kv-row">
                 <span>Network</span>
@@ -177,7 +178,7 @@ export default function WalletModal() {
               )}
               <div className="kv-row" style={{ alignItems: 'flex-start' }}>
                 <span>Full address</span>
-                <span className="mono text-xs break" style={{ userSelect: 'all' }}>{address}</span>
+                <AddressCopy value={address} chars={10} tail={8} />
               </div>
             </div>
 
@@ -240,8 +241,8 @@ export default function WalletModal() {
 
             {(localError || connectError) && (
               <div className="mt-16">
-                <Alert tone="error" title="Couldn't connect" onClose={() => setLocalError('')}>
-                  {localError || connectError}
+                <Alert tone="error" title={humanizeUserError(localError || connectError).title} onClose={() => setLocalError('')}>
+                  <ErrorDetails error={localError || connectError} />
                 </Alert>
               </div>
             )}

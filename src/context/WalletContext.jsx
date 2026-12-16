@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import {
   useAccount,
   useConnect,
@@ -15,6 +15,8 @@ import {
   CHAINS_CONFIG,
   getChainConfig,
   getContractAddresses,
+  getPreviousGenerationByEntryPoint,
+  isKnownHashValidator,
   isSupportedChain,
 } from '../contracts/addresses';
 import {
@@ -22,20 +24,67 @@ import {
   deploySmartAccount,
   switchValidator,
   sendTransferUserOp,
+  rescueLegacyAccountFunds,
   reseedPQValidatorKey,
-  getOnChainRemainingSignatures,
+  prepareReseedKey,
+  prepareNextPqBatch,
+  getAvailableWotsLeaves,
+  markOnChainWotsBatchInstalled,
   getActiveValidator,
+  getAccountEntryPoint,
+  predictEcdsaAccountAddress,
   isLegacyBrickedAccount,
+  estimateLegacyRescueGasBuffer,
+  getPublicClient,
   depositToSmartAccount,
   topUpPaymasterDeposit,
   getPaymasterDeposit,
   getStuckFallbackBalance,
   resolveSmartAccount,
 } from '../contracts/accountService';
-import { guardAppPath } from '../utils/walletGates';
+import { guardAppPath, getNextSetupPath } from '../utils/walletGates';
 import { recordActivity } from '../utils/activityLog';
+import { getWalletConnectConnector } from '../config/wagmi';
+import { formatBalance } from '../utils/format';
+import { readLegacyMoved, writeLegacyMoved } from '../utils/legacyMoved';
+import SeedVaultDialog from '../components/SeedVaultDialog';
+import EcdsaSignExplainDialog from '../components/EcdsaSignExplainDialog';
+import { isCanceledByUser } from '../utils/userErrors';
+import { listWotsBatches, MAX_WOTS_BATCH } from '../crypto/seedStore';
+import {
+  buildWotsBackup,
+  downloadWotsBackup,
+  hasBackupConfirmed,
+  installWotsLockListeners,
+  isWotsUnlocked,
+  getSessionPassphrase,
+  setSessionPassphrase,
+  lockWotsSession,
+  markBackupConfirmed,
+  migratePlaintextSeeds,
+  restoreWotsBackup,
+  subscribeWotsSession,
+  unlockWotsSession,
+} from '../crypto/seedSession';
 
 const WalletContext = createContext(null);
+
+export const GAS_ESTIMATES = {
+  ecdsa: {
+    gasUnits: '~136,000',
+    name: 'ECDSA secp256k1 (Classical EVM)',
+    overhead: '1.0× (baseline ERC-4337 UserOp)',
+    quantumSafe: false,
+    statusLabel: 'CLASSICAL ECDSA (QUANTUM-VULNERABLE)',
+  },
+  pq: {
+    gasUnits: '~466,000',
+    name: 'Hash-Based Winternitz OTS (Post-Quantum Guard)',
+    overhead: '~3.4× (67 keccak256 hash chains)',
+    quantumSafe: true,
+    statusLabel: 'POST-QUANTUM Winternitz OTS ACTIVE',
+  },
+};
 
 function namespacedKey(prefix, address, chainId) {
   return `${prefix}_${Number(chainId)}_${address.toLowerCase()}`;
@@ -82,9 +131,27 @@ export function WalletProvider({ children }) {
   const [lastUserOpHash, setLastUserOpHash] = useState('');
   const [isActionLoading, setIsActionLoading] = useState(false);
   const [isLegacyBricked, setIsLegacyBricked] = useState(false);
+  const [needsMigration, setNeedsMigration] = useState(false);
+  const [legacyAccountAddress, setLegacyAccountAddress] = useState('');
+  const [factoryPredictedAddress, setFactoryPredictedAddress] = useState('');
   const [accountSalt, setAccountSalt] = useState(0n);
+  const [legacyMoved, setLegacyMoved] = useState(null);
+  const [legacyDustOnly, setLegacyDustOnly] = useState(false);
+  const [legacyRescueBuffer, setLegacyRescueBuffer] = useState(null);
+  const [isFactoryAccountDeployed, setIsFactoryAccountDeployed] = useState(false);
+  const [isAccountStateLoading, setIsAccountStateLoading] = useState(false);
+  const accountStateReadyKeyRef = useRef('');
+  const [vaultPrompt, setVaultPrompt] = useState(null);
+  const [vaultError, setVaultError] = useState(null);
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [wotsUnlocked, setWotsUnlocked] = useState(() => isWotsUnlocked());
+  const vaultWaiterRef = useRef(null);
+  const [ecdsaExplain, setEcdsaExplain] = useState(null);
+  const ecdsaExplainWaiterRef = useRef(null);
 
   const [signaturesLeft, setSignaturesLeft] = useState(16);
+  const [locallyBurnedLeaves, setLocallyBurnedLeaves] = useState(0);
+  const [wotsLedgerDamaged, setWotsLedgerDamaged] = useState(false);
   const [keyBatch, setKeyBatch] = useState(1);
   const [paymasterDeposit, setPaymasterDeposit] = useState(null);
   const [stuckFallback, setStuckFallback] = useState(null);
@@ -96,6 +163,10 @@ export function WalletProvider({ children }) {
   const nativeSymbol = chainConfig.symbol || 'QMS';
 
   useEffect(() => {
+    if (!address) {
+      setPaymasterDeposit(null);
+      return undefined;
+    }
     let cancelled = false;
     setPaymasterDeposit(null);
     getPaymasterDeposit(activeChainId).then((dep) => {
@@ -104,18 +175,42 @@ export function WalletProvider({ children }) {
     return () => {
       cancelled = true;
     };
-  }, [activeChainId]);
+  }, [activeChainId, address]);
 
   const { data: balanceData, refetch: refetchBalance } = useBalance({
     address,
     chainId: activeChainId,
-    query: { refetchInterval: 15000, enabled: !!address },
+    query: { refetchInterval: 15000, refetchIntervalInBackground: false, enabled: !!address },
   });
 
   const { data: smartAccountBalance, refetch: refetchSmartBalance } = useBalance({
     address: smartAccountAddress || undefined,
     chainId: activeChainId,
-    query: { refetchInterval: 15000, enabled: !!smartAccountAddress },
+    query: { refetchInterval: 15000, refetchIntervalInBackground: false, enabled: !!smartAccountAddress },
+  });
+
+  const predictedIsPrimary =
+    !!factoryPredictedAddress &&
+    !!smartAccountAddress &&
+    factoryPredictedAddress.toLowerCase() === smartAccountAddress.toLowerCase();
+  const { data: predictedBalanceData, refetch: refetchPredictedBalance } = useBalance({
+    address: factoryPredictedAddress || undefined,
+    chainId: activeChainId,
+    query: {
+      refetchInterval: 15000,
+      refetchIntervalInBackground: false,
+      enabled: !!factoryPredictedAddress && !predictedIsPrimary,
+    },
+  });
+
+  const { data: legacyBalanceData } = useBalance({
+    address: legacyAccountAddress || undefined,
+    chainId: activeChainId,
+    query: {
+      refetchInterval: 15000,
+      refetchIntervalInBackground: false,
+      enabled: !!legacyAccountAddress,
+    },
   });
 
   const shortAddress = useMemo(() => {
@@ -128,8 +223,8 @@ export function WalletProvider({ children }) {
     return `${smartAccountAddress.slice(0, 6)}...${smartAccountAddress.slice(-4)}`;
   }, [smartAccountAddress]);
 
-  const openModal = () => setIsModalOpen(true);
-  const closeModal = () => setIsModalOpen(false);
+  const openModal = useCallback(() => setIsModalOpen(true), []);
+  const closeModal = useCallback(() => setIsModalOpen(false), []);
 
   useEffect(() => {
     window.openWalletModal = openModal;
@@ -140,19 +235,47 @@ export function WalletProvider({ children }) {
     };
   }, []);
 
+  useEffect(() => subscribeWotsSession((s) => setWotsUnlocked(s.unlocked)), []);
+
+  useEffect(() => installWotsLockListeners(), []);
+
   useEffect(() => {
+    lockWotsSession();
     if (!address) {
       setSmartAccountAddress('');
       setIsAccountDeployed(false);
       setIsLegacyBricked(false);
+      setNeedsMigration(false);
+      setLegacyAccountAddress('');
+      setFactoryPredictedAddress('');
+      setLegacyMoved(null);
+      setLegacyDustOnly(false);
+      setLegacyRescueBuffer(null);
+      setIsFactoryAccountDeployed(false);
       setActiveValidator('ecdsa');
       setSignaturesLeft(16);
+      setLocallyBurnedLeaves(0);
+      setWotsLedgerDamaged(false);
       setStuckFallback(null);
       setIsActionLoading(false);
+      setIsAccountStateLoading(false);
+      accountStateReadyKeyRef.current = `:${activeChainId}`;
       return;
     }
 
     let cancelled = false;
+    setIsAccountStateLoading(true);
+    setAccountSalt(0n);
+    setLocallyBurnedLeaves(0);
+    setWotsLedgerDamaged(false);
+    setNeedsMigration(false);
+    setLegacyAccountAddress('');
+    setLegacyMoved(null);
+    setLegacyDustOnly(false);
+    setLegacyRescueBuffer(null);
+    setFactoryPredictedAddress('');
+    setIsAccountDeployed(false);
+    setIsFactoryAccountDeployed(false);
     setIsActionLoading(false);
     setLastError('');
     setLastTxHash('');
@@ -160,70 +283,209 @@ export function WalletProvider({ children }) {
     setStuckFallback(null);
 
     const initAccountState = async () => {
+      setIsAccountStateLoading(true);
       const savedSaltStr = readPref('quantumsafe_salt', address, activeChainId);
       let currentSalt = savedSaltStr !== null ? BigInt(savedSaltStr) : 0n;
 
       const storedAcct = readPref('quantumsafe_smart_account', address, activeChainId);
-      let resolved = await resolveSmartAccount({
-        ownerAddress: address,
-        storedAddress: storedAcct,
-        salt: currentSalt,
-        chainId: activeChainId,
-      });
+      const savedLegacy = readPref('quantumsafe_legacy_account', address, activeChainId);
+
+      const predictedNew = await predictEcdsaAccountAddress(address, 0n, activeChainId);
+      if (cancelled) return;
+      setFactoryPredictedAddress(predictedNew || '');
+
+      const predictedLive = !!(predictedNew && (await checkIsAccountDeployed(predictedNew, activeChainId)));
+      if (cancelled) return;
+      const predictedEp = predictedLive ? await getAccountEntryPoint(predictedNew, activeChainId) : null;
+      if (cancelled) return;
+      const predictedIsCurrent =
+        predictedLive &&
+        predictedEp &&
+        contractAddresses.entryPoint &&
+        predictedEp.toLowerCase() === contractAddresses.entryPoint.toLowerCase();
+
+      const storedLive = !!(storedAcct && (await checkIsAccountDeployed(storedAcct, activeChainId)));
+      if (cancelled) return;
+      const storedEp = storedLive ? await getAccountEntryPoint(storedAcct, activeChainId) : null;
+      if (cancelled) return;
+      const storedIsLegacy =
+        storedLive &&
+        storedEp &&
+        contractAddresses.entryPoint &&
+        storedEp.toLowerCase() !== contractAddresses.entryPoint.toLowerCase();
+
+      const pickLegacy = async (candidate) => {
+        if (!candidate) return '';
+        if (!(await checkIsAccountDeployed(candidate, activeChainId))) return '';
+        const ep = await getAccountEntryPoint(candidate, activeChainId);
+        if (
+          ep &&
+          contractAddresses.entryPoint &&
+          ep.toLowerCase() !== contractAddresses.entryPoint.toLowerCase()
+        ) {
+          return candidate;
+        }
+        return '';
+      };
+
+      let legacyAddr = (await pickLegacy(savedLegacy)) || (await pickLegacy(storedAcct));
       if (cancelled) return;
 
-      let targetAcct = resolved.address;
-      if (!targetAcct) {
-        setAccountSalt(currentSalt);
-        setSmartAccountAddress('');
-        setIsAccountDeployed(false);
-        setActiveValidator('ecdsa');
-        return;
+      if (storedIsLegacy || predictedIsCurrent) {
+        currentSalt = 0n;
+        setIsLegacyBricked(false);
+      } else {
+        let resolved = await resolveSmartAccount({
+          ownerAddress: address,
+          storedAddress: storedAcct,
+          salt: currentSalt,
+          chainId: activeChainId,
+        });
+        if (cancelled) return;
+        const probe = resolved.address;
+        const isBricked = probe ? await isLegacyBrickedAccount(probe, activeChainId) : false;
+        if (cancelled) return;
+        if (isBricked) {
+          console.warn('Legacy unspendable dummy root account detected. Switching to Salt #1...');
+          currentSalt = 1n;
+          writePref('quantumsafe_salt', address, activeChainId, '1');
+          resolved = await resolveSmartAccount({
+            ownerAddress: address,
+            storedAddress: null,
+            salt: currentSalt,
+            chainId: activeChainId,
+          });
+          if (cancelled) return;
+          setIsLegacyBricked(true);
+        } else {
+          setIsLegacyBricked(false);
+        }
       }
 
-      const isBricked = await isLegacyBrickedAccount(targetAcct, activeChainId);
-      if (cancelled) return;
-      if (isBricked) {
-        console.warn('Legacy unspendable dummy root account detected. Switching to Salt #1...');
-        currentSalt = 1n;
-        writePref('quantumsafe_salt', address, activeChainId, '1');
-        resolved = await resolveSmartAccount({
+      if (!storedIsLegacy && !predictedIsCurrent && currentSalt !== 0n) {
+        const predictedAtSalt = await predictEcdsaAccountAddress(address, currentSalt, activeChainId);
+        if (cancelled) return;
+        if (predictedAtSalt) setFactoryPredictedAddress(predictedAtSalt);
+      }
+
+      let targetAcct = '';
+      let deployed = false;
+      if (predictedIsCurrent) {
+        targetAcct = predictedNew;
+        deployed = true;
+        currentSalt = 0n;
+        writePref('quantumsafe_smart_account', address, activeChainId, targetAcct);
+        writePref('quantumsafe_salt', address, activeChainId, '0');
+        if (legacyAddr && legacyAddr.toLowerCase() === targetAcct.toLowerCase()) legacyAddr = '';
+        if (legacyAddr) writePref('quantumsafe_legacy_account', address, activeChainId, legacyAddr);
+      } else if (storedIsLegacy) {
+        targetAcct = storedAcct;
+        deployed = true;
+        legacyAddr = storedAcct;
+        writePref('quantumsafe_legacy_account', address, activeChainId, storedAcct);
+      } else {
+        const resolved = await resolveSmartAccount({
           ownerAddress: address,
-          storedAddress: null,
+          storedAddress: storedAcct,
           salt: currentSalt,
           chainId: activeChainId,
         });
         if (cancelled) return;
         targetAcct = resolved.address;
-        setIsLegacyBricked(true);
-      } else {
-        setIsLegacyBricked(false);
+        deployed = resolved.deployed || (targetAcct ? await checkIsAccountDeployed(targetAcct, activeChainId) : false);
+        if (targetAcct) writePref('quantumsafe_smart_account', address, activeChainId, targetAcct);
+      }
+
+      if (!targetAcct) {
+        setAccountSalt(currentSalt);
+        setSmartAccountAddress('');
+        setIsAccountDeployed(false);
+        setIsFactoryAccountDeployed(false);
+        setActiveValidator('ecdsa');
+        setNeedsMigration(false);
+        setLegacyAccountAddress('');
+        setLegacyMoved(null);
+        setLegacyDustOnly(false);
+        setLegacyRescueBuffer(null);
+        setLocallyBurnedLeaves(0);
+        setWotsLedgerDamaged(false);
+        return;
       }
 
       setAccountSalt(currentSalt);
       setSmartAccountAddress(targetAcct);
-      writePref('quantumsafe_smart_account', address, activeChainId, targetAcct);
-
-      const deployed = resolved.deployed || (await checkIsAccountDeployed(targetAcct, activeChainId));
-      if (cancelled) return;
       setIsAccountDeployed(deployed);
+      setLegacyAccountAddress(legacyAddr || '');
 
       if (deployed) {
+        const onChainEp = await getAccountEntryPoint(targetAcct, activeChainId);
+        if (cancelled) return;
+        const stale =
+          onChainEp &&
+          contractAddresses.entryPoint &&
+          onChainEp.toLowerCase() !== contractAddresses.entryPoint.toLowerCase();
+
+        let showBanner = false;
+        let dustOnly = false;
+        let movedRec = null;
+        if (legacyAddr || stale) {
+          const oldAddr = legacyAddr || targetAcct;
+          movedRec = readLegacyMoved(address, activeChainId, oldAddr);
+          const oldBal = await getPublicClient(activeChainId).getBalance({ address: oldAddr });
+          if (cancelled) return;
+          const buffer = await estimateLegacyRescueGasBuffer(oldAddr, activeChainId);
+          if (cancelled) return;
+          dustOnly = oldBal <= buffer;
+          showBanner = !(predictedIsCurrent && dustOnly);
+          setLegacyRescueBuffer(buffer);
+        } else {
+          setLegacyRescueBuffer(null);
+        }
+        setLegacyMoved(movedRec);
+        setLegacyDustOnly(dustOnly);
+        setNeedsMigration(showBanner);
+        if (stale && !legacyAddr) {
+          setLegacyAccountAddress(targetAcct);
+          writePref('quantumsafe_legacy_account', address, activeChainId, targetAcct);
+        }
+
         const onChainVal = await getActiveValidator(targetAcct, activeChainId);
         if (cancelled) return;
         if (onChainVal) {
-          const isPq = onChainVal.toLowerCase() === contractAddresses.hashBasedValidator.toLowerCase();
+          const isPq = isKnownHashValidator(onChainVal, activeChainId);
           setActiveValidator(isPq ? 'pq' : 'ecdsa');
           writePref('quantumsafe_validator', address, activeChainId, isPq ? 'pq' : 'ecdsa');
         }
 
-        const rem = await getOnChainRemainingSignatures(targetAcct, activeChainId);
+        const retired = stale ? getPreviousGenerationByEntryPoint(onChainEp, activeChainId) : null;
+        const retiredHash = retired?.hashBasedValidator;
+        const budget = await getAvailableWotsLeaves(targetAcct, activeChainId, retiredHash);
         if (cancelled) return;
-        setSignaturesLeft(rem);
+        try {
+          await markOnChainWotsBatchInstalled({
+            accountAddress: targetAcct,
+            ownerAddress: address,
+            chainId: activeChainId,
+            hashBasedValidator: retiredHash,
+          });
+        } catch {
+          /* installed flag is best-effort */
+        }
+        if (cancelled) return;
+        setSignaturesLeft(budget.remaining);
+        setLocallyBurnedLeaves(budget.locallyBurned || 0);
+        setWotsLedgerDamaged(!!budget.ledgerDamaged);
       } else {
+        setNeedsMigration(false);
+        setLegacyAccountAddress('');
+        setLegacyMoved(null);
+        setLegacyDustOnly(false);
+        setLegacyRescueBuffer(null);
         setActiveValidator('ecdsa');
         writePref('quantumsafe_validator', address, activeChainId, 'ecdsa');
         setSignaturesLeft(16);
+        setLocallyBurnedLeaves(0);
+        setWotsLedgerDamaged(false);
       }
 
       const savedBatch = readPref('quantumsafe_batch', address, activeChainId);
@@ -232,15 +494,50 @@ export function WalletProvider({ children }) {
       getStuckFallbackBalance(address, currentSalt, activeChainId).then((stuck) => {
         if (!cancelled) setStuckFallback(stuck);
       });
+
+      const predictedAddr = (await predictEcdsaAccountAddress(address, currentSalt, activeChainId)) || predictedNew;
+      if (cancelled) return;
+      if (predictedAddr) setFactoryPredictedAddress(predictedAddr);
+      if (predictedAddr) {
+        const factoryLive = await checkIsAccountDeployed(predictedAddr, activeChainId);
+        if (cancelled) return;
+        const factoryEp = factoryLive ? await getAccountEntryPoint(predictedAddr, activeChainId) : null;
+        if (cancelled) return;
+        setIsFactoryAccountDeployed(
+          !!(
+            factoryLive &&
+            factoryEp &&
+            contractAddresses.entryPoint &&
+            factoryEp.toLowerCase() === contractAddresses.entryPoint.toLowerCase()
+          )
+        );
+      } else {
+        setIsFactoryAccountDeployed(false);
+      }
     };
 
-    initAccountState().catch((err) => {
-      if (!cancelled) console.warn('initAccountState error:', err);
-    });
+    initAccountState()
+      .catch((err) => {
+        if (!cancelled) console.warn('initAccountState error:', err);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          accountStateReadyKeyRef.current = `${address}:${activeChainId}`;
+          setIsAccountStateLoading(false);
+        }
+      });
     return () => {
       cancelled = true;
+      setIsAccountStateLoading(false);
     };
-  }, [address, activeChainId, contractAddresses.hashBasedValidator]);
+  }, [address, activeChainId, contractAddresses.hashBasedValidator, contractAddresses.entryPoint, contractAddresses.ecdsaValidator]);
+
+  useEffect(() => {
+    if (!legacyAccountAddress || legacyRescueBuffer == null || legacyBalanceData?.value == null) return;
+    const dust = legacyBalanceData.value <= legacyRescueBuffer;
+    setLegacyDustOnly(dust);
+    if (!dust) setNeedsMigration(true);
+  }, [legacyAccountAddress, legacyRescueBuffer, legacyBalanceData]);
 
   const ensureSupportedChain = async (resultChainId) => {
     if (isSupportedChain(resultChainId) || !switchChainAsync) return;
@@ -281,10 +578,7 @@ export function WalletProvider({ children }) {
     setLastError('');
     setIsManualConnecting(true);
     try {
-      const wcConnector = connectors.find((c) => c.id === 'walletConnect');
-      if (!wcConnector) {
-        throw new Error('WalletConnect connector not configured.');
-      }
+      const wcConnector = await getWalletConnectConnector();
       const result = await connectAsync({
         connector: wcConnector,
         chainId: DEFAULT_CHAIN_ID,
@@ -303,11 +597,285 @@ export function WalletProvider({ children }) {
 
   const disconnect = () => {
     try {
+      lockWotsSession();
       disconnectWagmi();
       setLastError('');
     } catch (e) {
       console.error('Disconnect error:', e);
     }
+  };
+
+  const wotsIds = () => [...new Set([smartAccountAddress, address].filter(Boolean))];
+
+  const backupFileName = (account, chain) =>
+    `quantumsafe-wots-backup-${Number(chain)}-${String(account || 'account').slice(2, 8)}.json`;
+
+  const downloadCurrentBackup = (account, chain, ids) => {
+    const acc = account || vaultPrompt?.account || smartAccountAddress;
+    const ch = chain || vaultPrompt?.chainId || activeChainId;
+    const idList = ids || vaultPrompt?.ids || wotsIds();
+    const doc = buildWotsBackup({ account: acc, candidateIds: idList, chainId: ch });
+    downloadWotsBackup(doc, backupFileName(acc, ch));
+    return doc;
+  };
+
+  const promptVault = (config) =>
+    new Promise((resolve, reject) => {
+      vaultWaiterRef.current = { resolve, reject };
+      setVaultError(null);
+      setVaultBusy(false);
+      setVaultPrompt(config);
+    });
+
+  const finishVault = (result, error) => {
+    const waiter = vaultWaiterRef.current;
+    vaultWaiterRef.current = null;
+    setVaultPrompt(null);
+    setVaultError(null);
+    setVaultBusy(false);
+    if (error) waiter?.reject(error);
+    else waiter?.resolve(result);
+  };
+
+  const handleVaultCancel = () => {
+    const err = new Error('You closed the quantum key window.');
+    err.code = 'VAULT_CANCELED';
+    finishVault(null, err);
+  };
+
+  const promptEcdsaSignExplain = (actionName) =>
+    new Promise((resolve, reject) => {
+      ecdsaExplainWaiterRef.current = { resolve, reject };
+      setEcdsaExplain({ actionName: actionName || 'action' });
+    });
+
+  const finishEcdsaExplain = (ok) => {
+    const waiter = ecdsaExplainWaiterRef.current;
+    ecdsaExplainWaiterRef.current = null;
+    setEcdsaExplain(null);
+    if (ok) {
+      waiter?.resolve(true);
+      return;
+    }
+    const err = new Error('You canceled before signing.');
+    err.code = 'SIGN_EXPLAIN_CANCELED';
+    waiter?.reject(err);
+  };
+
+  const handleVaultSubmit = async (fields) => {
+    const cfg = vaultPrompt;
+    if (!cfg) return;
+    try {
+      setVaultBusy(true);
+      setVaultError(null);
+      if ((cfg.mode === 'setup' || cfg.mode === 'migrate') && fields.passphrase !== fields.confirm) {
+        const err = new Error('Those passphrases do not match.');
+        err.code = 'WEAK_PASSPHRASE';
+        throw err;
+      }
+      if (cfg.mode === 'unlock') {
+        await unlockWotsSession({
+          passphrase: fields.passphrase,
+          candidateIds: cfg.ids,
+          chainId: cfg.chainId,
+        });
+      } else if (cfg.mode === 'setup') {
+        setSessionPassphrase(fields.passphrase);
+      } else if (cfg.mode === 'migrate') {
+        const migrated = await migratePlaintextSeeds({
+          candidateIds: cfg.ids,
+          chainId: cfg.chainId,
+          passphrase: fields.passphrase,
+        });
+        if (migrated.conflicts?.length) {
+          setVaultPrompt({
+            ...cfg,
+            mode: 'seed-pair',
+            messages: migrated.conflicts.map((c) => c.message),
+          });
+          setVaultBusy(false);
+          return;
+        }
+      } else if (cfg.mode === 'seed-pair') {
+        finishVault(fields);
+        return;
+      } else if (cfg.mode === 'restore') {
+        if (!fields.raw) {
+          const err = new Error('Choose a backup file first.');
+          err.code = 'BAD_BACKUP';
+          throw err;
+        }
+        try {
+          const restore = await restoreWotsBackup({
+            raw: fields.raw,
+            passphrase: fields.passphrase,
+            accountAddress: cfg.account,
+            chainId: cfg.chainId,
+          });
+          finishVault({ ...fields, restore });
+          return;
+        } catch (err) {
+          if (err?.code !== 'RESTORE_CONFLICT') throw err;
+          try {
+            downloadCurrentBackup(cfg.account, cfg.chainId, cfg.ids);
+          } catch {
+            /* still offer replace after the conflict */
+          }
+          setVaultPrompt({
+            ...cfg,
+            mode: 'restore-conflict',
+            raw: fields.raw,
+            passphrase: fields.passphrase,
+            batchNumber: err.batchNumber,
+          });
+          setVaultError(err);
+          setVaultBusy(false);
+          return;
+        }
+      } else if (cfg.mode === 'restore-conflict') {
+        if (!fields.saved) {
+          const err = new Error('Confirm that you saved a backup of the key already in this browser, then replace.');
+          err.code = 'BACKUP_NOT_CONFIRMED';
+          throw err;
+        }
+        const restore = await restoreWotsBackup({
+          raw: cfg.raw,
+          passphrase: cfg.passphrase,
+          accountAddress: cfg.account,
+          chainId: cfg.chainId,
+          replace: true,
+        });
+        finishVault({ ...fields, restore });
+        return;
+      } else if (cfg.mode === 'backup-confirm') {
+        if (!fields.saved) {
+          const err = new Error('Confirm that you saved the backup file before you continue.');
+          err.code = 'BACKUP_NOT_CONFIRMED';
+          throw err;
+        }
+        markBackupConfirmed(cfg.account, cfg.chainId);
+      }
+      finishVault(fields);
+    } catch (err) {
+      setVaultError(err);
+      setVaultBusy(false);
+    }
+  };
+
+  const ensureWotsPrepared = async (purpose = 'sign') => {
+    const chainId = activeChainId;
+    const account = smartAccountAddress;
+    const ids = wotsIds();
+    if (!account && purpose !== 'restore') {
+      const err = new Error('Create your account first.');
+      err.code = 'ACCOUNT_NOT_DEPLOYED';
+      throw err;
+    }
+    const listed = listWotsBatches(ids, MAX_WOTS_BATCH, chainId);
+    const hasEnc = listed.some((b) => b.encrypted);
+    const hasPlain = listed.some((b) => b.plaintext);
+    const promptCfg = { purpose, account, ids, chainId };
+
+    const migrateRemainingPlaintext = async () => {
+      const now = listWotsBatches(ids, MAX_WOTS_BATCH, chainId);
+      if (!now.some((b) => b.plaintext)) return;
+      if (!isWotsUnlocked()) {
+        if (now.some((b) => b.encrypted)) {
+          await promptVault({ ...promptCfg, mode: 'unlock' });
+        } else {
+          await promptVault({ ...promptCfg, mode: 'migrate' });
+          return;
+        }
+      }
+      const pass = getSessionPassphrase();
+      if (!pass) {
+        await promptVault({ ...promptCfg, mode: 'migrate' });
+        return;
+      }
+      const migrated = await migratePlaintextSeeds({ candidateIds: ids, chainId, passphrase: pass });
+      if (migrated.conflicts?.length) {
+        await promptVault({
+          ...promptCfg,
+          mode: 'seed-pair',
+          messages: migrated.conflicts.map((c) => c.message),
+        });
+      }
+    };
+
+    if (purpose === 'restore') {
+      const { restore } = await promptVault({ ...promptCfg, mode: 'restore' });
+      await promptVault({ ...promptCfg, mode: 'restore-warn' });
+      return restore;
+    }
+
+    if (purpose === 'enable') {
+      if (hasPlain) {
+        await migrateRemainingPlaintext();
+      } else if (!isWotsUnlocked()) {
+        if (hasEnc) {
+          await promptVault({ ...promptCfg, mode: 'unlock' });
+        } else {
+          await promptVault({ ...promptCfg, mode: 'setup' });
+        }
+      }
+      return;
+    }
+
+    if (hasPlain) {
+      await migrateRemainingPlaintext();
+      if (!hasEnc) {
+        downloadCurrentBackup(account, chainId, ids);
+        await promptVault({ ...promptCfg, mode: 'backup-confirm' });
+      }
+    } else if (!isWotsUnlocked()) {
+      if (hasEnc) {
+        await promptVault({ ...promptCfg, mode: 'unlock' });
+      } else {
+        const { restore } = await promptVault({ ...promptCfg, mode: 'restore' });
+        await promptVault({ ...promptCfg, mode: 'restore-warn' });
+        return restore;
+      }
+    }
+
+    if (purpose === 'reseed') {
+      await prepareReseedKey({
+        accountAddress: account,
+        ownerAddress: address,
+        chainId,
+      });
+      downloadCurrentBackup(account, chainId, ids);
+      await promptVault({ ...promptCfg, mode: 'backup-confirm' });
+    }
+  };
+
+  const backupWotsKeyAction = async () => {
+    requireLiveAccount();
+    const ids = wotsIds();
+    const listed = listWotsBatches(ids, MAX_WOTS_BATCH, activeChainId);
+    if (!listed.some((b) => b.encrypted)) {
+      if (listed.some((b) => b.plaintext)) {
+        await ensureWotsPrepared('sign');
+        return;
+      }
+      const err = new Error(
+        'This browser does not have the Winternitz OTS seeds that match the key on this smart account. Restore a backup or send from the browser where you turned on Winternitz OTS.'
+      );
+      err.code = 'WOTS_SEED_MISSING';
+      throw err;
+    }
+    const doc = buildWotsBackup({
+      account: smartAccountAddress,
+      candidateIds: ids,
+      chainId: activeChainId,
+    });
+    downloadWotsBackup(doc, backupFileName(smartAccountAddress, activeChainId));
+    return doc;
+  };
+
+  const restoreWotsKeyAction = async () => {
+    requireWallet();
+    requireSupportedChain();
+    return ensureWotsPrepared('restore');
   };
 
   const switchToChain = async (targetId) => {
@@ -385,13 +953,13 @@ export function WalletProvider({ children }) {
     });
   };
 
-  const deployAccountAction = async (scheme = 'W-OTS+', forcedSalt = null) => {
+  const deployAccountAction = async (scheme = 'Winternitz OTS', forcedSalt = null) => {
     requireWallet();
     requireSupportedChain();
     setIsActionLoading(true);
     setLastError('');
     try {
-      const targetSalt = forcedSalt !== null ? BigInt(forcedSalt) : accountSalt;
+      const targetSalt = forcedSalt !== null ? BigInt(forcedSalt) : (accountSalt ?? 0n);
 
       const existing = await resolveSmartAccount({
         ownerAddress: address,
@@ -400,15 +968,37 @@ export function WalletProvider({ children }) {
         chainId: activeChainId,
       });
       if (existing.deployed && existing.address) {
-        setSmartAccountAddress(existing.address);
-        setIsAccountDeployed(true);
-        writePref('quantumsafe_smart_account', address, activeChainId, existing.address);
-        const onChainVal = await getActiveValidator(existing.address, activeChainId);
-        const isPq = onChainVal?.toLowerCase() === contractAddresses.hashBasedValidator.toLowerCase();
-        setActiveValidator(isPq ? 'pq' : 'ecdsa');
-        refetchBalance?.();
-        refetchSmartBalance?.();
-        return { txHash: null, accountAddress: existing.address, alreadyDeployed: true };
+        const onChainEp = await getAccountEntryPoint(existing.address, activeChainId);
+        const stale =
+          onChainEp &&
+          contractAddresses.entryPoint &&
+          onChainEp.toLowerCase() !== contractAddresses.entryPoint.toLowerCase();
+        if (!stale) {
+          setSmartAccountAddress(existing.address);
+          setIsAccountDeployed(true);
+          setIsFactoryAccountDeployed(true);
+          setAccountSalt(targetSalt);
+          writePref('quantumsafe_smart_account', address, activeChainId, existing.address);
+          writePref('quantumsafe_salt', address, activeChainId, targetSalt.toString());
+          const onChainVal = await getActiveValidator(existing.address, activeChainId);
+          const isPq = onChainVal?.toLowerCase() === contractAddresses.hashBasedValidator.toLowerCase();
+          setActiveValidator(isPq ? 'pq' : 'ecdsa');
+          const oldAddr = legacyAccountAddress && legacyAccountAddress.toLowerCase() !== existing.address.toLowerCase()
+            ? legacyAccountAddress
+            : '';
+          if (oldAddr) {
+            const oldBal = await getPublicClient(activeChainId).getBalance({ address: oldAddr });
+            const buffer = await estimateLegacyRescueGasBuffer(oldAddr, activeChainId);
+            setNeedsMigration(oldBal > buffer);
+          } else {
+            setNeedsMigration(false);
+          }
+          refetchBalance?.();
+          refetchSmartBalance?.();
+          return { txHash: null, accountAddress: existing.address, alreadyDeployed: true };
+        }
+        setLegacyAccountAddress(existing.address);
+        writePref('quantumsafe_legacy_account', address, activeChainId, existing.address);
       }
 
       const result = await deploySmartAccount({
@@ -432,11 +1022,30 @@ export function WalletProvider({ children }) {
 
       setSmartAccountAddress(result.accountAddress);
       setIsAccountDeployed(true);
+      setIsFactoryAccountDeployed(true);
       setActiveValidator('ecdsa');
       setIsLegacyBricked(false);
+      setAccountSalt(targetSalt);
       writePref('quantumsafe_smart_account', address, activeChainId, result.accountAddress);
       writePref('quantumsafe_validator', address, activeChainId, 'ecdsa');
       writePref('quantumsafe_salt', address, activeChainId, targetSalt.toString());
+      const oldAddr =
+        (legacyAccountAddress &&
+          legacyAccountAddress.toLowerCase() !== result.accountAddress.toLowerCase() &&
+          legacyAccountAddress) ||
+        (smartAccountAddress &&
+          smartAccountAddress.toLowerCase() !== result.accountAddress.toLowerCase() &&
+          smartAccountAddress) ||
+        '';
+      if (oldAddr) {
+        setLegacyAccountAddress(oldAddr);
+        writePref('quantumsafe_legacy_account', address, activeChainId, oldAddr);
+        const oldBal = await getPublicClient(activeChainId).getBalance({ address: oldAddr });
+        const buffer = await estimateLegacyRescueGasBuffer(oldAddr, activeChainId);
+        setNeedsMigration(oldBal > buffer);
+      } else {
+        setNeedsMigration(false);
+      }
       if (result?.txHash) {
         setLastTxHash(result.txHash);
         logActivity({
@@ -465,16 +1074,39 @@ export function WalletProvider({ children }) {
     if ((wantPq && activeValidator === 'pq') || (!wantPq && activeValidator === 'ecdsa')) {
       const err = new Error(
         wantPq
-          ? 'W-OTS+ is already active on this smart account.'
+          ? 'Winternitz OTS is already active on this smart account.'
           : 'ECDSA is already active on this smart account.'
       );
       err.code = 'ALREADY_ACTIVE';
       throw err;
     }
+    if (wantPq) {
+      await ensureWotsPrepared('enable');
+    } else if (activeValidator === 'pq') {
+      await ensureWotsPrepared('sign');
+    }
     setIsActionLoading(true);
     setLastError('');
     try {
       const isPq = newScheme === 'pq';
+      let pqBatch = null;
+      if (isPq) {
+        pqBatch = await prepareNextPqBatch({
+          accountAddress: smartAccountAddress,
+          ownerAddress: address,
+          chainId: activeChainId,
+        });
+        downloadCurrentBackup(smartAccountAddress, activeChainId, wotsIds());
+        if (!hasBackupConfirmed(smartAccountAddress, activeChainId)) {
+          await promptVault({
+            purpose: 'enable',
+            account: smartAccountAddress,
+            ids: wotsIds(),
+            chainId: activeChainId,
+            mode: 'backup-confirm',
+          });
+        }
+      }
       const result = await switchValidator({
         walletClient,
         accountAddress: smartAccountAddress,
@@ -482,10 +1114,20 @@ export function WalletProvider({ children }) {
         newValidator: isPq ? 'pq' : 'ecdsa',
         usePaymaster,
         chainId: activeChainId,
+        pqBatch,
+        onBeforeEcdsaSign: promptEcdsaSignExplain,
       });
 
       setActiveValidator(isPq ? 'pq' : 'ecdsa');
       writePref('quantumsafe_validator', address, activeChainId, isPq ? 'pq' : 'ecdsa');
+      if (isPq && (result?.nextBatch || pqBatch?.batchNumber)) {
+        const nextBatch = result?.nextBatch || pqBatch.batchNumber;
+        setKeyBatch(nextBatch);
+        setSignaturesLeft(16);
+        setLocallyBurnedLeaves(0);
+        writePref('quantumsafe_sigs', address, activeChainId, '16');
+        writePref('quantumsafe_batch', address, activeChainId, String(nextBatch));
+      }
 
       if (result?.txHash) setLastTxHash(result.txHash);
       if (result?.userOpHash) setLastUserOpHash(result.userOpHash);
@@ -494,22 +1136,23 @@ export function WalletProvider({ children }) {
           type: 'switch',
           txHash: result.txHash,
           userOpHash: result.userOpHash,
-          title: isPq ? 'Switched to W-OTS+' : 'Switched to ECDSA',
+          title: isPq ? 'Switched to Winternitz OTS' : 'Switched to ECDSA',
         });
       }
-
-      getOnChainRemainingSignatures(smartAccountAddress, activeChainId).then((rem) => setSignaturesLeft(rem));
 
       refetchBalance?.();
       refetchSmartBalance?.();
       return result;
     } catch (err) {
-      console.error('switchValidatorAction error:', err);
-      const msg = err?.shortMessage || err?.message || 'Validator switch failed';
-      setLastError(msg);
+      if (!isCanceledByUser(err)) {
+        console.error('switchValidatorAction error:', err);
+        const msg = err?.shortMessage || err?.message || 'Validator switch failed';
+        setLastError(msg);
+      }
       throw err;
     } finally {
       setIsActionLoading(false);
+      refreshWotsBudget();
     }
   };
 
@@ -580,6 +1223,27 @@ export function WalletProvider({ children }) {
     }
   };
 
+  const applyWotsBudget = (budget) => {
+    if (!budget) return;
+    setWotsLedgerDamaged(!!budget.ledgerDamaged);
+    if (budget.ledgerDamaged) {
+      setSignaturesLeft(0);
+      setLocallyBurnedLeaves(0);
+      return;
+    }
+    setSignaturesLeft(budget.remaining);
+    setLocallyBurnedLeaves(budget.locallyBurned || 0);
+    if (address) {
+      writePref('quantumsafe_sigs', address, activeChainId, String(budget.remaining));
+    }
+  };
+
+  const refreshWotsBudget = (accountAddr, validator) => {
+    const acct = accountAddr || smartAccountAddress;
+    if (!acct) return Promise.resolve();
+    return getAvailableWotsLeaves(acct, activeChainId, validator).then(applyWotsBudget);
+  };
+
   const consumeSignature = () => {
     if (activeValidator === 'pq') {
       setSignaturesLeft((prev) => {
@@ -595,10 +1259,11 @@ export function WalletProvider({ children }) {
   const reseedKeyAction = async () => {
     requireLiveAccount();
     if (activeValidator !== 'pq') {
-      const err = new Error('Reseed only works while W-OTS+ is active. Switch to W-OTS+ first.');
+      const err = new Error('Reseed only works while Winternitz OTS is active. Switch to Winternitz OTS first.');
       err.code = 'WRONG_VALIDATOR';
       throw err;
     }
+    await ensureWotsPrepared('reseed');
     setIsActionLoading(true);
     setLastError('');
     try {
@@ -620,28 +1285,146 @@ export function WalletProvider({ children }) {
           type: 'reseed',
           txHash: result.txHash,
           userOpHash: result.userOpHash,
-          title: `Reseeded W-OTS+ batch #${nextBatch}`,
+          title: `Reseeded Winternitz OTS batch #${nextBatch}`,
         });
       }
 
       writePref('quantumsafe_sigs', address, activeChainId, '16');
       writePref('quantumsafe_batch', address, activeChainId, nextBatch.toString());
+      setLocallyBurnedLeaves(0);
 
       refetchBalance?.();
       refetchSmartBalance?.();
       return result;
     } catch (err) {
-      console.error('reseedKeyAction error:', err);
-      const msg = err?.shortMessage || err?.message || 'Key reseed failed';
-      setLastError(msg);
+      if (!isCanceledByUser(err)) {
+        console.error('reseedKeyAction error:', err);
+        const msg = err?.shortMessage || err?.message || 'Key reseed failed';
+        setLastError(msg);
+      }
       throw err;
     } finally {
       setIsActionLoading(false);
+      refreshWotsBudget();
+    }
+  };
+
+  const rescueLegacyFundsAction = async (destinationAddress, { allowCustomDestination = false } = {}) => {
+    requireWallet();
+    requireSupportedChain();
+    const from =
+      legacyAccountAddress &&
+      (!smartAccountAddress || legacyAccountAddress.toLowerCase() !== smartAccountAddress.toLowerCase())
+        ? legacyAccountAddress
+        : smartAccountAddress;
+    if (!from) {
+      const err = new Error('No old smart account to move funds from.');
+      err.code = 'ACCOUNT_NOT_DEPLOYED';
+      throw err;
+    }
+    if (!needsMigration && legacyDustOnly) {
+      throw new Error('This account is already on the current EntryPoint. Use Send to move funds.');
+    }
+    const rescueIds = [...new Set([from, address].filter(Boolean))];
+    if (
+      activeValidator === 'pq' ||
+      listWotsBatches(rescueIds, MAX_WOTS_BATCH, activeChainId).some((b) => b.encrypted || b.plaintext)
+    ) {
+      await ensureWotsPrepared('sign');
+    }
+    setIsActionLoading(true);
+    setLastError('');
+    try {
+      const rescueSalt = accountSalt ?? 0n;
+      const predicted = await predictEcdsaAccountAddress(address, rescueSalt, activeChainId);
+      const dest = (destinationAddress || predicted || factoryPredictedAddress || '').trim();
+      const result = await rescueLegacyAccountFunds({
+        walletClient,
+        accountAddress: from,
+        ownerAddress: address,
+        destinationAddress: dest,
+        salt: rescueSalt,
+        allowCustomDestination,
+        chainId: activeChainId,
+        onBeforeEcdsaSign: promptEcdsaSignExplain,
+      });
+
+      if (result?.txHash) setLastTxHash(result.txHash);
+      if (result?.userOpHash) setLastUserOpHash(result.userOpHash);
+      if (result?.txHash) {
+        logActivity({
+          type: 'send',
+          title: 'Moved funds off old account',
+          txHash: result.txHash,
+          userOpHash: result.userOpHash,
+          amount: result.amountQms,
+          to: result.recipientAddress || dest,
+          account: from,
+        });
+      }
+
+      consumeSignature();
+      const rescued = getPreviousGenerationByEntryPoint(await getAccountEntryPoint(from, activeChainId), activeChainId);
+      refreshWotsBudget(from, rescued?.hashBasedValidator);
+
+      setLegacyAccountAddress(from);
+      writePref('quantumsafe_legacy_account', address, activeChainId, from);
+
+      const newAddr = predicted || factoryPredictedAddress;
+      if (newAddr) {
+        const newLive = await checkIsAccountDeployed(newAddr, activeChainId);
+        if (newLive) {
+          setSmartAccountAddress(newAddr);
+          setIsAccountDeployed(true);
+          setIsFactoryAccountDeployed(true);
+          writePref('quantumsafe_smart_account', address, activeChainId, newAddr);
+        }
+      }
+
+      if (result?.txHash) {
+        writeLegacyMoved(address, activeChainId, from, {
+          txHash: result.txHash,
+          amount: result.amountQms,
+        });
+        setLegacyMoved({
+          txHash: result.txHash,
+          amount: result.amountQms,
+          at: Date.now(),
+        });
+      }
+
+      const oldBal = await getPublicClient(activeChainId).getBalance({ address: from });
+      const buffer = await estimateLegacyRescueGasBuffer(from, activeChainId);
+      const dustOnly = oldBal <= buffer;
+      setLegacyRescueBuffer(buffer);
+      setLegacyDustOnly(dustOnly);
+      const newLive = newAddr ? await checkIsAccountDeployed(newAddr, activeChainId) : false;
+      if (newLive) setIsFactoryAccountDeployed(true);
+      setNeedsMigration(!(newLive && dustOnly));
+
+      refetchBalance?.();
+      refetchSmartBalance?.();
+      refetchPredictedBalance?.();
+      return result;
+    } catch (err) {
+      if (!isCanceledByUser(err)) {
+        console.error('rescueLegacyFundsAction error:', err);
+        const msg = err?.shortMessage || err?.message || 'Could not move funds from the old account.';
+        setLastError(msg);
+      }
+      throw err;
+    } finally {
+      setIsActionLoading(false);
+      const rescued = getPreviousGenerationByEntryPoint(await getAccountEntryPoint(from, activeChainId), activeChainId);
+      refreshWotsBudget(from, rescued?.hashBasedValidator);
     }
   };
 
   const sendTransferAction = async ({ recipient, amount, usePaymaster = true }) => {
     requireLiveAccount();
+    if (activeValidator === 'pq') {
+      await ensureWotsPrepared('sign');
+    }
     setIsActionLoading(true);
     setLastError('');
     try {
@@ -654,6 +1437,7 @@ export function WalletProvider({ children }) {
         usePaymaster,
         salt: accountSalt,
         chainId: activeChainId,
+        onBeforeEcdsaSign: promptEcdsaSignExplain,
       });
 
       if (result?.txHash) setLastTxHash(result.txHash);
@@ -669,113 +1453,232 @@ export function WalletProvider({ children }) {
       }
 
       consumeSignature();
-      getOnChainRemainingSignatures(smartAccountAddress, activeChainId).then((rem) => setSignaturesLeft(rem));
 
       refetchBalance?.();
       refetchSmartBalance?.();
       return result;
     } catch (err) {
-      console.error('sendTransferAction error:', err);
-      const msg = err?.shortMessage || err?.message || 'Transfer UserOp failed';
-      setLastError(msg);
+      if (!isCanceledByUser(err)) {
+        console.error('sendTransferAction error:', err);
+        const msg = err?.shortMessage || err?.message || 'Transfer UserOp failed';
+        setLastError(msg);
+      }
       throw err;
     } finally {
       setIsActionLoading(false);
+      refreshWotsBudget();
     }
-  };
-
-  const gasEstimates = {
-    ecdsa: {
-      gasUnits: '~136,000',
-      name: 'ECDSA secp256k1 (Classical EVM)',
-      overhead: '1.0× (baseline ERC-4337 UserOp)',
-      quantumSafe: false,
-      statusLabel: 'CLASSICAL ECDSA (QUANTUM-VULNERABLE)',
-    },
-    pq: {
-      gasUnits: '~466,000',
-      name: 'Hash-Based W-OTS+ (Post-Quantum Guard)',
-      overhead: '~3.4× (67 keccak256 hash chains)',
-      quantumSafe: true,
-      statusLabel: 'POST-QUANTUM W-OTS+ ACTIVE',
-    },
   };
 
   const formatBal = (data, fallback) => {
     if (data?.value !== undefined) {
-      return `${parseFloat(formatEther(data.value)).toFixed(4)} ${data.symbol || nativeSymbol}`;
+      return formatBalance(parseFloat(formatEther(data.value)), data.symbol || nativeSymbol);
     }
     if (data?.formatted) {
-      return `${parseFloat(data.formatted).toFixed(4)} ${data.symbol || nativeSymbol}`;
+      return formatBalance(parseFloat(data.formatted), data.symbol || nativeSymbol);
     }
     return fallback;
   };
 
-  const value = {
+  const actionsRef = useRef({});
+  actionsRef.current = {
+    consumeSignature,
+    reseedKeyAction,
+    connectBrowser,
+    connectWalletConnect,
+    disconnect,
+    switchToChain,
+    switchToQms,
+    deployAccountAction,
+    switchValidatorAction,
+    sendTransferAction,
+    rescueLegacyFundsAction,
+    depositAction,
+    topUpPaymasterAction,
+    backupWotsKeyAction,
+    restoreWotsKeyAction,
+    refetchBalance,
+    refetchSmartBalance,
+    setLastError,
+  };
+
+  const value = useMemo(() => {
+    const call = (name) => (...args) => actionsRef.current[name]?.(...args);
+    return {
+      address,
+      shortAddress,
+      smartAccountAddress,
+      shortSmartAddress,
+      isAccountDeployed,
+      activeValidator,
+      isQuantumSafe: activeValidator === 'pq',
+      signaturesLeft,
+      locallyBurnedLeaves,
+      wotsLedgerDamaged,
+      keyBatch,
+      isKeyLowWarning: activeValidator === 'pq' && !wotsLedgerDamaged && signaturesLeft > 0 && signaturesLeft <= 2,
+      isRotationPrompt: activeValidator === 'pq' && !wotsLedgerDamaged && signaturesLeft > 0 && signaturesLeft <= 2,
+      isLastKeyReserved: activeValidator === 'pq' && !wotsLedgerDamaged && signaturesLeft === 1,
+      gasEstimates: GAS_ESTIMATES,
+      consumeSignature: call('consumeSignature'),
+      reseedKeyAction: call('reseedKeyAction'),
+      lastTxHash,
+      lastUserOpHash,
+      isActionLoading,
+      isConnected: !!(isConnected && address),
+      isConnecting: isManualConnecting || isPending,
+      status,
+      chainId,
+      activeChainId,
+      chainConfig,
+      contractAddresses,
+      nativeSymbol,
+      supportedChains: CHAINS_CONFIG,
+      isCorrectChain,
+      balance: formatBal(balanceData, null),
+      rawBalance: balanceData?.value !== undefined
+        ? parseFloat(formatEther(balanceData.value))
+        : balanceData?.formatted
+        ? parseFloat(balanceData.formatted)
+        : 0,
+      smartAccountBalance: formatBal(smartAccountBalance, `0.0000 ${nativeSymbol}`),
+      rawSmartAccountBalance: smartAccountBalance?.value !== undefined
+        ? parseFloat(formatEther(smartAccountBalance.value))
+        : smartAccountBalance?.formatted
+        ? parseFloat(smartAccountBalance.formatted)
+        : 0,
+      refetchBalance: call('refetchBalance'),
+      refetchSmartBalance: call('refetchSmartBalance'),
+      lastError,
+      setLastError: call('setLastError'),
+      isModalOpen,
+      openModal,
+      closeModal,
+      connectBrowser: call('connectBrowser'),
+      connectWalletConnect: call('connectWalletConnect'),
+      disconnect: call('disconnect'),
+      switchToChain: call('switchToChain'),
+      switchToQms: call('switchToQms'),
+      guardPath: (path) => guardAppPath(path, {
+        isConnected: !!(isConnected && address),
+        isAccountDeployed,
+        needsMigration,
+        isFactoryAccountDeployed,
+      }),
+      deployAccountAction: call('deployAccountAction'),
+      switchValidatorAction: call('switchValidatorAction'),
+      sendTransferAction: call('sendTransferAction'),
+      rescueLegacyFundsAction: call('rescueLegacyFundsAction'),
+      depositAction: call('depositAction'),
+      topUpPaymasterAction: call('topUpPaymasterAction'),
+      backupWotsKeyAction: call('backupWotsKeyAction'),
+      restoreWotsKeyAction: call('restoreWotsKeyAction'),
+      wotsUnlocked,
+      paymasterDeposit,
+      isLegacyBricked,
+      needsMigration,
+      legacyAccountAddress,
+      factoryPredictedAddress,
+      accountSalt,
+      stuckFallback,
+      connectError,
+      legacyMoved,
+      legacyDustOnly,
+      waitingFunds: (() => {
+        const waitingData = predictedIsPrimary ? smartAccountBalance : predictedBalanceData;
+        const waitingValue = waitingData?.value;
+        if (!isAccountDeployed && factoryPredictedAddress && waitingValue != null && waitingValue > 0n) {
+          return {
+            address: factoryPredictedAddress,
+            amount: formatBal(waitingData, `0.0000 ${nativeSymbol}`),
+          };
+        }
+        return null;
+      })(),
+      isFactoryAccountDeployed,
+      isAccountStateLoading:
+        isAccountStateLoading ||
+        (!!address && accountStateReadyKeyRef.current !== `${address}:${activeChainId}`),
+      newAccountCreated: isFactoryAccountDeployed,
+      nextSetupPath: getNextSetupPath({
+        isConnected: !!(isConnected && address),
+        isAccountDeployed,
+        activeValidator,
+        needsMigration,
+        isFactoryAccountDeployed,
+      }),
+      legacyAccountBalance: formatBal(legacyBalanceData, null),
+    };
+  }, [
     address,
     shortAddress,
     smartAccountAddress,
     shortSmartAddress,
     isAccountDeployed,
     activeValidator,
-    isQuantumSafe: activeValidator === 'pq',
     signaturesLeft,
+    locallyBurnedLeaves,
+    wotsLedgerDamaged,
     keyBatch,
-    isKeyLowWarning: activeValidator === 'pq' && signaturesLeft <= 3,
-    gasEstimates,
-    consumeSignature,
-    reseedKeyAction,
     lastTxHash,
     lastUserOpHash,
     isActionLoading,
-    isConnected: !!(isConnected && address),
-    isConnecting: isManualConnecting || isPending,
+    isConnected,
+    isManualConnecting,
+    isPending,
     status,
     chainId,
     activeChainId,
     chainConfig,
     contractAddresses,
     nativeSymbol,
-    supportedChains: CHAINS_CONFIG,
     isCorrectChain,
-    balance: formatBal(balanceData, null),
-    rawBalance: balanceData?.value !== undefined
-      ? parseFloat(formatEther(balanceData.value))
-      : balanceData?.formatted
-      ? parseFloat(balanceData.formatted)
-      : 0,
-    smartAccountBalance: formatBal(smartAccountBalance, `0.0000 ${nativeSymbol}`),
-    rawSmartAccountBalance: smartAccountBalance?.value !== undefined
-      ? parseFloat(formatEther(smartAccountBalance.value))
-      : smartAccountBalance?.formatted
-      ? parseFloat(smartAccountBalance.formatted)
-      : 0,
-    refetchBalance,
-    refetchSmartBalance,
+    balanceData,
+    smartAccountBalance,
+    predictedBalanceData,
+    predictedIsPrimary,
+    legacyBalanceData,
     lastError,
-    setLastError,
     isModalOpen,
     openModal,
     closeModal,
-    connectBrowser,
-    connectWalletConnect,
-    disconnect,
-    switchToChain,
-    switchToQms,
-    guardPath: (path) => guardAppPath(path, { isConnected: !!(isConnected && address), isAccountDeployed }),
-    deployAccountAction,
-    switchValidatorAction,
-    sendTransferAction,
-    depositAction,
-    topUpPaymasterAction,
     paymasterDeposit,
     isLegacyBricked,
+    needsMigration,
+    legacyAccountAddress,
+    factoryPredictedAddress,
     accountSalt,
     stuckFallback,
     connectError,
-  };
+    legacyMoved,
+    legacyDustOnly,
+    isFactoryAccountDeployed,
+    isAccountStateLoading,
+    wotsUnlocked,
+  ]);
 
-  return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;
+  return (
+    <WalletContext.Provider value={value}>
+      {children}
+      <SeedVaultDialog
+        open={!!vaultPrompt}
+        mode={vaultPrompt?.mode || 'unlock'}
+        busy={vaultBusy}
+        error={vaultError}
+        onSubmit={handleVaultSubmit}
+        onCancel={handleVaultCancel}
+        onDownloadAgain={() => downloadCurrentBackup()}
+        conflictBatch={vaultPrompt?.batchNumber}
+        messages={vaultPrompt?.messages}
+      />
+      <EcdsaSignExplainDialog
+        open={!!ecdsaExplain}
+        actionName={ecdsaExplain?.actionName || 'action'}
+        onContinue={() => finishEcdsaExplain(true)}
+        onCancel={() => finishEcdsaExplain(false)}
+      />
+    </WalletContext.Provider>
+  );
 }
 
 export function useWallet() {

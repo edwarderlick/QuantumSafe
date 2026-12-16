@@ -12,7 +12,7 @@ import "../src/interfaces/UserOperation.sol";
 
 /**
  * @title SendPQUserOp
- * @notice Broadcasts a real sponsored UserOperation with a W-OTS+ Merkle Tree signature on QMS Testnet.
+ * @notice Broadcasts a real sponsored UserOperation with a Winternitz OTS Merkle Tree signature on QMS Testnet.
  */
 contract SendPQUserOp is Script {
     using UserOperationLib for UserOperation;
@@ -109,7 +109,7 @@ contract SendPQUserOp is Script {
         bytes32 opHash = entryPoint.getUserOpHash(userOp);
         console.log("Computed UserOp Hash  :", vm.toString(opHash));
 
-        // 4. Sign with W-OTS+ Leaf 0
+        // 4. Sign with Winternitz OTS Leaf 0
         bytes32[67] memory sigLeaves0 = _signOtsLeaf(hashValidator, 0, opHash);
         bytes32[4] memory proof0 = hashValidator.getMerkleProof(otsRoots, 0);
 

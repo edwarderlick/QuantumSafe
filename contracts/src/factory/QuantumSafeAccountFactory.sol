@@ -11,6 +11,9 @@ import "../interfaces/IEntryPoint.sol";
 contract QuantumSafeAccountFactory {
     IEntryPoint public immutable entryPoint;
 
+    /// @notice True for accounts this factory deployed (or already found at the CREATE2 address).
+    mapping(address => bool) public isAccount;
+
     event AccountCreated(address indexed account, address indexed validator, uint256 salt);
 
     constructor(IEntryPoint _entryPoint) {
@@ -32,6 +35,7 @@ contract QuantumSafeAccountFactory {
         uint256 codeSize = addr.code.length;
 
         if (codeSize > 0) {
+            isAccount[addr] = true;
             return QuantumSafeAccount(payable(addr));
         }
 
@@ -49,6 +53,7 @@ contract QuantumSafeAccountFactory {
         require(address(account) != address(0), "AccountFactory: create2 failed");
 
         account.initialize(validator, initData);
+        isAccount[address(account)] = true;
 
         emit AccountCreated(address(account), validator, salt);
     }

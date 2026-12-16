@@ -12,7 +12,23 @@ import "../src/paymasters/BasicPaymaster.sol";
 
 /**
  * @title DeployQuantumSafe
- * @notice Automated deployment script for QuantumSafe ERC-4337 infrastructure on QMS Testnet.
+ * @notice Deploy QuantumSafe ERC-4337 infrastructure.
+ *
+ * Finding 5 last-leaf + EIP-1271 redeploy. Do not withdraw the current paymaster with
+ * WithdrawOldPaymaster.s.sol — that script still targets the first-generation paymaster.
+ * See docs/redeploy-checklist.md.
+ *
+ * Base Sepolia (84532) — deploy + Etherscan verify:
+ *   forge script script/Deploy.s.sol:DeployQuantumSafe --rpc-url https://sepolia.base.org --broadcast --verify --chain-id 84532
+ *
+ * Arbitrum Sepolia (421614) — deploy + Etherscan verify:
+ *   forge script script/Deploy.s.sol:DeployQuantumSafe --rpc-url https://sepolia-rollup.arbitrum.io/rpc --broadcast --verify --chain-id 421614
+ *
+ * QMS Testnet (19480) — deploy only (Blockscout verify is a follow-up command):
+ *   forge script script/Deploy.s.sol:DeployQuantumSafe --rpc-url https://rpc.testnet.qms.finance --broadcast
+ *
+ * Then fund with script/FundPaymaster.s.sol. Copy JSON into src/contracts/addresses.js.
+ * See docs/redeploy-checklist.md.
  */
 contract DeployQuantumSafe is Script {
     function run() external {
@@ -50,20 +66,17 @@ contract DeployQuantumSafe is Script {
         HashBasedValidator hashValidator = new HashBasedValidator();
         console.log("[3/5] HashBasedValidator (PQ) Deployed at:", address(hashValidator));
 
-        // 4. Deploy Basic Paymaster
-        BasicPaymaster paymaster = new BasicPaymaster(entryPoint, deployer);
-        console.log("[4/5] BasicPaymaster Deployed at        :", address(paymaster));
-
-        // 5. Deploy Account Factory
+        // 4. Deploy Account Factory (paymaster only sponsors factory accounts)
         QuantumSafeAccountFactory factory = new QuantumSafeAccountFactory(entryPoint);
-        console.log("[5/5] AccountFactory Deployed at        :", address(factory));
+        console.log("[4/6] AccountFactory Deployed at        :", address(factory));
 
-        // 6. Fund paymaster so inner UserOps can be sponsored. Leave a little ETH for outer gas.
-        if (deployer.balance > 0.008 ether) {
-            uint256 fundAmount = deployer.balance > 0.02 ether ? 0.01 ether : 0.005 ether;
-            paymaster.deposit{value: fundAmount}();
-            console.log("Funded Paymaster deposit with           :", fundAmount, "wei");
-        }
+        // 5. Deploy Basic Paymaster (sponsorAll off; factory allowlist + per-op caps)
+        BasicPaymaster paymaster = new BasicPaymaster(entryPoint, deployer, factory);
+        console.log("[5/6] BasicPaymaster Deployed at        :", address(paymaster));
+        console.log("      SenderCreator (from EntryPoint)   :", address(entryPoint.senderCreator()));
+
+        // 6. Do not auto-fund. Run FundPaymaster.s.sol after you confirm these addresses.
+        console.log("[6/6] Skipping auto-fund. Run FundPaymaster.s.sol with PAYMASTER_DEPOSIT.");
 
         // 7. Deploy an initial Reference Smart Account for demonstration
         bytes memory initData = abi.encode(deployer);
@@ -81,6 +94,7 @@ contract DeployQuantumSafe is Script {
         console.log("  DEPLOYMENT COMPLETE - ALL ADDRESSES VERIFIED   ");
         console.log("=================================================");
         console.log("EntryPoint        :", address(entryPoint));
+        console.log("SenderCreator     :", address(entryPoint.senderCreator()));
         console.log("ECDSAValidator    :", address(ecdsaValidator));
         console.log("HashBasedValidator:", address(hashValidator));
         console.log("BasicPaymaster    :", address(paymaster));
@@ -109,6 +123,7 @@ contract DeployQuantumSafe is Script {
         json = string.concat(json, '  "chainId": ', vm.toString(chainId), ',\n');
         json = string.concat(json, '  "rpcUrl": "', rpcUrl, '",\n');
         json = string.concat(json, '  "entryPoint": "', vm.toString(address(entryPoint)), '",\n');
+        json = string.concat(json, '  "senderCreator": "', vm.toString(address(entryPoint.senderCreator())), '",\n');
         json = string.concat(json, '  "ecdsaValidator": "', vm.toString(address(ecdsaValidator)), '",\n');
         json = string.concat(json, '  "hashBasedValidator": "', vm.toString(address(hashValidator)), '",\n');
         json = string.concat(json, '  "basicPaymaster": "', vm.toString(address(paymaster)), '",\n');

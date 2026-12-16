@@ -19,6 +19,7 @@ import {
   decodeAbiParameters,
   isAddress,
   getAddress,
+  toBytes,
 } from 'viem';
 import { qmsTestnet, baseSepolia, arbitrumSepolia } from '../config/wagmi.js';
 import {
@@ -27,6 +28,8 @@ import {
   BASE_SEPOLIA_CHAIN_ID,
   getChainConfig,
   getContractAddresses,
+  getLegacyContractAddresses,
+  getPreviousGenerationByEntryPoint,
 } from './addresses.js';
 import { mergeActivity } from '../utils/activityLog.js';
 import {
@@ -38,12 +41,34 @@ import {
   BasicPaymasterABI,
 } from './abis.js';
 import {
+  buildBatchFromSeed,
   generatePQKeyBatch,
-  getStoredBatch,
+  readExistingWotsSeed,
+  requireSessionSeed,
   signWotsUserOp,
   findWotsBatchForRoot,
   copyWotsBatch,
 } from '../crypto/wots.js';
+import { createRandomEncryptedSeed, getSessionSeed } from '../crypto/seedSession.js';
+import {
+  chooseReseedBatchNumber,
+  listWotsBatches,
+  markBatchInstalled,
+  markBatchPrepared,
+  markBatchesInstalledByRoots,
+  MAX_WOTS_BATCH,
+  pickPreparedPqBatch,
+  readBatchMeta,
+} from '../crypto/seedStore.js';
+import {
+  MAX_WOTS_LEAVES,
+  lastLeafReservedError,
+  markLeafSpent,
+  readSpentMap,
+  selectLeafIndex,
+  summarizeSpentLeaves,
+  withWotsAccountLock,
+} from '../utils/spentLeaves.js';
 
 const publicClients = {
   [qmsTestnet.id]: createPublicClient({
@@ -150,9 +175,10 @@ async function hasCode(address, chainId = DEFAULT_CHAIN_ID) {
   }
 }
 
-export async function assertEntryPointLive(chainId = DEFAULT_CHAIN_ID) {
+export async function assertEntryPointLive(chainId = DEFAULT_CHAIN_ID, entryPointAddress) {
   const { addrs, cfg } = chainCtx(chainId);
-  const live = await hasCode(addrs.entryPoint, chainId);
+  const ep = entryPointAddress || addrs.entryPoint;
+  const live = await hasCode(ep, chainId);
   if (live) return;
   const err = new Error(
     `${cfg.name} EntryPoint has no contract code. The explorer can still mark handleOps as success because it is a call to an empty address. No UserOperation ran, and no ${cfg.symbol} moved. Contracts must be redeployed before sends work.`
@@ -204,11 +230,12 @@ function assertMined(receipt, hash, what, chainId = DEFAULT_CHAIN_ID) {
   }
 }
 
-async function getNonceOrThrow(accountAddress, chainId = DEFAULT_CHAIN_ID) {
+async function getNonceOrThrow(accountAddress, chainId = DEFAULT_CHAIN_ID, entryPointAddress) {
   const { client, addrs } = chainCtx(chainId);
+  const ep = entryPointAddress || addrs.entryPoint;
   try {
     return await client.readContract({
-      address: addrs.entryPoint,
+      address: ep,
       abi: EntryPointABI,
       functionName: 'getNonce',
       args: [accountAddress, 0n],
@@ -259,7 +286,7 @@ function humanizeHandleOpsError(err) {
     return 'The paymaster rejected this UserOp. Check the paymaster deposit in Settings.';
   }
   if (/account validation failed|signature validation failed/i.test(raw)) {
-    return 'The smart account rejected the signature. For W-OTS+, this browser must have the same local one-time keys that were registered on-chain. For ECDSA, connect the owner wallet that created the account.';
+    return 'The smart account rejected the signature. For Winternitz OTS, this browser must have the same local one-time keys that were registered on-chain. For ECDSA, connect the owner wallet that created the account.';
   }
   if (/invalid nonce/i.test(raw)) {
     return 'This UserOp nonce was already used. Refresh and try again.';
@@ -272,6 +299,15 @@ function humanizeHandleOpsError(err) {
   }
   if (/empty ops/i.test(raw)) {
     return 'No UserOperation was sent to EntryPoint.';
+  }
+  if (/user rejected|rejected the request|denied transaction|user denied|action_rejected/i.test(raw)) {
+    return 'You canceled this in your wallet. Nothing was sent.';
+  }
+  if (/userop canceled|user cancelled|user canceled/i.test(raw)) {
+    return 'You canceled this in your wallet. Nothing was sent.';
+  }
+  if (/execution reverted/i.test(raw)) {
+    return 'The network reversed this request. Check the amount and destination, then try again.';
   }
   return err?.shortMessage || err?.message || 'EntryPoint.handleOps reverted.';
 }
@@ -355,13 +391,14 @@ function failUserOp({ hash, userOpHash, receipt, outcome }) {
   throw revErr;
 }
 
-async function simulateHandleOps(walletClient, userOp, beneficiary, chainId = DEFAULT_CHAIN_ID) {
+async function simulateHandleOps(walletClient, userOp, beneficiary, chainId = DEFAULT_CHAIN_ID, entryPointAddress) {
   const { client, addrs } = chainCtx(chainId);
-  await assertEntryPointLive(chainId);
+  const ep = entryPointAddress || addrs.entryPoint;
+  await assertEntryPointLive(chainId, ep);
   try {
     await client.simulateContract({
       account: walletClient.account || beneficiary,
-      address: addrs.entryPoint,
+      address: ep,
       abi: EntryPointABI,
       functionName: 'handleOps',
       args: [[userOp], beneficiary],
@@ -375,12 +412,13 @@ async function simulateHandleOps(walletClient, userOp, beneficiary, chainId = DE
   }
 }
 
-async function submitHandleOps(walletClient, userOp, beneficiary, chainId = DEFAULT_CHAIN_ID) {
+async function submitHandleOps(walletClient, userOp, beneficiary, chainId = DEFAULT_CHAIN_ID, entryPointAddress) {
   const { addrs } = chainCtx(chainId);
-  await simulateHandleOps(walletClient, userOp, beneficiary, chainId);
+  const ep = entryPointAddress || addrs.entryPoint;
+  await simulateHandleOps(walletClient, userOp, beneficiary, chainId, ep);
   const fees = await walletGasFees(chainId);
   return walletClient.writeContract({
-    address: addrs.entryPoint,
+    address: ep,
     abi: EntryPointABI,
     functionName: 'handleOps',
     args: [[userOp], beneficiary],
@@ -392,6 +430,28 @@ async function submitHandleOps(walletClient, userOp, beneficiary, chainId = DEFA
 /**
  * Predicts the deterministic smart account address for a given owner, validator, and salt.
  */
+/**
+ * New-factory ECDSA CREATE2 address: getAddress(ecdsaValidator, abi.encode(owner), salt).
+ * Salt 0 is the account Create deploys. Never uses a Winternitz OTS root or the keccak fallback.
+ */
+export async function predictEcdsaAccountAddress(ownerAddress, salt = 0n, chainId = DEFAULT_CHAIN_ID) {
+  if (!ownerAddress) return null;
+  const { client, addrs } = chainCtx(chainId);
+  const initData = encodeAbiParameters([{ type: 'address' }], [ownerAddress]);
+  try {
+    const predicted = await client.readContract({
+      address: addrs.accountFactory,
+      abi: QuantumSafeAccountFactoryABI,
+      functionName: 'getAddress',
+      args: [addrs.ecdsaValidator, initData, salt],
+    });
+    return checksumAddress(predicted);
+  } catch (err) {
+    console.warn('predictEcdsaAccountAddress readContract failed:', err?.message);
+    return null;
+  }
+}
+
 export async function predictSmartAccountAddress(
   ownerAddress,
   validatorAddress,
@@ -404,8 +464,11 @@ export async function predictSmartAccountAddress(
 
   let initData;
   if (validator.toLowerCase() === addrs.hashBasedValidator.toLowerCase()) {
-    const batch = getStoredBatch(ownerAddress, 1, chainId);
-    initData = encodeAbiParameters([{ type: 'bytes32' }], [batch.merkleRoot]);
+    const meta = readBatchMeta(ownerAddress, 1, chainId);
+    const seed = readExistingWotsSeed(ownerAddress, 1, chainId);
+    const merkleRoot = meta?.merkleRoot || (seed ? buildBatchFromSeed(seed, ownerAddress, 1).merkleRoot : null);
+    if (!merkleRoot) return null;
+    initData = encodeAbiParameters([{ type: 'bytes32' }], [merkleRoot]);
   } else {
     initData = encodeAbiParameters([{ type: 'address' }], [ownerAddress]);
   }
@@ -451,6 +514,19 @@ export async function checkIsAccountDeployed(accountAddress, chainId = DEFAULT_C
   }
 }
 
+export async function getAccountEntryPoint(accountAddress, chainId = DEFAULT_CHAIN_ID) {
+  if (!accountAddress) return null;
+  try {
+    return await getPublicClient(chainId).readContract({
+      address: accountAddress,
+      abi: QuantumSafeAccountABI,
+      functionName: 'entryPoint',
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function getActiveValidator(accountAddress, chainId = DEFAULT_CHAIN_ID) {
   if (!accountAddress) return null;
   try {
@@ -481,38 +557,144 @@ export async function isLegacyBrickedAccount(accountAddress, chainId = DEFAULT_C
   }
 }
 
-export async function getNextUnusedLeafIndex(accountAddress, chainId = DEFAULT_CHAIN_ID) {
-  if (!accountAddress) {
-    const err = new Error('Cannot pick a W-OTS+ leaf without a smart account address.');
-    err.code = 'NO_ACCOUNT';
-    throw err;
-  }
-  const { client, addrs } = chainCtx(chainId);
+function leafReadError(e) {
+  const err = new Error(
+    e?.shortMessage ||
+      e?.message ||
+      'Could not read used Winternitz OTS leaves. Retry before sending — a failed read must not reuse a one-time key.'
+  );
+  err.code = 'LEAF_INDEX_RPC';
+  err.cause = e;
+  return err;
+}
+
+async function readWotsEpoch(accountAddress, chainId, validator) {
+  const { client } = chainCtx(chainId);
   try {
-    for (let i = 0; i < 16; i++) {
-      const isUsed = await client.readContract({
-        address: addrs.hashBasedValidator,
+    const epoch = await client.readContract({
+      address: validator,
+      abi: HashBasedValidatorABI,
+      functionName: 'currentEpoch',
+      args: [accountAddress],
+    });
+    return Number(epoch);
+  } catch (e) {
+    throw leafReadError(e);
+  }
+}
+
+async function readOnChainUsedFlags(accountAddress, chainId, validator) {
+  const { client } = chainCtx(chainId);
+  const onChainUsed = [];
+  try {
+    for (let i = 0; i < MAX_WOTS_LEAVES; i++) {
+      onChainUsed[i] = await client.readContract({
+        address: validator,
         abi: HashBasedValidatorABI,
         functionName: 'isLeafUsed',
         args: [accountAddress, BigInt(i)],
       });
-      if (!isUsed) return i;
     }
   } catch (e) {
-    const err = new Error(
-      e?.shortMessage ||
-        e?.message ||
-        'Could not read used W-OTS+ leaves. Retry before sending — a failed read must not reuse a one-time key.'
-    );
-    err.code = 'LEAF_INDEX_RPC';
-    err.cause = e;
+    throw leafReadError(e);
+  }
+  return onChainUsed;
+}
+
+/**
+ * Next Winternitz OTS leaf: skip on-chain used leaves and locally spent leaves.
+ * The same UserOp hash may reuse its stored signature.
+ */
+export async function selectWotsLeafForHash(
+  accountAddress,
+  chainId = DEFAULT_CHAIN_ID,
+  hashBasedValidator,
+  userOpHash,
+  { allowLastLeaf = false } = {}
+) {
+  if (!accountAddress) {
+    const err = new Error('Cannot pick a Winternitz OTS leaf without a smart account address.');
+    err.code = 'NO_ACCOUNT';
     throw err;
   }
-  const err = new Error(
-    'This W-OTS+ batch has no unused leaves (16/16 used). Reseed from Settings before the next UserOp.'
-  );
-  err.code = 'BATCH_EXHAUSTED';
-  throw err;
+  const { addrs } = chainCtx(chainId);
+  const validator = hashBasedValidator || addrs.hashBasedValidator;
+  const epoch = await readWotsEpoch(accountAddress, chainId, validator);
+  const onChainUsed = await readOnChainUsedFlags(accountAddress, chainId, validator);
+  const spentByIndex = readSpentMap(chainId, accountAddress, validator, epoch);
+  const pick = selectLeafIndex({
+    onChainUsed,
+    spentByIndex,
+    userOpHash,
+    reserveLast: !allowLastLeaf,
+  });
+  return { ...pick, epoch, validator, onChainUsed };
+}
+
+export async function getNextUnusedLeafIndex(
+  accountAddress,
+  chainId = DEFAULT_CHAIN_ID,
+  hashBasedValidator,
+  userOpHash
+) {
+  const pick = await selectWotsLeafForHash(accountAddress, chainId, hashBasedValidator, userOpHash);
+  return pick.leafIndex;
+}
+
+export async function getAvailableWotsLeaves(
+  accountAddress,
+  chainId = DEFAULT_CHAIN_ID,
+  hashBasedValidator
+) {
+  if (!accountAddress) {
+    return {
+      remaining: MAX_WOTS_LEAVES,
+      locallyBurned: 0,
+      onChainUsed: 0,
+      onChainUnused: MAX_WOTS_LEAVES,
+      epoch: 0,
+      ledgerDamaged: false,
+    };
+  }
+  const { addrs } = chainCtx(chainId);
+  const validator = hashBasedValidator || addrs.hashBasedValidator;
+  try {
+    const epoch = await readWotsEpoch(accountAddress, chainId, validator);
+    const onChainUsed = await readOnChainUsedFlags(accountAddress, chainId, validator);
+    const spentByIndex = readSpentMap(chainId, accountAddress, validator, epoch);
+    try {
+      await markOnChainWotsBatchInstalled({
+        accountAddress,
+        chainId,
+        hashBasedValidator: validator,
+      });
+    } catch {
+      /* installed flag is best-effort */
+    }
+    return { ...summarizeSpentLeaves(onChainUsed, spentByIndex), epoch, validator, ledgerDamaged: false };
+  } catch (err) {
+    if (err?.code === 'LEAF_SPEND_RECORD_FAILED') {
+      return {
+        remaining: 0,
+        locallyBurned: 0,
+        onChainUsed: 0,
+        onChainUnused: 0,
+        epoch: 0,
+        validator,
+        ledgerDamaged: true,
+      };
+    }
+    console.warn('Could not read Winternitz OTS leaf budget:', err?.message);
+    const remaining = await getOnChainRemainingSignatures(accountAddress, chainId, validator);
+    return {
+      remaining,
+      locallyBurned: 0,
+      onChainUsed: MAX_WOTS_LEAVES - remaining,
+      onChainUnused: remaining,
+      epoch: 0,
+      ledgerDamaged: false,
+    };
+  }
 }
 
 /**
@@ -533,14 +715,14 @@ export async function deploySmartAccount({
   }
 
   // Always CREATE2 with ECDSA so the address matches factory.getAddress(owner, salt)
-  // and stays the same after a later W-OTS+ switch. PQ-first create uses a different salt hash.
+  // and stays the same after a later Winternitz OTS switch. PQ-first create uses a different salt hash.
   const factoryValidator = addrs.ecdsaValidator;
   if (
     validatorAddress &&
     validatorAddress.toLowerCase() !== factoryValidator.toLowerCase()
   ) {
     console.warn(
-      'deploySmartAccount ignores a non-ECDSA initial validator so CREATE2 stays the predicted address. Switch to W-OTS+ after create.'
+      'deploySmartAccount ignores a non-ECDSA initial validator so CREATE2 stays the predicted address. Switch to Winternitz OTS after create.'
     );
   }
   const initData = encodeAbiParameters([{ type: 'address' }], [ownerAddress]);
@@ -621,12 +803,13 @@ export async function deploySmartAccount({
 /**
  * Computes canonical ERC-4337 UserOperation hash offline or via EntryPoint.
  */
-export async function computeUserOpHash(userOp, chainId = DEFAULT_CHAIN_ID) {
+export async function computeUserOpHash(userOp, chainId = DEFAULT_CHAIN_ID, entryPointAddress) {
   const { client, addrs } = chainCtx(chainId);
-  await assertEntryPointLive(chainId);
+  const ep = entryPointAddress || addrs.entryPoint;
+  await assertEntryPointLive(chainId, ep);
   try {
     return await client.readContract({
-      address: addrs.entryPoint,
+      address: ep,
       abi: EntryPointABI,
       functionName: 'getUserOpHash',
       args: [userOp],
@@ -644,37 +827,45 @@ export async function computeUserOpHash(userOp, chainId = DEFAULT_CHAIN_ID) {
  * Generates test post-quantum WOTS seeds and public key root.
  */
 export function generatePQKeyRoot(accountAddress = 'quantum_safe_entropy_key', chainId = DEFAULT_CHAIN_ID) {
-  const batch = getStoredBatch(accountAddress, 1, chainId);
-  return batch.merkleRoot;
+  const meta = readBatchMeta(accountAddress, 1, chainId);
+  if (meta?.merkleRoot) return meta.merkleRoot;
+  const seed = readExistingWotsSeed(accountAddress, 1, chainId);
+  if (!seed) {
+    const err = new Error('Unlock your quantum key with your passphrase to sign.');
+    err.code = 'SEED_LOCKED';
+    throw err;
+  }
+  return buildBatchFromSeed(seed, accountAddress, 1).merkleRoot;
 }
 
 function batchStorageKey(ownerAddress, chainId = DEFAULT_CHAIN_ID) {
   return `quantumsafe_batch_${Number(chainId)}_${ownerAddress.toLowerCase()}`;
 }
 
-async function resolveWotsSigningContext(accountAddress, ownerAddress, chainId = DEFAULT_CHAIN_ID) {
+async function resolveWotsSigningContext(accountAddress, ownerAddress, chainId = DEFAULT_CHAIN_ID, hashBasedValidator) {
   const { client, addrs } = chainCtx(chainId);
+  const validator = hashBasedValidator || addrs.hashBasedValidator;
   let expected;
   try {
     expected = await client.readContract({
-      address: addrs.hashBasedValidator,
+      address: validator,
       abi: HashBasedValidatorABI,
       functionName: 'pqPublicKeys',
       args: [accountAddress],
     });
   } catch (e) {
-    const err = new Error('Could not read the W-OTS+ public key on this smart account.');
+    const err = new Error('Could not read the Winternitz OTS public key on this smart account.');
     err.cause = e;
     throw err;
   }
   if (!expected || expected === `0x${'00'.repeat(32)}`) {
-    throw new Error('This smart account has no W-OTS+ key on-chain. Switch to W-OTS+ first.');
+    throw new Error('This smart account has no Winternitz OTS key on-chain. Switch to Winternitz OTS first.');
   }
 
-  const match = findWotsBatchForRoot(expected, [accountAddress, ownerAddress], 12, chainId);
+  const match = findWotsBatchForRoot(expected, [accountAddress, ownerAddress], MAX_WOTS_BATCH, chainId);
   if (!match) {
     const err = new Error(
-      'This browser does not have the W-OTS+ seeds that match the key on this smart account. Sends cannot be signed until those local keys are present (they were created when you first enabled W-OTS+ on this device).'
+      'This browser does not have the Winternitz OTS seeds that match the key on this smart account. Sends cannot be signed until those local keys are present (they were created when you first enabled Winternitz OTS on this device).'
     );
     err.code = 'WOTS_SEED_MISSING';
     throw err;
@@ -683,6 +874,8 @@ async function resolveWotsSigningContext(accountAddress, ownerAddress, chainId =
   if (match.seedId.toLowerCase() !== accountAddress.toLowerCase()) {
     copyWotsBatch(match.seedId, match.batchNumber, accountAddress, match.batchNumber, chainId);
   }
+  markBatchInstalled(match.seedId, match.batchNumber, chainId);
+  markBatchInstalled(accountAddress, match.batchNumber, chainId);
   if (ownerAddress) {
     localStorage.setItem(batchStorageKey(ownerAddress, chainId), String(match.batchNumber));
     if (Number(chainId) === DEFAULT_CHAIN_ID) {
@@ -692,12 +885,51 @@ async function resolveWotsSigningContext(accountAddress, ownerAddress, chainId =
   return { seedId: accountAddress, batchNumber: match.batchNumber, merkleRoot: expected };
 }
 
-async function signUserOp({ walletClient, accountAddress, ownerAddress, isPq, userOp, userOpHash, chainId = DEFAULT_CHAIN_ID }) {
+async function signUserOp({
+  walletClient,
+  accountAddress,
+  ownerAddress,
+  isPq,
+  userOp,
+  userOpHash,
+  chainId = DEFAULT_CHAIN_ID,
+  hashBasedValidator,
+  nextKeyCommitment,
+  actionName = 'action',
+  onBeforeEcdsaSign,
+}) {
   if (isPq) {
-    const ctx = await resolveWotsSigningContext(accountAddress, ownerAddress, chainId);
-    const leafIndex = await getNextUnusedLeafIndex(accountAddress, chainId);
-    userOp.signature = signWotsUserOp(ctx.seedId, ctx.batchNumber, leafIndex, userOpHash, chainId);
-    return ctx;
+    const ctx = await resolveWotsSigningContext(accountAddress, ownerAddress, chainId, hashBasedValidator);
+    const allowLastLeaf = !!nextKeyCommitment;
+    return withWotsAccountLock(chainId, accountAddress, async () => {
+      requireSessionSeed(ctx.seedId, ctx.batchNumber, chainId);
+      const pick = await selectWotsLeafForHash(accountAddress, chainId, hashBasedValidator, userOpHash, {
+        allowLastLeaf,
+      });
+      const spendArgs = {
+        chainId,
+        account: accountAddress,
+        validator: pick.validator,
+        epoch: pick.epoch,
+        leafIndex: pick.leafIndex,
+        userOpHash,
+        batchNumber: ctx.batchNumber,
+      };
+      if (pick.reused && pick.signature) {
+        userOp.signature = pick.signature;
+        return { ...ctx, leafIndex: pick.leafIndex, reused: true, epoch: pick.epoch };
+      }
+      markLeafSpent(spendArgs);
+      const signature = signWotsUserOp(ctx.seedId, ctx.batchNumber, pick.leafIndex, userOpHash, chainId, {
+        nextKeyCommitment,
+      });
+      markLeafSpent({ ...spendArgs, signature });
+      userOp.signature = signature;
+      return { ...ctx, leafIndex: pick.leafIndex, reused: false, epoch: pick.epoch };
+    });
+  }
+  if (typeof onBeforeEcdsaSign === 'function') {
+    await onBeforeEcdsaSign(actionName);
   }
   userOp.signature = await walletClient.signMessage({
     account: walletClient.account || ownerAddress,
@@ -716,6 +948,8 @@ export async function switchValidator({
   newValidator = 'pq', // 'pq' or 'ecdsa'
   usePaymaster = true,
   chainId = DEFAULT_CHAIN_ID,
+  pqBatch = null,
+  onBeforeEcdsaSign,
 }) {
   const { client, addrs } = chainCtx(chainId);
   if (!walletClient) throw new Error('Wallet not connected');
@@ -728,11 +962,18 @@ export async function switchValidator({
   if (targetIsPq === isCurrentPq) {
     const err = new Error(
       targetIsPq
-        ? 'W-OTS+ is already the active validator on this smart account.'
+        ? 'Winternitz OTS is already the active validator on this smart account.'
         : 'ECDSA is already the active validator on this smart account.'
     );
     err.code = 'ALREADY_ACTIVE';
     throw err;
+  }
+
+  if (isCurrentPq && !targetIsPq) {
+    const budget = await getAvailableWotsLeaves(accountAddress, chainId);
+    if (!budget.ledgerDamaged && budget.remaining === 1) {
+      throw lastLeafReservedError();
+    }
   }
 
   const targetValidatorAddress = targetIsPq
@@ -740,9 +981,12 @@ export async function switchValidator({
     : addrs.ecdsaValidator;
 
   let initData;
+  let preparedPq = pqBatch;
   if (newValidator === 'pq') {
-    const batch = generatePQKeyBatch(accountAddress, 1, chainId);
-    initData = encodeAbiParameters([{ type: 'bytes32' }], [batch.merkleRoot]);
+    if (!preparedPq?.merkleRoot) {
+      preparedPq = await prepareNextPqBatch({ accountAddress, ownerAddress, chainId });
+    }
+    initData = encodeAbiParameters([{ type: 'bytes32' }], [preparedPq.merkleRoot]);
   } else {
     initData = encodeAbiParameters([{ type: 'address' }], [ownerAddress]);
   }
@@ -780,6 +1024,8 @@ export async function switchValidator({
     userOp,
     userOpHash,
     chainId,
+    actionName: 'switch validator',
+    onBeforeEcdsaSign,
   });
 
   const hash = await submitHandleOps(
@@ -805,11 +1051,17 @@ export async function switchValidator({
     throw err;
   }
 
+  if (targetIsPq && preparedPq?.batchNumber) {
+    markBatchInstalled(accountAddress, preparedPq.batchNumber, chainId);
+  }
+
   return {
     txHash: hash,
     receipt,
     userOpHash,
     targetValidator: targetValidatorAddress,
+    nextBatch: preparedPq?.batchNumber || null,
+    merkleRoot: preparedPq?.merkleRoot || null,
   };
 }
 
@@ -825,6 +1077,7 @@ export async function sendTransferUserOp({
   usePaymaster = true,
   salt = 0n,
   chainId = DEFAULT_CHAIN_ID,
+  onBeforeEcdsaSign,
 }) {
   const { client, addrs, cfg } = chainCtx(chainId);
   if (!walletClient) throw new Error('Wallet not connected');
@@ -851,6 +1104,19 @@ export async function sendTransferUserOp({
   const currentValOnChain = await getActiveValidator(accountAddress, chainId);
   const isPq =
     currentValOnChain?.toLowerCase() === addrs.hashBasedValidator.toLowerCase();
+  if (isPq) {
+    const budget = await getAvailableWotsLeaves(accountAddress, chainId);
+    if (budget.ledgerDamaged) {
+      const err = new Error(
+        'The local one-time-key log is damaged; signing is paused. Refresh and try again. Do not clear this site\'s data.'
+      );
+      err.code = 'LEAF_SPEND_RECORD_FAILED';
+      throw err;
+    }
+    if (budget.remaining === 1) {
+      throw lastLeafReservedError();
+    }
+  }
   const fees = await userOpGasFees(chainId);
 
   const userOp = {
@@ -877,6 +1143,8 @@ export async function sendTransferUserOp({
     userOp,
     userOpHash,
     chainId,
+    actionName: 'send',
+    onBeforeEcdsaSign,
   });
 
   const hash = await submitHandleOps(
@@ -904,6 +1172,204 @@ export async function sendTransferUserOp({
     success: true,
     actualGasUsed,
     actualGasCost,
+  };
+}
+
+async function resolveRetiredContracts(accountAddress, chainId = DEFAULT_CHAIN_ID) {
+  const onChainEp = await getAccountEntryPoint(accountAddress, chainId);
+  return getPreviousGenerationByEntryPoint(onChainEp, chainId);
+}
+
+/**
+ * Moves native balance off an old-EntryPoint account.
+ * Uses that generation's unpacked UserOp, getUserOpHash / handleOps, and no paymaster.
+ * The account pays gas from its own balance via prefund.
+ */
+export async function estimateLegacyRescueGasBuffer(accountAddress, chainId = DEFAULT_CHAIN_ID) {
+  const { client } = chainCtx(chainId);
+  let legacy = getLegacyContractAddresses();
+  if (accountAddress) {
+    const matched = await resolveRetiredContracts(accountAddress, chainId);
+    if (matched) legacy = matched;
+  }
+  const fees = await userOpGasFees(chainId);
+  let isPq = false;
+  if (accountAddress) {
+    const currentValOnChain = await getActiveValidator(accountAddress, chainId);
+    isPq = currentValOnChain?.toLowerCase() === legacy.hashBasedValidator.toLowerCase();
+  }
+  const callGasLimit = 150000n;
+  const verificationGasLimit = isPq ? 350000n : 220000n;
+  const preVerificationGas = 60000n;
+  const requiredPrefund =
+    (callGasLimit + verificationGasLimit + preVerificationGas) * fees.maxFeePerGas;
+  let epDeposit = 0n;
+  if (accountAddress) {
+    try {
+      epDeposit = await client.readContract({
+        address: legacy.entryPoint,
+        abi: EntryPointABI,
+        functionName: 'balanceOf',
+        args: [accountAddress],
+      });
+    } catch {
+      epDeposit = 0n;
+    }
+  }
+  const missing = requiredPrefund > epDeposit ? requiredPrefund - epDeposit : 0n;
+  return missing + missing / 5n;
+}
+
+export async function rescueLegacyAccountFunds({
+  walletClient,
+  accountAddress,
+  ownerAddress,
+  destinationAddress,
+  salt = 0n,
+  allowCustomDestination = false,
+  chainId = DEFAULT_CHAIN_ID,
+  onBeforeEcdsaSign,
+}) {
+  const { client, cfg } = chainCtx(chainId);
+  if (!walletClient) throw new Error('Wallet not connected');
+
+  const dest = checksumAddress(destinationAddress);
+  if (!dest) {
+    throw new Error('Enter a valid destination address for the funds.');
+  }
+  if (!accountAddress || !isAddress(accountAddress, { strict: false })) {
+    throw new Error('No old smart account address to move funds from.');
+  }
+  if (dest.toLowerCase() === accountAddress.toLowerCase()) {
+    throw new Error('Destination cannot be the old account. Create a new account or type a different address.');
+  }
+
+  const predicted = await predictEcdsaAccountAddress(ownerAddress, salt, chainId);
+  if (!predicted) {
+    throw new Error('Could not read the new factory account address. Refresh and try again.');
+  }
+  const destIsPredicted = dest.toLowerCase() === predicted.toLowerCase();
+  if (!destIsPredicted && !allowCustomDestination) {
+    throw new Error(
+      `Destination ${dest} is not the new factory account ${predicted}. Use that address, or type a different one and confirm.`
+    );
+  }
+  if (isHashFallbackAccount(ownerAddress, dest, salt, chainId)) {
+    throw new Error(
+      `Destination ${dest} is a guessed fallback, not the factory CREATE2 account. Funds sent there cannot be spent with UserOps.`
+    );
+  }
+
+  await assertLiveSmartAccount({ ownerAddress, accountAddress, chainId });
+
+  const onChainEp = await getAccountEntryPoint(accountAddress, chainId);
+  const legacy = getPreviousGenerationByEntryPoint(onChainEp, chainId);
+  if (!legacy) {
+    throw new Error(
+      'This account is not on a previous EntryPoint, so this rescue flow does not apply. Use Send for accounts on the current EntryPoint.'
+    );
+  }
+  await assertEntryPointLive(chainId, legacy.entryPoint);
+
+  const currentValOnChain = await getActiveValidator(accountAddress, chainId);
+  const isPq = currentValOnChain?.toLowerCase() === legacy.hashBasedValidator.toLowerCase();
+  const isEcdsa = currentValOnChain?.toLowerCase() === legacy.ecdsaValidator.toLowerCase();
+  if (!isPq && !isEcdsa) {
+    throw new Error(
+      'This old account uses a validator this app cannot sign with. Connect the original owner wallet or restore the Winternitz OTS seeds used when the account was created.'
+    );
+  }
+
+  const nonce = await getNonceOrThrow(accountAddress, chainId, legacy.entryPoint);
+  const fees = await userOpGasFees(chainId);
+
+  const callGasLimit = 150000n;
+  const verificationGasLimit = isPq ? 350000n : 220000n;
+  const preVerificationGas = 60000n;
+  const requiredPrefund =
+    (callGasLimit + verificationGasLimit + preVerificationGas) * fees.maxFeePerGas;
+
+  let epDeposit = 0n;
+  try {
+    epDeposit = await client.readContract({
+      address: legacy.entryPoint,
+      abi: EntryPointABI,
+      functionName: 'balanceOf',
+      args: [accountAddress],
+    });
+  } catch {
+    epDeposit = 0n;
+  }
+
+  const missing = requiredPrefund > epDeposit ? requiredPrefund - epDeposit : 0n;
+  const gasBuffer = missing + missing / 5n; // 20% extra on what the account must prefund from native balance
+  const nativeBal = await client.getBalance({ address: accountAddress });
+  if (nativeBal <= gasBuffer) {
+    const err = new Error(
+      `Old account holds ${formatEther(nativeBal)} ${cfg.symbol}, which is too small to cover a ${formatEther(gasBuffer)} ${cfg.symbol} gas buffer and still send funds. This rescue pays gas from the old account (no paymaster).`
+    );
+    err.code = 'RESCUE_BALANCE_LOW';
+    throw err;
+  }
+
+  const sendValue = nativeBal - gasBuffer;
+
+  const execCallData = encodeFunctionData({
+    abi: QuantumSafeAccountABI,
+    functionName: 'execute',
+    args: [dest, sendValue, '0x'],
+  });
+
+  const userOp = {
+    sender: accountAddress,
+    nonce,
+    initCode: '0x',
+    callData: execCallData,
+    callGasLimit,
+    verificationGasLimit,
+    preVerificationGas,
+    ...fees,
+    paymasterAndData: '0x',
+    signature: '0x',
+  };
+
+  const userOpHash = await computeUserOpHash(userOp, chainId, legacy.entryPoint);
+  await signUserOp({
+    walletClient,
+    accountAddress,
+    ownerAddress,
+    isPq,
+    userOp,
+    userOpHash,
+    chainId,
+    hashBasedValidator: isPq ? legacy.hashBasedValidator : undefined,
+    actionName: 'move funds',
+    onBeforeEcdsaSign,
+  });
+
+  const beneficiary = walletClient.account?.address || ownerAddress;
+  const hash = await submitHandleOps(walletClient, userOp, beneficiary, chainId, legacy.entryPoint);
+
+  const receipt = await client.waitForTransactionReceipt({ hash });
+  assertMined(receipt, hash, 'Old EntryPoint.handleOps', chainId);
+  const outcome = readUserOpOutcome(receipt, userOpHash);
+  if (!outcome.found || !outcome.success) {
+    failUserOp({ hash, userOpHash, receipt, outcome });
+  }
+
+  return {
+    txHash: hash,
+    receipt,
+    userOpHash,
+    amountQms: formatEther(sendValue),
+    recipientAddress: dest,
+    fromAddress: accountAddress,
+    predictedAddress: predicted,
+    customDestination: !destIsPredicted,
+    gasBufferQms: formatEther(gasBuffer),
+    success: true,
+    actualGasUsed: Number(outcome.actualGasUsed || receipt.gasUsed),
+    actualGasCost: outcome.actualGasCost || 0n,
   };
 }
 
@@ -986,14 +1452,15 @@ export async function getStuckFallbackBalance(ownerAddress, salt = 0n, chainId =
 }
 
 /**
- * Fetches real on-chain remaining W-OTS+ signatures for an account from HashBasedValidator.
+ * Fetches real on-chain remaining Winternitz OTS signatures for an account from HashBasedValidator.
  */
-export async function getOnChainRemainingSignatures(accountAddress, chainId = DEFAULT_CHAIN_ID) {
+export async function getOnChainRemainingSignatures(accountAddress, chainId = DEFAULT_CHAIN_ID, hashBasedValidator) {
   if (!accountAddress) return 16;
   const { client, addrs } = chainCtx(chainId);
+  const validator = hashBasedValidator || addrs.hashBasedValidator;
   try {
     const remaining = await client.readContract({
-      address: addrs.hashBasedValidator,
+      address: validator,
       abi: HashBasedValidatorABI,
       functionName: 'getRemainingSignatures',
       args: [accountAddress],
@@ -1003,6 +1470,349 @@ export async function getOnChainRemainingSignatures(accountAddress, chainId = DE
     console.warn('Could not read remaining signatures on-chain:', err?.message);
     return 16;
   }
+}
+
+export function nextWotsBatchNumber(accountAddress, ownerAddress, chainId = DEFAULT_CHAIN_ID) {
+  const listed = listWotsBatches([accountAddress, ownerAddress], MAX_WOTS_BATCH, chainId);
+  let maxB = 0;
+  for (const item of listed) {
+    if (item.batchNumber > maxB) maxB = item.batchNumber;
+  }
+  return maxB + 1;
+}
+
+const PQ_ZERO_ROOT = `0x${'00'.repeat(32)}`;
+const PQ_REGISTERED_EVENT = parseAbiItem(
+  'event PQKeyRegistered(address indexed account, bytes32 indexed pkCommitment)'
+);
+const PQ_ROTATED_EVENT = parseAbiItem(
+  'event PQKeyRotated(address indexed account, bytes32 indexed oldKey, bytes32 indexed newKey)'
+);
+export const PQ_REGISTERED_TOPIC = keccak256(toBytes('PQKeyRegistered(address,bytes32)'));
+export const PQ_ROTATED_TOPIC = keccak256(toBytes('PQKeyRotated(address,bytes32,bytes32)'));
+
+function pqRootTopic(root) {
+  const hex = String(root || '').toLowerCase().replace(/^0x/, '');
+  return `0x${hex.padStart(64, '0')}`;
+}
+
+function normTopic(value) {
+  const s = String(value || '').toLowerCase().replace(/^0x/, '');
+  if (!s) return '';
+  return `0x${s.padStart(64, '0')}`;
+}
+
+function isPqZeroRoot(root) {
+  const v = String(root || '').toLowerCase();
+  return !v || v === PQ_ZERO_ROOT;
+}
+
+let explorerFetchOverride = null;
+let pqHistoryRpcOverride = null;
+
+export function setExplorerFetch(fn) {
+  explorerFetchOverride = fn || null;
+}
+
+export function setPqHistoryRpcLookup(fn) {
+  pqHistoryRpcOverride = fn || null;
+}
+
+async function readOnChainPqRoot(accountAddress, chainId, hashBasedValidator) {
+  const { client, addrs } = chainCtx(chainId);
+  const validator = hashBasedValidator || addrs.hashBasedValidator;
+  try {
+    return await client.readContract({
+      address: validator,
+      abi: HashBasedValidatorABI,
+      functionName: 'pqPublicKeys',
+      args: [accountAddress],
+    });
+  } catch {
+    return null;
+  }
+}
+
+export function pqRootSeenInExplorerLogs({ accountAddress, root, logs } = {}) {
+  if (!accountAddress || isPqZeroRoot(root)) return false;
+  const acctTopic = normTopic(getAddress(accountAddress));
+  const want = pqRootTopic(root);
+  for (const log of logs || []) {
+    const topics = log.topics || log.Topics || [];
+    const account = normTopic(topics[1]);
+    if (account !== acctTopic) continue;
+    const commitmentOrOld = normTopic(topics[2]);
+    const newKey = normTopic(topics[3]);
+    if (commitmentOrOld === want || newKey === want) return true;
+  }
+  return false;
+}
+
+export async function fetchExplorerPqRootSeen({ accountAddress, chainId, validator, root }) {
+  const { addrs, cfg } = chainCtx(chainId);
+  const api = cfg.explorerApiUrl;
+  if (!api) throw new Error('No explorer API');
+  const addr = validator || addrs.hashBasedValidator;
+  const urls = [
+    `${api}?module=logs&action=getLogs&fromBlock=0&toBlock=latest` +
+      `&address=${addr}&topic0=${PQ_REGISTERED_TOPIC}`,
+    `${api}?module=logs&action=getLogs&fromBlock=0&toBlock=latest` +
+      `&address=${addr}&topic0=${PQ_ROTATED_TOPIC}`,
+  ];
+  const bodies = await Promise.all(urls.map((url) => fetchExplorerJson(url)));
+  const logs = [];
+  for (const json of bodies) {
+    const rows = explorerRows(json);
+    if (rows.length >= 1000) {
+      throw new Error('Explorer PQ log page is truncated');
+    }
+    logs.push(...rows);
+  }
+  return pqRootSeenInExplorerLogs({ accountAddress, root, logs });
+}
+
+function pqRpcLogChunk(chainId) {
+  const id = Number(chainId);
+  if (id === QMS_CHAIN_ID) return 99n;
+  if (id === BASE_SEPOLIA_CHAIN_ID) return 199n;
+  if (id === 421614) return 10_000_000n;
+  return rpcLogChunk(chainId);
+}
+
+async function pqRootSeenViaRpc(accountAddress, chainId, root, validator) {
+  const { client, cfg } = chainCtx(chainId);
+  const latest = await client.getBlockNumber();
+  const deploy = BigInt(cfg.hashBasedValidatorDeployBlock || 0);
+  const start = deploy > latest ? 0n : deploy;
+  const chunk = pqRpcLogChunk(chainId);
+  const ranges = [];
+  for (let b = start; b <= latest; b += chunk) {
+    const to = b + chunk - 1n > latest ? latest : b + chunk - 1n;
+    ranges.push([b, to]);
+  }
+  if (ranges.length > 64) {
+    throw new Error('PQ history RPC range too large');
+  }
+  const want = String(root).toLowerCase();
+  const concurrency = 8;
+  for (let i = 0; i < ranges.length; i += concurrency) {
+    const slice = ranges.slice(i, i + concurrency);
+    const parts = await Promise.all(
+      slice.map(async ([from, to]) => {
+        const [registered, rotated] = await Promise.all([
+          client.getLogs({
+            address: validator,
+            event: PQ_REGISTERED_EVENT,
+            args: { account: accountAddress, pkCommitment: root },
+            fromBlock: from,
+            toBlock: to,
+          }),
+          client.getLogs({
+            address: validator,
+            event: PQ_ROTATED_EVENT,
+            args: { account: accountAddress },
+            fromBlock: from,
+            toBlock: to,
+          }),
+        ]);
+        if (registered.length) return true;
+        for (const log of rotated) {
+          const oldKey = String(log.args?.oldKey || '').toLowerCase();
+          const newKey = String(log.args?.newKey || '').toLowerCase();
+          if (oldKey === want || newKey === want) return true;
+        }
+        return false;
+      })
+    );
+    if (parts.some(Boolean)) return true;
+  }
+  return false;
+}
+
+/**
+ * True when this Merkle root was the current pqPublicKeys value or appeared in
+ * PQKeyRegistered / PQKeyRotated for the account. ok=false if the chain could not be read.
+ */
+export async function pqRootSeenOnChain(accountAddress, chainId, root, hashBasedValidator) {
+  if (!accountAddress || isPqZeroRoot(root)) return { ok: true, seen: false };
+  const { addrs } = chainCtx(chainId);
+  const validator = hashBasedValidator || addrs.hashBasedValidator;
+  try {
+    if (pqHistoryRpcOverride) {
+      const seen = await pqHistoryRpcOverride({
+        accountAddress,
+        chainId,
+        root,
+        validator,
+      });
+      if (typeof seen === 'boolean') return { ok: true, seen };
+      if (seen && typeof seen.seen === 'boolean') return { ok: true, seen: seen.seen };
+    } else {
+      const seen = await pqRootSeenViaRpc(accountAddress, chainId, root, validator);
+      return { ok: true, seen };
+    }
+  } catch {
+    /* range caps or a failed chunk — try explorer */
+  }
+  try {
+    const seen = await fetchExplorerPqRootSeen({
+      accountAddress,
+      chainId,
+      validator,
+      root,
+    });
+    return { ok: true, seen };
+  } catch {
+    return { ok: false, seen: false };
+  }
+}
+
+/**
+ * Local batch whose Merkle root is the live on-chain Winternitz OTS root is installed.
+ */
+export async function markOnChainWotsBatchInstalled({
+  accountAddress,
+  ownerAddress,
+  chainId = DEFAULT_CHAIN_ID,
+  hashBasedValidator,
+  installedRoot,
+} = {}) {
+  if (!accountAddress && !ownerAddress) return null;
+  let root = installedRoot;
+  if (root === undefined) {
+    if (!accountAddress) return null;
+    root = await readOnChainPqRoot(accountAddress, chainId, hashBasedValidator);
+  }
+  if (root == null || isPqZeroRoot(root)) return null;
+  const match = findWotsBatchForRoot(root, [accountAddress, ownerAddress], MAX_WOTS_BATCH, chainId);
+  if (!match) return null;
+  markBatchInstalled(match.seedId, match.batchNumber, chainId);
+  if (accountAddress && match.seedId.toLowerCase() !== String(accountAddress).toLowerCase()) {
+    markBatchInstalled(accountAddress, match.batchNumber, chainId);
+  }
+  return match;
+}
+
+/**
+ * New random encrypted Winternitz OTS batch in this browser. Call after the vault is unlocked.
+ * Reuses a prepared batch only after chain checks show it was never installed.
+ */
+export async function prepareNextPqBatch({
+  accountAddress,
+  ownerAddress,
+  chainId = DEFAULT_CHAIN_ID,
+  installedRoot,
+  historyRoots,
+  hashBasedValidator,
+} = {}) {
+  const createFresh = async () => {
+    const batchNumber = nextWotsBatchNumber(accountAddress, ownerAddress, chainId);
+    if (!getSessionSeed(accountAddress, batchNumber, chainId)) {
+      await createRandomEncryptedSeed({
+        accountAddress,
+        batchNumber,
+        chainId,
+      });
+    }
+    const batch = generatePQKeyBatch(accountAddress, batchNumber, chainId);
+    markBatchPrepared(accountAddress, batchNumber, chainId);
+    return { batchNumber, merkleRoot: batch.merkleRoot, reused: false };
+  };
+
+  let currentRoot;
+  if (installedRoot === undefined) {
+    currentRoot = await readOnChainPqRoot(accountAddress, chainId, hashBasedValidator);
+    if (currentRoot == null) return createFresh();
+  } else if (installedRoot == null) {
+    return createFresh();
+  } else {
+    currentRoot = installedRoot;
+  }
+
+  await markOnChainWotsBatchInstalled({
+    accountAddress,
+    ownerAddress,
+    chainId,
+    hashBasedValidator,
+    installedRoot: currentRoot,
+  });
+  if (Array.isArray(historyRoots) && historyRoots.length) {
+    markBatchesInstalledByRoots({
+      accountAddress,
+      ownerAddress,
+      chainId,
+      roots: historyRoots,
+    });
+  }
+
+  const existing = pickPreparedPqBatch({
+    accountAddress,
+    ownerAddress,
+    chainId,
+  });
+  if (!existing) return createFresh();
+
+  const candidateRoot = String(existing.merkleRoot || '').toLowerCase();
+  const current = String(currentRoot || '').toLowerCase();
+  if (candidateRoot && !isPqZeroRoot(current) && candidateRoot === current) {
+    markBatchInstalled(existing.seedId, existing.batchNumber, chainId);
+    if (accountAddress) markBatchInstalled(accountAddress, existing.batchNumber, chainId);
+    return createFresh();
+  }
+
+  let seenOnChain = false;
+  if (historyRoots === undefined) {
+    const check = await pqRootSeenOnChain(
+      accountAddress,
+      chainId,
+      existing.merkleRoot,
+      hashBasedValidator
+    );
+    if (!check.ok) return createFresh();
+    seenOnChain = check.seen;
+  } else if (historyRoots == null) {
+    return createFresh();
+  } else {
+    const hist = new Set(historyRoots.map((r) => String(r || '').toLowerCase()));
+    seenOnChain = hist.has(candidateRoot);
+  }
+
+  if (seenOnChain) {
+    markBatchInstalled(existing.seedId, existing.batchNumber, chainId);
+    if (accountAddress) markBatchInstalled(accountAddress, existing.batchNumber, chainId);
+    return createFresh();
+  }
+
+  if (existing.seedId.toLowerCase() !== String(accountAddress).toLowerCase()) {
+    copyWotsBatch(existing.seedId, existing.batchNumber, accountAddress, existing.batchNumber, chainId);
+  }
+  const reused = generatePQKeyBatch(accountAddress, existing.batchNumber, chainId);
+  markBatchPrepared(accountAddress, existing.batchNumber, chainId);
+  return { batchNumber: existing.batchNumber, merkleRoot: reused.merkleRoot, reused: true };
+}
+
+/**
+ * Creates the next encrypted Winternitz OTS batch in this browser (random seed).
+ * Call after the vault is unlocked, and back up before rotateKey.
+ */
+export async function prepareReseedKey({ accountAddress, ownerAddress, chainId = DEFAULT_CHAIN_ID }) {
+  const signing = await resolveWotsSigningContext(accountAddress, ownerAddress, chainId);
+  const nextBatch = chooseReseedBatchNumber(
+    signing.batchNumber,
+    accountAddress,
+    ownerAddress,
+    chainId
+  );
+  if (!getSessionSeed(accountAddress, nextBatch, chainId)) {
+    await createRandomEncryptedSeed({
+      accountAddress,
+      batchNumber: nextBatch,
+      chainId,
+    });
+  }
+  const batch = generatePQKeyBatch(accountAddress, nextBatch, chainId);
+  markBatchPrepared(accountAddress, nextBatch, chainId);
+  return { ...signing, nextBatch, merkleRoot: batch.merkleRoot };
 }
 
 /**
@@ -1025,14 +1835,13 @@ export async function reseedPQValidatorKey({
     currentValOnChain?.toLowerCase() === addrs.hashBasedValidator.toLowerCase();
   if (!isPq) {
     throw new Error(
-      'Reseed only works while W-OTS+ is the active validator. Switch to W-OTS+ first, then reseed.'
+      'Reseed only works while Winternitz OTS is the active validator. Switch to Winternitz OTS first, then reseed.'
     );
   }
 
-  const signing = await resolveWotsSigningContext(accountAddress, ownerAddress, chainId);
-  const nextBatch = signing.batchNumber + 1;
-  const batch = generatePQKeyBatch(accountAddress, nextBatch, chainId);
-  const newKeyRoot = batch.merkleRoot;
+  const prepared = await prepareReseedKey({ accountAddress, ownerAddress, chainId });
+  const nextBatch = prepared.nextBatch;
+  const newKeyRoot = prepared.merkleRoot;
 
   // rotateKey increments the on-chain epoch. setValidator/initAccount would reset epoch to 1
   // and keep usedLeaves, so old consumed keys would stay burned.
@@ -1066,8 +1875,16 @@ export async function reseedPQValidatorKey({
   await assertPaymasterCanSponsor(userOp, chainId);
 
   const userOpHash = await computeUserOpHash(userOp, chainId);
-  const leafIndex = await getNextUnusedLeafIndex(accountAddress, chainId);
-  userOp.signature = signWotsUserOp(signing.seedId, signing.batchNumber, leafIndex, userOpHash, chainId);
+  await signUserOp({
+    walletClient,
+    accountAddress,
+    ownerAddress,
+    isPq: true,
+    userOp,
+    userOpHash,
+    chainId,
+    nextKeyCommitment: newKeyRoot,
+  });
 
   const hash = await submitHandleOps(
     walletClient,
@@ -1082,6 +1899,8 @@ export async function reseedPQValidatorKey({
   if (!outcome.found || !outcome.success) {
     failUserOp({ hash, userOpHash, receipt, outcome });
   }
+
+  markBatchInstalled(accountAddress, nextBatch, chainId);
 
   return {
     txHash: hash,
@@ -1174,6 +1993,7 @@ function explorerTxHash(row) {
 }
 
 async function fetchExplorerJson(url) {
+  if (explorerFetchOverride) return explorerFetchOverride(url);
   let lastErr;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const res = await fetch(url);
@@ -1188,15 +2008,23 @@ async function fetchExplorerJson(url) {
   throw lastErr || new Error('Explorer unavailable');
 }
 
-function explorerRows(json) {
-  if (!json) return [];
-  const msg = String(json.message || json.result || '');
-  if (json.status === '0' && /too many|rate limit|notok|invalid api|missing\/invalid/i.test(msg)) {
-    throw new Error(msg.slice(0, 160));
+export function explorerRows(json) {
+  if (json == null) {
+    throw new Error('Explorer returned no result');
   }
-  if (Array.isArray(json.result)) return json.result;
-  if (json.status === '0' && /no (transaction|record|log|entry)/i.test(msg)) return [];
-  return [];
+  const status = json.status;
+  const msg = String(json.message || '');
+  const result = json.result;
+  const blob = `${msg} ${typeof result === 'string' ? result : ''}`;
+  if (status === '0' || status === 0) {
+    if (/no (transaction|record|log|entry|logs found)/i.test(blob)) return [];
+    throw new Error((msg || String(result || 'Explorer status 0')).slice(0, 160));
+  }
+  if (result == null) {
+    throw new Error('Explorer returned no result');
+  }
+  if (Array.isArray(result)) return result;
+  throw new Error((msg || 'Explorer result missing').slice(0, 160));
 }
 
 function parseExplorerUserOp(log, chainId, accountAddress) {

@@ -41,6 +41,22 @@ contract ECDSAValidator is IValidator {
         bytes32 userOpHash,
         bytes calldata signature
     ) external view override returns (uint256 validationData) {
+        return _checkSignature(account, userOpHash, signature);
+    }
+
+    function checkSignature(
+        address account,
+        bytes32 userOpHash,
+        bytes calldata signature
+    ) external view override returns (uint256 validationData) {
+        return _checkSignature(account, userOpHash, signature);
+    }
+
+    function _checkSignature(
+        address account,
+        bytes32 userOpHash,
+        bytes calldata signature
+    ) internal view returns (uint256 validationData) {
         address expectedOwner = owners[account];
         if (expectedOwner == address(0)) {
             return 1; // No owner configured

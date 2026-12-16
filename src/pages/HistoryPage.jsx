@@ -12,7 +12,11 @@ import {
   PageHead,
   shortHash,
   ActionReadyBanner,
+  AddressCopy,
+  formatBalance,
+  ErrorDetails,
 } from '../components/ui';
+import { humanizeUserError } from '../utils/userErrors';
 import { getExplorerTxUrl, getExplorerAddressUrl } from '../contracts/addresses';
 import { fetchAccountUserOps } from '../contracts/accountService';
 import {
@@ -87,12 +91,12 @@ export function ActivityRow({ item, symbol, chainId, explorerName }) {
           {item.amount ? (
             <span className="activity-amt">
               {item.type === 'send' ? '−' : item.type === 'deposit' || item.type === 'paymaster' ? '+' : ''}
-              {item.amount} {item.symbol || symbol}
+              {formatBalance(item.amount, item.symbol || symbol)}
             </span>
           ) : null}
           {item.to ? (
-            <span className="mono text-muted" title={item.to}>
-              To {shortHash(item.to, 8, 6)}
+            <span className="text-muted">
+              To <AddressCopy value={item.to} />
             </span>
           ) : null}
           {item.nonce != null ? <span className="text-muted">Nonce {item.nonce}</span> : null}
@@ -130,7 +134,7 @@ export default function HistoryPage() {
     isConnected,
     isAccountDeployed,
     smartAccountAddress,
-    shortSmartAddress,
+
     address,
     chainConfig,
     nativeSymbol,
@@ -142,7 +146,7 @@ export default function HistoryPage() {
   const [items, setItems] = useState([]);
   const [filter, setFilter] = useState('all');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
   const [scanned, setScanned] = useState(null);
   const fetchGen = useRef(0);
 
@@ -163,7 +167,7 @@ export default function HistoryPage() {
     const account = smartAccountAddress;
     const cid = chainId;
     setLoading(true);
-    setError('');
+    setError(null);
     try {
       const { items: chainItems, scannedFrom, scannedTo, source } = await fetchAccountUserOps({
         accountAddress: account,
@@ -178,7 +182,7 @@ export default function HistoryPage() {
       setScanned({ from: scannedFrom, to: scannedTo, added: chainItems.length, source });
     } catch (err) {
       if (gen !== fetchGen.current) return;
-      setError(err?.shortMessage || err?.message || 'Could not load on-chain UserOps.');
+      setError(err);
       hydrateLocal();
     } finally {
       if (gen === fetchGen.current) setLoading(false);
@@ -187,7 +191,7 @@ export default function HistoryPage() {
 
   useEffect(() => {
     setScanned(null);
-    setError('');
+    setError(null);
     hydrateLocal();
     if (isConnected && isAccountDeployed && smartAccountAddress) {
       refreshChain();
@@ -295,8 +299,7 @@ export default function HistoryPage() {
                     <span className="label">Account</span>
                     <div className="activity-stat-addr">
                       <ChainLogo chainId={chainId} size={18} />
-                      <span className="mono">{shortSmartAddress || '—'}</span>
-                      {smartAccountAddress ? <CopyButton value={smartAccountAddress} /> : null}
+                      {smartAccountAddress ? <AddressCopy value={smartAccountAddress} /> : <span className="mono">—</span>}
                     </div>
                     {smartAccountAddress ? (
                       <a
@@ -342,8 +345,9 @@ export default function HistoryPage() {
 
               {error && (
                 <div style={{ marginBottom: 16 }}>
-                  <Alert tone="warn" title="On-chain sync incomplete" onClose={() => setError('')}>
-                    {error} Local sends and deposits still show. Explorer logs are the primary source; RPC is a fallback.
+                  <Alert tone="warn" title={humanizeUserError(error).title} onClose={() => setError(null)}>
+                    <ErrorDetails error={error} />
+                    <div className="text-sm mt-8">Local sends and deposits still show. Explorer logs are the primary source; RPC is a fallback.</div>
                   </Alert>
                 </div>
               )}

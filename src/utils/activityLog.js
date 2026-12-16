@@ -180,7 +180,7 @@ export function activityTitle(item, symbol = '') {
     case 'switch':
       return item.title || 'Switched validator';
     case 'reseed':
-      return item.title || 'Reseeded W-OTS+ keys';
+      return item.title || 'Reseeded Winternitz OTS keys';
     case 'paymaster':
       return item.amount ? `Paymaster +${item.amount} ${sym}` : 'Paymaster deposit';
     default:

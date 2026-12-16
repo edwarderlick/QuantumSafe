@@ -44,7 +44,7 @@ contract QuantumSafeTest is Test {
         factory = new QuantumSafeAccountFactory(entryPoint);
         ecdsaValidator = new ECDSAValidator();
         hashValidator = new HashBasedValidator();
-        paymaster = new BasicPaymaster(entryPoint, address(this));
+        paymaster = new BasicPaymaster(entryPoint, address(this), factory);
         target = new MockTarget();
 
         // Fund paymaster deposit on entryPoint
@@ -292,7 +292,7 @@ contract QuantumSafeTest is Test {
         ops[0] = userOp;
 
         entryPoint.handleOps(ops, beneficiary);
-        assertEq(target.count(), 1, "UserOp with Merkle W-OTS+ executed");
+        assertEq(target.count(), 1, "UserOp with Merkle Winternitz OTS executed");
         assertEq(hashValidator.isLeafUsed(address(account), 0), true, "Leaf 0 marked used");
         assertEq(hashValidator.isLeafUsed(address(account), 1), false, "Leaf 1 still unused");
         assertEq(hashValidator.getRemainingSignatures(address(account)), 15, "Remaining decreased to 15");
@@ -497,5 +497,656 @@ contract QuantumSafeTest is Test {
         assertEq(hashValidator.pqPublicKeys(address(account)), nextBatchRoot, "Root atomically rotated to batch 2");
         assertEq(hashValidator.currentEpoch(address(account)), 2, "Epoch advanced to 2");
         assertEq(hashValidator.getRemainingSignatures(address(account)), 16, "Fresh batch has 16 signatures");
+    }
+
+    /// Finding 1: initCode must not let the EntryPoint call execute on a victim account.
+    function test_Finding1_InitCodeCannotDrainAccount() public {
+        QuantumSafeAccount victim = factory.createAccount(
+            address(ecdsaValidator),
+            abi.encode(ownerAddress),
+            9001
+        );
+        vm.deal(address(victim), 0.5 ether);
+        uint256 victimBal = address(victim).balance;
+
+        address mallory = makeAddr("mallory");
+        address alwaysApprove = makeAddr("alwaysApprove");
+        // Returns 32 zero bytes from every call (validateUserOp looks like success).
+        vm.etch(alwaysApprove, hex"60205ff3");
+
+        bytes memory steal = abi.encodeWithSelector(
+            QuantumSafeAccount.execute.selector,
+            mallory,
+            0.5 ether,
+            ""
+        );
+
+        UserOperation memory op;
+        op.sender = alwaysApprove;
+        op.nonce = 0;
+        op.initCode = abi.encodePacked(address(victim), steal);
+        op.callData = "";
+        op.callGasLimit = 0;
+        op.verificationGasLimit = 100000;
+        op.preVerificationGas = 21000;
+        op.maxFeePerGas = 1 gwei;
+        op.maxPriorityFeePerGas = 1 gwei;
+
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = op;
+
+        vm.expectRevert("EntryPoint: initCode must return sender");
+        entryPoint.handleOps(ops, payable(mallory));
+
+        assertEq(address(victim).balance, victimBal, "victim funds must stay");
+        assertEq(mallory.balance, 0, "attacker must not receive funds");
+    }
+
+    /// Finding 1 variant: initCode must not let the EntryPoint call setValidator.
+    function test_Finding1_InitCodeCannotTakeOverAccount() public {
+        QuantumSafeAccount victim = factory.createAccount(
+            address(ecdsaValidator),
+            abi.encode(ownerAddress),
+            9002
+        );
+        address originalValidator = victim.activeValidator();
+
+        address alwaysApprove = makeAddr("alwaysApprove2");
+        vm.etch(alwaysApprove, hex"60205ff3");
+
+        address evilValidator = makeAddr("evilValidator");
+        bytes memory takeover = abi.encodeWithSelector(
+            QuantumSafeAccount.setValidator.selector,
+            evilValidator,
+            bytes("")
+        );
+
+        UserOperation memory op;
+        op.sender = alwaysApprove;
+        op.nonce = 0;
+        op.initCode = abi.encodePacked(address(victim), takeover);
+        op.verificationGasLimit = 100000;
+        op.preVerificationGas = 21000;
+        op.maxFeePerGas = 1 gwei;
+        op.maxPriorityFeePerGas = 1 gwei;
+
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = op;
+
+        vm.expectRevert("EntryPoint: initCode must return sender");
+        entryPoint.handleOps(ops, payable(makeAddr("ben")));
+
+        assertEq(victim.activeValidator(), originalValidator, "validator must not change");
+    }
+
+    /// Finding 4: a random sender with a huge maxFeePerGas cannot empty the paymaster deposit.
+    function test_Finding4_PaymasterDepositCannotBeDrained() public {
+        uint256 depositBefore = paymaster.getDeposit();
+        assertGt(depositBefore, 0);
+
+        address mallory = makeAddr("malloryPm");
+        address alwaysApprove = makeAddr("alwaysApprovePm");
+        vm.etch(alwaysApprove, hex"60205ff3");
+
+        UserOperation memory op;
+        op.sender = alwaysApprove;
+        op.nonce = 0;
+        op.initCode = "";
+        op.callData = "";
+        op.callGasLimit = 0;
+        op.verificationGasLimit = 0;
+        op.preVerificationGas = 1;
+        op.maxFeePerGas = depositBefore;
+        op.maxPriorityFeePerGas = depositBefore;
+        op.paymasterAndData = abi.encodePacked(address(paymaster));
+
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = op;
+
+        vm.expectRevert("EntryPoint: paymaster validation failed");
+        entryPoint.handleOps(ops, payable(mallory));
+
+        assertEq(paymaster.getDeposit(), depositBefore, "paymaster deposit must stay");
+        assertEq(entryPoint.balanceOf(mallory), 0, "attacker must not be credited");
+    }
+
+    /// An account that does not pay missing funds is rejected (the old OR-check was always true).
+    function test_AccountMustActuallyPrefund() public {
+        QuantumSafeAccount account = factory.createAccount(
+            address(ecdsaValidator),
+            abi.encode(ownerAddress),
+            9003
+        );
+
+        bytes memory execCallData = abi.encodeWithSelector(
+            QuantumSafeAccount.execute.selector,
+            address(target),
+            0,
+            abi.encodeWithSelector(MockTarget.increment.selector)
+        );
+
+        UserOperation memory userOp;
+        userOp.sender = address(account);
+        userOp.nonce = entryPoint.getNonce(address(account), 0);
+        userOp.callData = execCallData;
+        userOp.callGasLimit = 100000;
+        userOp.verificationGasLimit = 150000;
+        userOp.preVerificationGas = 50000;
+        userOp.maxFeePerGas = 1 gwei;
+        userOp.maxPriorityFeePerGas = 1 gwei;
+        // No paymaster, no ETH on the account, no deposit.
+
+        bytes32 userOpHash = entryPoint.getUserOpHash(userOp);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(ownerPrivateKey, userOpHash);
+        userOp.signature = abi.encodePacked(r, s, v);
+
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = userOp;
+
+        vm.expectRevert("QuantumSafeAccount: failed to pay missing funds");
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(target.count(), 0);
+    }
+
+    /// An always-approving contract that never pays is rejected after validateUserOp.
+    function test_AlwaysApproveMustPrefund() public {
+        address alwaysApprove = makeAddr("alwaysApprovePrefund");
+        vm.etch(alwaysApprove, hex"60205ff3");
+
+        UserOperation memory op;
+        op.sender = alwaysApprove;
+        op.nonce = 0;
+        op.callGasLimit = 100000;
+        op.verificationGasLimit = 50000;
+        op.preVerificationGas = 21000;
+        op.maxFeePerGas = 1 gwei;
+        op.maxPriorityFeePerGas = 1 gwei;
+
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = op;
+
+        vm.expectRevert("EntryPoint: insufficient deposit");
+        entryPoint.handleOps(ops, beneficiary);
+    }
+
+    /// Finding 4: even a factory-made account cannot empty the deposit with a huge maxFeePerGas.
+    function test_Finding4_FactoryAccountHugeFeeCannotDrain() public {
+        uint256 depositBefore = paymaster.getDeposit();
+        QuantumSafeAccount account = factory.createAccount(
+            address(ecdsaValidator),
+            abi.encode(ownerAddress),
+            9004
+        );
+
+        UserOperation memory userOp;
+        userOp.sender = address(account);
+        userOp.nonce = entryPoint.getNonce(address(account), 0);
+        userOp.callGasLimit = 0;
+        userOp.verificationGasLimit = 0;
+        userOp.preVerificationGas = 1;
+        userOp.maxFeePerGas = depositBefore;
+        userOp.maxPriorityFeePerGas = depositBefore;
+        userOp.paymasterAndData = abi.encodePacked(address(paymaster));
+
+        bytes32 userOpHash = entryPoint.getUserOpHash(userOp);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(ownerPrivateKey, userOpHash);
+        userOp.signature = abi.encodePacked(r, s, v);
+
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = userOp;
+
+        vm.expectRevert("EntryPoint: paymaster validation failed");
+        entryPoint.handleOps(ops, payable(makeAddr("malloryFee")));
+        assertEq(paymaster.getDeposit(), depositBefore);
+    }
+
+    function test_EcdsaNativeTransfer() public {
+        QuantumSafeAccount account = factory.createAccount(
+            address(ecdsaValidator),
+            abi.encode(ownerAddress),
+            11
+        );
+        address recipient = makeAddr("ecdsaRecipient");
+        vm.deal(address(account), 1 ether);
+
+        UserOperation memory userOp;
+        userOp.sender = address(account);
+        userOp.nonce = entryPoint.getNonce(address(account), 0);
+        userOp.callData = abi.encodeWithSelector(
+            QuantumSafeAccount.execute.selector,
+            recipient,
+            0.1 ether,
+            ""
+        );
+        userOp.callGasLimit = 100000;
+        userOp.verificationGasLimit = 150000;
+        userOp.preVerificationGas = 50000;
+        userOp.maxFeePerGas = 1 gwei;
+        userOp.maxPriorityFeePerGas = 1 gwei;
+        userOp.paymasterAndData = abi.encodePacked(address(paymaster));
+
+        bytes32 userOpHash = entryPoint.getUserOpHash(userOp);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(ownerPrivateKey, userOpHash);
+        userOp.signature = abi.encodePacked(r, s, v);
+
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = userOp;
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(recipient.balance, 0.1 ether);
+        assertEq(address(account).balance, 0.9 ether);
+    }
+
+    function test_HashBasedNativeTransfer() public {
+        bytes32[67] memory seeds;
+        for (uint256 i = 0; i < 67; i++) {
+            seeds[i] = keccak256(abi.encodePacked("xfer_seed", i));
+        }
+        bytes32 pkRoot = hashValidator.computePublicKeyRoot(seeds);
+        QuantumSafeAccount account = factory.createAccount(address(hashValidator), abi.encode(pkRoot), 12);
+        address recipient = makeAddr("pqRecipient");
+        vm.deal(address(account), 1 ether);
+
+        UserOperation memory userOp;
+        userOp.sender = address(account);
+        userOp.nonce = entryPoint.getNonce(address(account), 0);
+        userOp.callData = abi.encodeWithSelector(
+            QuantumSafeAccount.execute.selector,
+            recipient,
+            0.1 ether,
+            ""
+        );
+        userOp.callGasLimit = 100000;
+        userOp.verificationGasLimit = 350000;
+        userOp.preVerificationGas = 50000;
+        userOp.maxFeePerGas = 1 gwei;
+        userOp.maxPriorityFeePerGas = 1 gwei;
+        userOp.paymasterAndData = abi.encodePacked(address(paymaster));
+
+        bytes32 userOpHash = entryPoint.getUserOpHash(userOp);
+        uint8[67] memory digits = hashValidator.computeDigits(userOpHash);
+        bytes32[67] memory sigLeaves;
+        for (uint256 i = 0; i < 67; i++) {
+            bytes32 cur = seeds[i];
+            for (uint8 step = 0; step < digits[i]; step++) {
+                cur = keccak256(abi.encodePacked(cur, uint8(i)));
+            }
+            sigLeaves[i] = cur;
+        }
+        userOp.signature = abi.encode(sigLeaves);
+
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = userOp;
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(recipient.balance, 0.1 ether);
+        assertEq(address(account).balance, 0.9 ether);
+    }
+
+    /// Legitimate factory initCode still deploys the predicted sender and runs an ECDSA UserOp.
+    function test_InitCodeDeploysFactoryAccount() public {
+        bytes memory initData = abi.encode(ownerAddress);
+        uint256 salt = 4242;
+        address predicted = factory.getAddress(address(ecdsaValidator), initData, salt);
+
+        bytes memory execCallData = abi.encodeWithSelector(
+            QuantumSafeAccount.execute.selector,
+            address(target),
+            0,
+            abi.encodeWithSelector(MockTarget.increment.selector)
+        );
+
+        UserOperation memory userOp;
+        userOp.sender = predicted;
+        userOp.nonce = 0;
+        userOp.initCode = abi.encodePacked(
+            address(factory),
+            abi.encodeCall(
+                QuantumSafeAccountFactory.createAccount,
+                (address(ecdsaValidator), initData, salt)
+            )
+        );
+        userOp.callData = execCallData;
+        userOp.callGasLimit = 100000;
+        userOp.verificationGasLimit = 200000;
+        userOp.preVerificationGas = 50000;
+        userOp.maxFeePerGas = 1 gwei;
+        userOp.maxPriorityFeePerGas = 1 gwei;
+        userOp.paymasterAndData = abi.encodePacked(address(paymaster));
+
+        bytes32 userOpHash = entryPoint.getUserOpHash(userOp);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(ownerPrivateKey, userOpHash);
+        userOp.signature = abi.encodePacked(r, s, v);
+
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = userOp;
+
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(predicted.code.length > 0, true);
+        assertTrue(factory.isAccount(predicted));
+        assertEq(target.count(), 1);
+    }
+
+    function _merkleOtsRoots() internal view returns (bytes32[16] memory otsRoots) {
+        for (uint256 k = 0; k < 16; k++) {
+            bytes32[67] memory seeds;
+            for (uint256 i = 0; i < 67; i++) {
+                seeds[i] = _getTreeSeed(k, i);
+            }
+            otsRoots[k] = hashValidator.computePublicKeyRoot(seeds);
+        }
+    }
+
+    function _deployMerkleAccount(uint256 salt) internal returns (QuantumSafeAccount account, bytes32[16] memory otsRoots) {
+        otsRoots = _merkleOtsRoots();
+        account = factory.createAccount(
+            address(hashValidator),
+            abi.encode(hashValidator.computeMerkleRoot(otsRoots)),
+            salt
+        );
+    }
+
+    function _pqUserOp(address account, bytes memory callData) internal view returns (UserOperation memory userOp) {
+        userOp.sender = account;
+        userOp.nonce = entryPoint.getNonce(account, 0);
+        userOp.callData = callData;
+        userOp.callGasLimit = 150000;
+        userOp.verificationGasLimit = 450000;
+        userOp.preVerificationGas = 50000;
+        userOp.maxFeePerGas = 1 gwei;
+        userOp.maxPriorityFeePerGas = 1 gwei;
+        userOp.paymasterAndData = abi.encodePacked(address(paymaster));
+    }
+
+    function _incrementCallData() internal view returns (bytes memory) {
+        return abi.encodeWithSelector(
+            QuantumSafeAccount.execute.selector,
+            address(target),
+            0,
+            abi.encodeWithSelector(MockTarget.increment.selector)
+        );
+    }
+
+    function _signMerkleOp(
+        UserOperation memory userOp,
+        uint256 leafIndex,
+        bytes32[16] memory otsRoots,
+        bytes32 nextCommitment
+    ) internal view {
+        bytes32 opHash = entryPoint.getUserOpHash(userOp);
+        bytes32 digest = nextCommitment == bytes32(0) ? opHash : keccak256(abi.encode(opHash, nextCommitment));
+        bytes32[67] memory sigLeaves = _signOtsLeaf(leafIndex, digest);
+        bytes32[4] memory proof = hashValidator.getMerkleProof(otsRoots, leafIndex);
+        if (nextCommitment == bytes32(0)) {
+            userOp.signature = abi.encodePacked(uint256(leafIndex), sigLeaves, proof);
+        } else {
+            userOp.signature = abi.encodePacked(uint256(leafIndex), sigLeaves, proof, nextCommitment);
+        }
+    }
+
+    function _burnMerkleLeaves(address account, bytes32[16] memory otsRoots, uint256 n) internal {
+        for (uint256 i = 0; i < n; i++) {
+            bytes32 dummy = keccak256(abi.encodePacked("burn-leaf", i));
+            bytes32[67] memory sigLeaves = _signOtsLeaf(i, dummy);
+            bytes32[4] memory proof = hashValidator.getMerkleProof(otsRoots, i);
+            bytes memory sig = abi.encodePacked(uint256(i), sigLeaves, proof);
+            vm.prank(account);
+            uint256 vd = hashValidator.validateSignature(account, dummy, sig);
+            require(vd == 0, "leaf burn failed");
+        }
+    }
+
+    /// Finding 5: a normal transfer still works while 2 or more leaves remain.
+    function test_Finding5_TransferWithTwoLeavesLeft() public {
+        (QuantumSafeAccount account, bytes32[16] memory otsRoots) = _deployMerkleAccount(5001);
+        _burnMerkleLeaves(address(account), otsRoots, 14);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 2);
+
+        UserOperation memory userOp = _pqUserOp(address(account), _incrementCallData());
+        _signMerkleOp(userOp, 14, otsRoots, bytes32(0));
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = userOp;
+        entryPoint.handleOps(ops, beneficiary);
+
+        assertEq(target.count(), 1);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 1);
+        assertEq(hashValidator.isLeafUsed(address(account), 14), true);
+    }
+
+    /// Finding 5: the last unused leaf cannot sign a normal transfer.
+    function test_Finding5_LastLeafNormalTransferFails() public {
+        (QuantumSafeAccount account, bytes32[16] memory otsRoots) = _deployMerkleAccount(5002);
+        _burnMerkleLeaves(address(account), otsRoots, 15);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 1);
+
+        UserOperation memory userOp = _pqUserOp(address(account), _incrementCallData());
+        _signMerkleOp(userOp, 15, otsRoots, bytes32(0));
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = userOp;
+
+        vm.expectRevert("EntryPoint: account validation failed");
+        entryPoint.handleOps(ops, beneficiary);
+
+        assertEq(target.count(), 0);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 1);
+        assertEq(hashValidator.isLeafUsed(address(account), 15), false);
+    }
+
+    /// Finding 5: the last unused leaf can install the next batch via nextKeyCommitment.
+    function test_Finding5_LastLeafRotationSucceeds() public {
+        (QuantumSafeAccount account, bytes32[16] memory otsRoots) = _deployMerkleAccount(5003);
+        _burnMerkleLeaves(address(account), otsRoots, 15);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 1);
+        bytes32 oldRoot = hashValidator.pqPublicKeys(address(account));
+        bytes32 nextRoot = keccak256("finding5_batch_2");
+
+        UserOperation memory userOp = _pqUserOp(address(account), _incrementCallData());
+        _signMerkleOp(userOp, 15, otsRoots, nextRoot);
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = userOp;
+        entryPoint.handleOps(ops, beneficiary);
+
+        assertEq(target.count(), 1);
+        assertEq(hashValidator.pqPublicKeys(address(account)), nextRoot);
+        assertEq(hashValidator.currentEpoch(address(account)), 2);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 16);
+        assertEq(hashValidator.isLeafUsed(address(account), 15), false, "leaf 15 of epoch 1; epoch 2 is fresh");
+        assertTrue(oldRoot != nextRoot);
+    }
+
+    /// Finding 5: with 2 leaves left, switching to ECDSA still works (uses one leaf, not the last).
+    function test_Finding5_SwitchToEcdsaWithTwoLeavesLeft() public {
+        (QuantumSafeAccount account, bytes32[16] memory otsRoots) = _deployMerkleAccount(5004);
+        _burnMerkleLeaves(address(account), otsRoots, 14);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 2);
+
+        bytes memory switchCall = abi.encodeWithSelector(
+            QuantumSafeAccount.setValidator.selector,
+            address(ecdsaValidator),
+            abi.encode(ownerAddress)
+        );
+        UserOperation memory userOp = _pqUserOp(address(account), switchCall);
+        userOp.callGasLimit = 200000;
+        _signMerkleOp(userOp, 14, otsRoots, bytes32(0));
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = userOp;
+        entryPoint.handleOps(ops, beneficiary);
+
+        assertEq(account.activeValidator(), address(ecdsaValidator));
+        assertEq(ecdsaValidator.owners(address(account)), ownerAddress);
+    }
+
+    function _merkleOtsRootsTagged(bytes32 tag) internal view returns (bytes32[16] memory otsRoots) {
+        for (uint256 k = 0; k < 16; k++) {
+            bytes32[67] memory seeds;
+            for (uint256 i = 0; i < 67; i++) {
+                seeds[i] = keccak256(abi.encodePacked("tree_seed", tag, k, i));
+            }
+            otsRoots[k] = hashValidator.computePublicKeyRoot(seeds);
+        }
+    }
+
+    function _signOtsLeafTagged(bytes32 tag, uint256 leafIndex, bytes32 opHash) internal view returns (bytes32[67] memory sigLeaves) {
+        uint8[67] memory digits = hashValidator.computeDigits(opHash);
+        for (uint256 i = 0; i < 67; i++) {
+            bytes32 cur = keccak256(abi.encodePacked("tree_seed", tag, leafIndex, i));
+            for (uint8 s = 0; s < digits[i]; s++) {
+                cur = keccak256(abi.encodePacked(cur, uint8(i)));
+            }
+            sigLeaves[i] = cur;
+        }
+    }
+
+    function _signMerkleOpTagged(
+        UserOperation memory userOp,
+        uint256 leafIndex,
+        bytes32[16] memory otsRoots,
+        bytes32 nextCommitment,
+        bytes32 tag
+    ) internal view {
+        bytes32 opHash = entryPoint.getUserOpHash(userOp);
+        bytes32 digest = nextCommitment == bytes32(0) ? opHash : keccak256(abi.encode(opHash, nextCommitment));
+        bytes32[67] memory sigLeaves = _signOtsLeafTagged(tag, leafIndex, digest);
+        bytes32[4] memory proof = hashValidator.getMerkleProof(otsRoots, leafIndex);
+        if (nextCommitment == bytes32(0)) {
+            userOp.signature = abi.encodePacked(uint256(leafIndex), sigLeaves, proof);
+        } else {
+            userOp.signature = abi.encodePacked(uint256(leafIndex), sigLeaves, proof, nextCommitment);
+        }
+    }
+
+    function _burnAllExcept(address account, bytes32[16] memory otsRoots, uint256 keep) internal {
+        for (uint256 i = 0; i < 16; i++) {
+            if (i == keep) continue;
+            bytes32 dummy = keccak256(abi.encodePacked("burn-except", i, keep));
+            bytes32[67] memory sigLeaves = _signOtsLeaf(i, dummy);
+            bytes32[4] memory proof = hashValidator.getMerkleProof(otsRoots, i);
+            bytes memory sig = abi.encodePacked(uint256(i), sigLeaves, proof);
+            vm.prank(account);
+            uint256 vd = hashValidator.validateSignature(account, dummy, sig);
+            require(vd == 0, "leaf burn failed");
+        }
+    }
+
+    function _signEcdsaOp(UserOperation memory userOp) internal view {
+        bytes32 opHash = entryPoint.getUserOpHash(userOp);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(ownerPrivateKey, opHash);
+        userOp.signature = abi.encodePacked(r, s, v);
+    }
+
+    /// Finding 5: last unused key need not be index 15.
+    function test_Finding5_LastUnusedKeyNeedNotBeIndex15() public {
+        (QuantumSafeAccount account, bytes32[16] memory otsRoots) = _deployMerkleAccount(5005);
+        _burnAllExcept(address(account), otsRoots, 3);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 1);
+        assertEq(hashValidator.isLeafUsed(address(account), 3), false);
+
+        UserOperation memory failOp = _pqUserOp(address(account), _incrementCallData());
+        _signMerkleOp(failOp, 3, otsRoots, bytes32(0));
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = failOp;
+        vm.expectRevert("EntryPoint: account validation failed");
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(target.count(), 0);
+
+        bytes32 nextRoot = keccak256("finding5_not_index_15");
+        UserOperation memory rotOp = _pqUserOp(address(account), _incrementCallData());
+        _signMerkleOp(rotOp, 3, otsRoots, nextRoot);
+        ops[0] = rotOp;
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(target.count(), 1);
+        assertEq(hashValidator.pqPublicKeys(address(account)), nextRoot);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 16);
+    }
+
+    /// Finding 5: rotating onto the current root is rejected so old keys stay spent.
+    function test_Finding5_SameRootNextCommitmentRejected() public {
+        (QuantumSafeAccount account, bytes32[16] memory otsRoots) = _deployMerkleAccount(5006);
+        bytes32 currentRoot = hashValidator.pqPublicKeys(address(account));
+
+        UserOperation memory userOp = _pqUserOp(address(account), _incrementCallData());
+        _signMerkleOp(userOp, 0, otsRoots, currentRoot);
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = userOp;
+        vm.expectRevert("EntryPoint: account validation failed");
+        entryPoint.handleOps(ops, beneficiary);
+
+        assertEq(hashValidator.pqPublicKeys(address(account)), currentRoot);
+        assertEq(hashValidator.currentEpoch(address(account)), 1);
+        assertEq(hashValidator.isLeafUsed(address(account), 0), false);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 16);
+    }
+
+    /// Finding 5: last-key reseed, switch to ECDSA, switch back to a new Winternitz OTS batch.
+    function test_Finding5_ReseedThenEcdsaThenWotsGivesFreshKeys() public {
+        (QuantumSafeAccount account, bytes32[16] memory otsRoots1) = _deployMerkleAccount(5007);
+        _burnMerkleLeaves(address(account), otsRoots1, 15);
+
+        bytes32 tag2 = keccak256("finding5_tree2");
+        bytes32[16] memory otsRoots2 = _merkleOtsRootsTagged(tag2);
+        bytes32 merkle2 = hashValidator.computeMerkleRoot(otsRoots2);
+
+        UserOperation memory reseedOp = _pqUserOp(address(account), _incrementCallData());
+        _signMerkleOp(reseedOp, 15, otsRoots1, merkle2);
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = reseedOp;
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(hashValidator.currentEpoch(address(account)), 2);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 16);
+
+        bytes memory toEcdsa = abi.encodeWithSelector(
+            QuantumSafeAccount.setValidator.selector,
+            address(ecdsaValidator),
+            abi.encode(ownerAddress)
+        );
+        UserOperation memory ecdsaOp = _pqUserOp(address(account), toEcdsa);
+        ecdsaOp.callGasLimit = 200000;
+        _signMerkleOpTagged(ecdsaOp, 0, otsRoots2, bytes32(0), tag2);
+        ops[0] = ecdsaOp;
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(account.activeValidator(), address(ecdsaValidator));
+
+        bytes32 tag3 = keccak256("finding5_tree3");
+        bytes32[16] memory otsRoots3 = _merkleOtsRootsTagged(tag3);
+        bytes32 merkle3 = hashValidator.computeMerkleRoot(otsRoots3);
+        bytes memory toWots = abi.encodeWithSelector(
+            QuantumSafeAccount.setValidator.selector,
+            address(hashValidator),
+            abi.encode(merkle3)
+        );
+        UserOperation memory wotsOp = _pqUserOp(address(account), toWots);
+        wotsOp.callGasLimit = 200000;
+        wotsOp.verificationGasLimit = 200000;
+        _signEcdsaOp(wotsOp);
+        ops[0] = wotsOp;
+        entryPoint.handleOps(ops, beneficiary);
+
+        assertEq(account.activeValidator(), address(hashValidator));
+        assertEq(hashValidator.pqPublicKeys(address(account)), merkle3);
+        assertEq(hashValidator.currentEpoch(address(account)), 3);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 16);
+
+        UserOperation memory xfer = _pqUserOp(address(account), _incrementCallData());
+        _signMerkleOpTagged(xfer, 0, otsRoots3, bytes32(0), tag3);
+        ops[0] = xfer;
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(target.count(), 2);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 15);
+    }
+
+    /// Finding 6: EIP-1271 must return the magic value for a valid Winternitz signature
+    /// without marking the leaf used (staticcall / checkSignature).
+    function test_IsValidSignatureReturnsErc1271MagicForWinternitz() public {
+        (QuantumSafeAccount account, bytes32[16] memory otsRoots) = _deployMerkleAccount(1271);
+        bytes32 hash = keccak256("eip1271-winternitz");
+        bytes32[67] memory sigLeaves = _signOtsLeaf(0, hash);
+        bytes32[4] memory proof = hashValidator.getMerkleProof(otsRoots, 0);
+        bytes memory signature = abi.encodePacked(uint256(0), sigLeaves, proof);
+
+        bytes4 magic = account.isValidSignature(hash, signature);
+        assertEq(magic, bytes4(0x1626ba7e), "ERC-1271 magic for a valid Winternitz signature");
+        assertEq(hashValidator.isLeafUsed(address(account), 0), false, "view check must not consume the leaf");
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 16);
+
+        bytes memory bad = abi.encodePacked(uint256(1), sigLeaves, proof);
+        assertEq(account.isValidSignature(hash, bad), bytes4(0xffffffff), "invalid signature is not magic");
     }
 }

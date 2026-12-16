@@ -11,6 +11,11 @@ fs_permissions = [{ access = "read-write", path = "./" }]
 
 [rpc_endpoints]
 qms = "https://rpc.testnet.qms.finance"
+base_sepolia = "https://sepolia.base.org"
+arbitrum_sepolia = "https://sepolia-rollup.arbitrum.io/rpc"
 
 [etherscan]
-qms = { key = "not-needed", url = "https://testnet.qmsscan.io/api" }
+# QMSScan is Blockscout. forge script --verify uses Etherscan here; verify QMS with --verifier blockscout instead.
+qms = { key = "not-needed", url = "https://testnet.qmsscan.io/api", chain = 19480 }
+base_sepolia = { key = "${ETHERSCAN_API_KEY}", chain = 84532 }
+arbitrum_sepolia = { key = "${ETHERSCAN_API_KEY}", chain = 421614 }

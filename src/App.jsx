@@ -1,17 +1,18 @@
-import React, { useEffect } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { Routes, Route, useLocation, Navigate } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import LandingPage from './pages/LandingPage';
-import ConnectWalletPage from './pages/ConnectWalletPage';
-import DashboardPage from './pages/DashboardPage';
-import CreateAccountPage from './pages/CreateAccountPage';
-import ValidatorSwitchPage from './pages/ValidatorSwitchPage';
-import SendTransferPage from './pages/SendTransferPage';
-import SettingsPage from './pages/SettingsPage';
-import HistoryPage from './pages/HistoryPage';
 import WalletModal from './components/WalletModal';
 import { NavBar, Footer } from './components/Layout';
 import { SiteAura } from './components/Atmosphere';
+
+const ConnectWalletPage = lazy(() => import('./pages/ConnectWalletPage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const CreateAccountPage = lazy(() => import('./pages/CreateAccountPage'));
+const ValidatorSwitchPage = lazy(() => import('./pages/ValidatorSwitchPage'));
+const SendTransferPage = lazy(() => import('./pages/SendTransferPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const HistoryPage = lazy(() => import('./pages/HistoryPage'));
 
 function ScrollOnNav() {
   const { pathname, hash } = useLocation();
@@ -37,23 +38,25 @@ export default function App() {
         <NavBar />
         <main className="qs-main" id="main">
           <ScrollOnNav />
-          <Routes>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/landing" element={<LandingPage />} />
-            <Route path="/connect-wallet" element={<ConnectWalletPage />} />
-            <Route path="/connect" element={<ConnectWalletPage />} />
-            <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/create-account" element={<CreateAccountPage />} />
-            <Route path="/validator-switch" element={<ValidatorSwitchPage />} />
-            <Route path="/switch-validator" element={<ValidatorSwitchPage />} />
-            <Route path="/security" element={<ValidatorSwitchPage />} />
-            <Route path="/send-transfer" element={<SendTransferPage />} />
-            <Route path="/send" element={<SendTransferPage />} />
-            <Route path="/history" element={<HistoryPage />} />
-            <Route path="/activity" element={<HistoryPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          <Suspense fallback={<div className="route-fallback" aria-hidden="true" />}>
+            <Routes>
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/landing" element={<LandingPage />} />
+              <Route path="/connect-wallet" element={<ConnectWalletPage />} />
+              <Route path="/connect" element={<ConnectWalletPage />} />
+              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/create-account" element={<CreateAccountPage />} />
+              <Route path="/validator-switch" element={<ValidatorSwitchPage />} />
+              <Route path="/switch-validator" element={<ValidatorSwitchPage />} />
+              <Route path="/security" element={<ValidatorSwitchPage />} />
+              <Route path="/send-transfer" element={<SendTransferPage />} />
+              <Route path="/send" element={<SendTransferPage />} />
+              <Route path="/history" element={<HistoryPage />} />
+              <Route path="/activity" element={<HistoryPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
         </main>
         <Footer />
       </div>

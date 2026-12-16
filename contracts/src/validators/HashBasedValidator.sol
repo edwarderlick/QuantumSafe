@@ -7,7 +7,7 @@ import "../interfaces/IValidator.sol";
  * @title HashBasedValidator
  * @notice Post-quantum hash-based signature validator for QuantumSafe smart accounts.
  *
- * Implements Winternitz One-Time Signatures (WOTS+) arranged in a 16-leaf Merkle Tree
+ * Implements Winternitz One-Time Signatures arranged in a 16-leaf Merkle Tree
  * (depth 4) over keccak256 hash chains.
  *
  * Hash-based cryptography relies solely on the collision and preimage resistance of
@@ -15,7 +15,7 @@ import "../interfaces/IValidator.sol";
  * against Shor's quantum algorithm.
  *
  * Security Model & One-Time Enforcement:
- * 1. An account registers a 32-byte Merkle Root representing a batch of 16 W-OTS+ keys.
+ * 1. An account registers a 32-byte Merkle Root representing a batch of 16 Winternitz OTS keys.
  * 2. Each UserOperation signature consumes exactly one leaf index (0..15).
  * 3. On-chain state (usedLeaves) tracks key consumption. Any attempt to reuse a consumed
  *    key is rejected on-chain, preventing Winternitz key-leakage attacks.
@@ -25,6 +25,11 @@ import "../interfaces/IValidator.sol";
  *    bound into the signed digest `keccak256(abi.encode(userOpHash, nextCommitment))`
  *    to prevent mempool tampering/hijacking.
  * 6. Reseeding/rotating to a new key batch increments the account epoch and resets the counter to 16.
+ * 7. Last-leaf reserve (16-leaf Merkle batches): the last unused leaf of the current epoch
+ *    is accepted only when `nextKeyCommitment` is attached. A normal transfer cannot spend it,
+ *    so rotation always remains possible. Switching the account to ECDSA is a UserOp without
+ *    `nextKeyCommitment`, so it must happen while 2 or more leaves remain. If only one leaf
+ *    is left, rotate first (that last leaf installs the next batch), then switch.
  */
 contract HashBasedValidator is IValidator {
     uint256 public constant DIGIT_COUNT = 67; // 64 message nibbles + 3 checksum nibbles
@@ -62,8 +67,12 @@ contract HashBasedValidator is IValidator {
         require(msg.sender == account, "HashBasedValidator: caller must be account");
         bytes32 pkCommitment = abi.decode(initData, (bytes32));
         require(pkCommitment != bytes32(0), "HashBasedValidator: invalid commitment");
+        bytes32 oldKey = pqPublicKeys[account];
+        require(pkCommitment != oldKey, "HashBasedValidator: reuse old root");
         pqPublicKeys[account] = pkCommitment;
-        currentEpoch[account] = 1;
+        // Keep usedLeaves of prior epochs. A new epoch starts with 16 unused keys.
+        uint256 epoch = currentEpoch[account];
+        currentEpoch[account] = epoch == 0 ? 1 : epoch + 1;
         emit PQKeyRegistered(account, pkCommitment);
     }
 
@@ -74,13 +83,18 @@ contract HashBasedValidator is IValidator {
     function rotateKey(bytes32 newKeyCommitment) external {
         require(newKeyCommitment != bytes32(0), "HashBasedValidator: zero key");
         bytes32 oldKey = pqPublicKeys[msg.sender];
+        // After an atomic nextKeyCommitment rotation, execute(rotateKey) is a no-op
+        // so the epoch is not incremented twice.
+        if (oldKey == newKeyCommitment) {
+            return;
+        }
         pqPublicKeys[msg.sender] = newKeyCommitment;
         currentEpoch[msg.sender]++;
         emit PQKeyRotated(msg.sender, oldKey, newKeyCommitment);
     }
 
     /**
-     * @notice Validates a Winternitz OTS post-quantum signature and records on-chain consumption.
+     * @notice Validates a Winternitz OTS signature and records on-chain consumption.
      * @dev Strictly enforces `msg.sender == account` to prevent front-running signature griefing.
      */
     function validateSignature(
@@ -88,98 +102,122 @@ contract HashBasedValidator is IValidator {
         bytes32 userOpHash,
         bytes calldata signature
     ) external override returns (uint256 validationData) {
-        // Enforce caller authorization: only the smart account itself may trigger signature validation
         require(msg.sender == account, "HashBasedValidator: caller must be account");
 
         bytes32 expectedPk = pqPublicKeys[account];
         if (expectedPk == bytes32(0)) {
-            return 1; // Account has no registered PQ key
-        }
-
-        // Format 1: Single OTS Key Mode (exactly 2144 bytes = 67 * 32 bytes)
-        if (signature.length == 2144) {
-            return _validateSingleMode(account, expectedPk, userOpHash, signature);
-        }
-
-        // Format 2: Merkle Tree Batch Mode (>= 2304 bytes)
-        if (signature.length >= 2304) {
-            return _validateMerkleMode(account, expectedPk, userOpHash, signature);
-        }
-
-        // Invalid signature format (32-byte test shortcut has been removed)
-        return 1;
-    }
-
-    function _validateSingleMode(
-        address account,
-        bytes32 expectedPk,
-        bytes32 userOpHash,
-        bytes calldata signature
-    ) internal returns (uint256) {
-        uint256 epoch = currentEpoch[account];
-        if (usedLeaves[account][epoch][0]) {
-            return 1; // Key already consumed!
-        }
-
-        bytes32 otsLeaf = _recoverOtsLeaf(signature, userOpHash);
-        if (otsLeaf != expectedPk) {
-            return 1; // Signature invalid
-        }
-
-        usedLeaves[account][epoch][0] = true;
-        totalConsumed[account]++;
-        emit OTSKeyConsumed(account, epoch, 0, 0);
-        return 0; // Success
-    }
-
-    function _validateMerkleMode(
-        address account,
-        bytes32 expectedPk,
-        bytes32 userOpHash,
-        bytes calldata signature
-    ) internal returns (uint256) {
-        uint256 leafIndex = abi.decode(signature[0:32], (uint256));
-        if (leafIndex >= MAX_KEYS) {
             return 1;
         }
 
-        uint256 epoch = currentEpoch[account];
-        if (usedLeaves[account][epoch][leafIndex]) {
-            return 1; // Key already consumed!
+        if (signature.length == 2144) {
+            uint256 epoch = currentEpoch[account];
+            if (_previewSingleMode(account, expectedPk, epoch, userOpHash, signature) != 0) {
+                return 1;
+            }
+            usedLeaves[account][epoch][0] = true;
+            totalConsumed[account]++;
+            emit OTSKeyConsumed(account, epoch, 0, 0);
+            return 0;
         }
 
-        // Check if nextKeyCommitment is present for atomic root rotation
+        if (signature.length >= 2304) {
+            (uint256 vd, uint256 leafIndex, bytes32 nextCommitment, uint256 epoch) =
+                _previewMerkleMode(account, expectedPk, userOpHash, signature);
+            if (vd != 0) {
+                return vd;
+            }
+            usedLeaves[account][epoch][leafIndex] = true;
+            totalConsumed[account]++;
+            emit OTSKeyConsumed(account, epoch, leafIndex, _getRemaining(account, epoch));
+            if (nextCommitment != bytes32(0)) {
+                pqPublicKeys[account] = nextCommitment;
+                currentEpoch[account] = epoch + 1;
+                emit PQKeyRotated(account, expectedPk, nextCommitment);
+            }
+            return 0;
+        }
+
+        return 1;
+    }
+
+    /**
+     * @notice Read-only Winternitz OTS check. Does not mark a leaf used (EIP-1271 / staticcall).
+     */
+    function checkSignature(
+        address account,
+        bytes32 userOpHash,
+        bytes calldata signature
+    ) external view override returns (uint256 validationData) {
+        bytes32 expectedPk = pqPublicKeys[account];
+        if (expectedPk == bytes32(0)) {
+            return 1;
+        }
+        if (signature.length == 2144) {
+            return _previewSingleMode(account, expectedPk, currentEpoch[account], userOpHash, signature);
+        }
+        if (signature.length >= 2304) {
+            (uint256 vd, , , ) = _previewMerkleMode(account, expectedPk, userOpHash, signature);
+            return vd;
+        }
+        return 1;
+    }
+
+    function _previewSingleMode(
+        address account,
+        bytes32 expectedPk,
+        uint256 epoch,
+        bytes32 userOpHash,
+        bytes calldata signature
+    ) internal view returns (uint256) {
+        if (usedLeaves[account][epoch][0]) {
+            return 1;
+        }
+        bytes32 otsLeaf = _recoverOtsLeaf(signature, userOpHash);
+        if (otsLeaf != expectedPk) {
+            return 1;
+        }
+        return 0;
+    }
+
+    function _previewMerkleMode(
+        address account,
+        bytes32 expectedPk,
+        bytes32 userOpHash,
+        bytes calldata signature
+    ) internal view returns (uint256 vd, uint256 leafIndex, bytes32 nextCommitment, uint256 epoch) {
+        leafIndex = abi.decode(signature[0:32], (uint256));
+        if (leafIndex >= MAX_KEYS) {
+            return (1, leafIndex, bytes32(0), 0);
+        }
+
+        epoch = currentEpoch[account];
+        if (usedLeaves[account][epoch][leafIndex]) {
+            return (1, leafIndex, bytes32(0), epoch);
+        }
+
         bytes32 messageToVerify = userOpHash;
-        bytes32 nextCommitment = bytes32(0);
+        nextCommitment = bytes32(0);
 
         if (signature.length >= 2336) {
             nextCommitment = bytes32(signature[2304:2336]);
             if (nextCommitment != bytes32(0)) {
-                // Cryptographically bind nextCommitment into the signed digest!
-                // An attacker cannot alter or inject nextCommitment without invalidating the W-OTS+ signature.
+                if (nextCommitment == expectedPk) {
+                    return (1, leafIndex, bytes32(0), epoch);
+                }
                 messageToVerify = keccak256(abi.encode(userOpHash, nextCommitment));
             }
         }
 
+        if (_getRemaining(account, epoch) == 1 && nextCommitment == bytes32(0)) {
+            return (1, leafIndex, bytes32(0), epoch);
+        }
+
         bytes32 otsLeaf = _recoverOtsLeaf(signature[32:2176], messageToVerify);
         bytes32 calculatedRoot = _calculateMerkleRoot(signature[2176:2304], otsLeaf, leafIndex);
-
         if (calculatedRoot != expectedPk) {
-            return 1;
+            return (1, leafIndex, bytes32(0), epoch);
         }
-
-        usedLeaves[account][epoch][leafIndex] = true;
-        totalConsumed[account]++;
-
-        emit OTSKeyConsumed(account, epoch, leafIndex, _getRemaining(account, epoch));
-
-        if (nextCommitment != bytes32(0)) {
-            pqPublicKeys[account] = nextCommitment;
-            currentEpoch[account] = epoch + 1;
-            emit PQKeyRotated(account, expectedPk, nextCommitment);
-        }
-
-        return 0; // Success
+        return (0, leafIndex, nextCommitment, epoch);
     }
 
     function _calculateMerkleRoot(
@@ -199,7 +237,7 @@ contract HashBasedValidator is IValidator {
     }
 
     /**
-     * @notice Reconstructs the WOTS+ public key leaf from revealed preimages and message hash.
+     * @notice Reconstructs the Winternitz OTS public key leaf from revealed preimages and message hash.
      */
     function _recoverOtsLeaf(
         bytes calldata sigData,
@@ -284,7 +322,7 @@ contract HashBasedValidator is IValidator {
     }
 
     /**
-     * @notice Helper to compute a depth-4 Merkle Root over 16 W-OTS+ public key leaves.
+     * @notice Helper to compute a depth-4 Merkle Root over 16 Winternitz OTS public key leaves.
      */
     function computeMerkleRoot(bytes32[16] calldata leaves) external pure returns (bytes32) {
         bytes32[8] memory l1;

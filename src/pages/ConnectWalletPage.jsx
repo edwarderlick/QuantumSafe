@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
-import { Alert, Button, Icon, SetupStepper, Badge, WalletLogo, WalletLogoRow, LiveNet, detectInjectedWallet } from '../components/ui';
+import { Alert, Button, Icon, SetupStepper, Badge, WalletLogo, WalletLogoRow, LiveNet, detectInjectedWallet, AddressCopy, ErrorDetails } from '../components/ui';
+import { humanizeUserError } from '../utils/userErrors';
 import { motion } from 'framer-motion';
 import { Stagger, StaggerItem, QuantumLoader, EASE } from '../motion';
 import { PageAura } from '../components/Atmosphere';
@@ -10,34 +11,36 @@ import { PageAura } from '../components/Atmosphere';
 export default function ConnectWalletPage() {
   const navigate = useNavigate();
   const wallet = useWallet();
-  const { isConnected, isConnecting, shortAddress, address, connectBrowser, connectWalletConnect, disconnect } = wallet;
+  const { isConnected, isConnecting, address, connectBrowser, connectWalletConnect, disconnect, nextSetupPath, isAccountStateLoading } = wallet;
   const [errorMsg, setErrorMsg] = useState('');
+  const [errorObj, setErrorObj] = useState(null);
   const [activeRelay, setActiveRelay] = useState('');
   const injected = detectInjectedWallet();
 
-  // If already connected, auto-navigate to Dashboard
   useEffect(() => {
-    if (isConnected) {
+    if (isConnected && !isAccountStateLoading) {
       const timer = setTimeout(() => {
-        navigate('/dashboard');
+        navigate(nextSetupPath || '/create-account');
       }, 500);
       return () => clearTimeout(timer);
     }
-  }, [isConnected, navigate]);
+  }, [isConnected, isAccountStateLoading, navigate, nextSetupPath]);
 
   const handleConnectBrowser = async (providerLabel) => {
     setErrorMsg('');
+    setErrorObj(null);
     setActiveRelay(providerLabel);
     try {
       await connectBrowser();
-      navigate('/dashboard');
     } catch (err) {
       console.error('Browser connection failed:', err);
-      const msg = err?.message || 'Connection failed or rejected.';
+      const info = humanizeUserError(err);
+      const msg = err?.message || info.message;
       if (msg.includes('No browser wallet') || msg.includes('not detected')) {
         setErrorMsg('No browser extension (MetaMask/Rabby) found. Click below to use WalletConnect QR code on your mobile wallet.');
       } else {
-        setErrorMsg(msg);
+        setErrorObj(err);
+        setErrorMsg(info.message);
       }
     } finally {
       setActiveRelay('');
@@ -46,13 +49,15 @@ export default function ConnectWalletPage() {
 
   const handleConnectWalletConnect = async () => {
     setErrorMsg('');
+    setErrorObj(null);
     setActiveRelay('WalletConnect');
     try {
       await connectWalletConnect();
-      navigate('/dashboard');
     } catch (err) {
       console.error('WalletConnect failed:', err);
-      setErrorMsg(err?.message || 'WalletConnect session cancelled or rejected.');
+      const info = humanizeUserError(err);
+      setErrorObj(err);
+      setErrorMsg(info.message);
     } finally {
       setActiveRelay('');
     }
@@ -95,8 +100,7 @@ export default function ConnectWalletPage() {
             {isConnected && (
               <div className="mt-16">
                 <Alert tone="success" title="Connected">
-                  <span className="mono">{shortAddress}</span> <span className="text-xs mono break">({address})</span>. Taking you to your
-                  dashboard…{' '}
+                  <AddressCopy value={address} />. Taking you to the next step…{' '}
                   <button type="button" className="link-btn" onClick={disconnect}>
                     Disconnect
                   </button>
@@ -106,8 +110,9 @@ export default function ConnectWalletPage() {
 
             {errorMsg && (
               <div className="mt-16">
-                <Alert tone="error" title="Connection problem" onClose={() => setErrorMsg('')}>
+                <Alert tone="error" title={errorObj ? humanizeUserError(errorObj).title : 'Connection problem'} onClose={() => { setErrorMsg(''); setErrorObj(null); }}>
                   {errorMsg}
+                  {errorObj ? <ErrorDetails error={errorObj}><></></ErrorDetails> : null}
                   {errorMsg.includes('WalletConnect') && (
                     <div className="mt-8">
                       <Button size="sm" variant="dark" icon="qr" onClick={handleConnectWalletConnect}>
@@ -160,8 +165,8 @@ export default function ConnectWalletPage() {
               <Button variant="secondary" icon="back" onClick={() => navigate('/')}>
                 Back to home
               </Button>
-              <Button arrow onClick={() => navigate('/dashboard')}>
-                Go to dashboard
+              <Button arrow onClick={() => navigate(isConnected ? (nextSetupPath || '/dashboard') : '/dashboard')}>
+                {isConnected ? 'Continue' : 'Go to dashboard'}
               </Button>
             </div>
           </motion.div>
@@ -179,7 +184,7 @@ export default function ConnectWalletPage() {
               <div className="kv">
                 <div className="kv-row"><span>1. Connect</span><span>You are here</span></div>
                 <div className="kv-row"><span>2. Create</span><span>Deploy ERC-4337</span></div>
-                <div className="kv-row"><span>3. Secure</span><span>W-OTS+ or ECDSA</span></div>
+                <div className="kv-row"><span>3. Turn on Winternitz OTS</span><span>Hash-based keys</span></div>
                 <div className="kv-row"><span>4. Send</span><span>One-time keys</span></div>
               </div>
             </div>
@@ -189,7 +194,7 @@ export default function ConnectWalletPage() {
                 <LiveNet />
               </div>
               <h3 className="mt-16">Same wallet, stronger keys</h3>
-              <p className="text-muted mb-0">No new seed phrase. Hash-based W-OTS+ keys are generated for this smart account, and you can switch security any time.</p>
+              <p className="text-muted mb-0">No new seed phrase. Hash-based Winternitz OTS keys are generated for this smart account, and you can switch security any time.</p>
             </div>
           </motion.aside>
           </div>

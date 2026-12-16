@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:spent-leaves": "node --test src/utils/spentLeaves.test.js",
+    "test:seed-vault": "node --test src/crypto/seedVault.test.js",
+    "test": "node --test src/utils/spentLeaves.test.js src/crypto/seedVault.test.js src/contracts/previousGenerations.test.js"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.105.3",
