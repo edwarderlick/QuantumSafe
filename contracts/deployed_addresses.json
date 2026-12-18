@@ -1,11 +1,11 @@
 {
   "chainId": 19480,
   "rpcUrl": "https://rpc.testnet.qms.finance",
-  "entryPoint": "0x27a510a274A7D2ede2A11a6929b60A406d7f326D",
-  "senderCreator": "0x9a988b128b7AC2Ed9E9160976cCE2894BB60Dd06",
-  "ecdsaValidator": "0xFD75F719e7d8C7fC3ACc4a54E6d9F10453Dc89b2",
-  "hashBasedValidator": "0x23b23B34BabD152FB4af9e4e83ebD1Bbc62B02E5",
-  "basicPaymaster": "0x6960D44539cb600D780D2C08199CE13809F31610",
-  "accountFactory": "0xBB92204312007d08A1568Ed67AfB877034e9023A",
-  "sampleAccount": "0x7516e71Ab06084D4e21c76458C4486134738ffe5"
+  "entryPoint": "0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7",
+  "senderCreator": "0x24dbF1A9ccf3CB4F1C4ECA6B29260B1E63a4387a",
+  "ecdsaValidator": "0x0f7a6FFdcb91a37bE61FE82a0915F9D9B066EBAD",
+  "hashBasedValidator": "0x8A7f64a8f3a9D78B06f1359bf1Bc43504FFB4Ad9",
+  "basicPaymaster": "0xbE1fdA73Da8938b06f490EB208c80C82e000cAB2",
+  "accountFactory": "0x04c55d9EaB127210B284D278449f45510776E35b",
+  "sampleAccount": "0x764f31dFb1fDF2e8984a121c8ffF17dE6e3C3FDb"
 }

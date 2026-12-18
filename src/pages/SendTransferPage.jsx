@@ -39,6 +39,7 @@ export default function SendTransferPage() {
     needsMigration,
     isFactoryAccountDeployed,
     isAccountStateLoading,
+    isPaymasterSponsored,
   } = wallet;
   const symbol = nativeSymbol || chainConfig.symbol;
 
@@ -56,7 +57,8 @@ export default function SendTransferPage() {
 
   const isPq = activeValidator === 'pq';
   const currentGasInfo = isPq ? gasEstimates.pq : gasEstimates.ecdsa;
-  const isPaymasterActive = true; // unchanged default: sponsored UserOp
+  const isPaymasterActive = !!isPaymasterSponsored;
+  const innerFeeLabel = isPaymasterActive ? 'Sponsored (allowlisted)' : 'Paid from your smart account balance';
   const ticker = symbol;
   const txStage = useTxStages(sending, 3, [1300, 3000]);
   const txSteps = [
@@ -96,8 +98,14 @@ export default function SendTransferPage() {
   const recTrim = recipient.trim();
   const recValid = recTrim ? isAddress(recTrim, { strict: false }) : null;
   const amtNum = parseFloat(amount);
+  const gasReserve = isPq ? 0.001 : 0.0004;
   const overBalance = amount !== '' && Number.isFinite(amtNum) && amtNum > currentBalance;
-  const amountOk = amount !== '' && Number.isFinite(amtNum) && amtNum > 0 && !overBalance;
+  const overGasReserve =
+    !isPaymasterActive &&
+    amount !== '' &&
+    Number.isFinite(amtNum) &&
+    amtNum + gasReserve > currentBalance;
+  const amountOk = amount !== '' && Number.isFinite(amtNum) && amtNum > 0 && !overBalance && !overGasReserve;
   const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
   const noCleanKeys = isPq && (wallet.wotsLedgerDamaged || signaturesLeft <= 0);
   const lastKeyBlocked = isPq && isLastKeyReserved;
@@ -109,8 +117,9 @@ export default function SendTransferPage() {
     !sending &&
     !lastKeyBlocked &&
     !noCleanKeys;
-  const gasReserve = isPq ? 0.001 : 0.0004;
-  const maxSendable = Math.max(0, currentBalance - gasReserve);
+  const maxSendable = isPaymasterActive
+    ? Math.max(0, currentBalance)
+    : Math.max(0, currentBalance - gasReserve);
 
   const setQuickAmount = (fraction) => {
     const raw = fraction >= 1 ? maxSendable : currentBalance * fraction;
@@ -122,7 +131,7 @@ export default function SendTransferPage() {
     if (!isCorrectChain) {
       setDepositMsg({
         tone: 'error',
-        text: 'Switch to QMS Testnet or Base Sepolia first. Deposits stay on the chain your wallet is using.',
+        text: 'Switch to QMS Testnet, Base Sepolia, or Arbitrum Sepolia first. Deposits stay on the chain your wallet is using.',
       });
       return;
     }
@@ -179,7 +188,7 @@ export default function SendTransferPage() {
     if (!isCorrectChain) {
       setError({
         title: 'Wrong network',
-        msg: 'Switch to QMS Testnet or Base Sepolia first. Sends stay on the chain your wallet is using.',
+        msg: 'Switch to QMS Testnet, Base Sepolia, or Arbitrum Sepolia first. Sends stay on the chain your wallet is using.',
       });
       return;
     }
@@ -204,6 +213,18 @@ export default function SendTransferPage() {
         msg:
           'Your smart account holds ' + smartAccountBalance + ', but you want to send ' + amt + ' ' + symbol + '. Transfers come from the smart account, not ' +
           'your MetaMask wallet. Add funds first with a 0.05, 0.1, or custom deposit.',
+      });
+      return;
+    }
+    if (!isPaymasterActive && parseFloat(amt) + gasReserve > rawSmartAccountBalance) {
+      setError({
+        title: 'Leave some for UserOp gas',
+        msg:
+          'This account is not paymaster-sponsored. Keep at least ' +
+          gasReserve +
+          ' ' +
+          symbol +
+          ' in the smart account for gas. Amount + gas reserve must stay at or below your balance.',
       });
       return;
     }
@@ -478,7 +499,7 @@ export default function SendTransferPage() {
                   <div className="input-wrap">
                     <input
                       id="transfer-amount-input"
-                      className={'input input-amount ' + (overBalance ? 'bad' : '')}
+                      className={'input input-amount ' + (overBalance || overGasReserve ? 'bad' : '')}
                       type="number"
                       min="0"
                       step="any"
@@ -492,13 +513,22 @@ export default function SendTransferPage() {
                     {[0.25, 0.5, 0.75].map((f) => (
                       <button type="button" key={f} className="chip" onClick={() => setQuickAmount(f)}>{f * 100}%</button>
                     ))}
-                    <button type="button" className="chip" onClick={() => setQuickAmount(1)} title={`Leaves ${formatBalance(gasReserve, symbol)} for gas`}>Max</button>
+                    <button type="button" className="chip" onClick={() => setQuickAmount(1)} title={isPaymasterActive ? 'Send full smart account balance' : `Leaves ${formatBalance(gasReserve, symbol)} for gas`}>Max</button>
                   </div>
-                  <span className="field-help">Max leaves {formatBalance(gasReserve, symbol)} so the send can cover gas.</span>
+                  <span className="field-help">
+                    {isPaymasterActive
+                      ? 'Inner UserOp gas is sponsored for this allowlisted account.'
+                      : `Max leaves ${formatBalance(gasReserve, symbol)} so the send can cover UserOp gas.`}
+                  </span>
                   {overBalance && (
                     <Alert tone="warn" title="Amount is more than your smart account balance">
                       Smart account holds <strong>{smartAccountBalance}</strong>, you entered <strong>{formatBalance(amount, symbol)}</strong>. The transfer would
                       fail, so deposit more first.
+                    </Alert>
+                  )}
+                  {!overBalance && overGasReserve && (
+                    <Alert tone="warn" title="Leave some for UserOp gas">
+                      This account is not paymaster-sponsored. Keep at least {formatBalance(gasReserve, symbol)} in the smart account so the send does not revert for gas.
                     </Alert>
                   )}
                 </div>
@@ -523,9 +553,9 @@ export default function SendTransferPage() {
                     </span>
                   </div>
                   <div className="kv-row"><span>Signed with</span><span id="summary-validator">{isPq ? 'Winternitz OTS (post-quantum)' : 'ECDSA (classic)'}</span></div>
-                  <div className="kv-row"><span>Computation gas</span><span id="summary-gas-cost">{currentGasInfo.gasUnits} gas (paymaster-sponsored)</span></div>
+                  <div className="kv-row"><span>Computation gas</span><span id="summary-gas-cost">{currentGasInfo.gasUnits} gas ({innerFeeLabel})</span></div>
                   <div className="kv-row"><span>Gas overhead</span><span id="summary-gas-overhead" className="text-sm">{currentGasInfo.overhead}</span></div>
-                  <div className="kv-row"><span>Inner UserOp fee</span><span>Paymaster (EntryPoint deposit)</span></div>
+                  <div className="kv-row"><span>Inner UserOp fee</span><span>{innerFeeLabel}</span></div>
                   <div className="kv-row"><span>Outer handleOps gas</span><span>Paid by your wallet</span></div>
                   <div className="kv-row">
                     <span>Signatures left</span>
@@ -617,8 +647,7 @@ export default function SendTransferPage() {
                   </p>
                 </div>
                 <p className="text-muted text-xs mt-16 mb-0">
-                  *Testnet direct relay: your wallet broadcasts handleOps (outer gas paid by the caller); the paymaster contract sponsors the inner
-                  UserOp execution.
+                  *Testnet direct relay: your wallet broadcasts handleOps (outer gas paid by the caller). Inner UserOp gas is {isPaymasterActive ? 'sponsored because this account is allowlisted' : 'paid from your smart account balance'}.
                 </p>
               </div>
 
@@ -627,7 +656,7 @@ export default function SendTransferPage() {
                 <div className="disclosure-body text-body text-sm stack-sm">
                   <div><strong>1. Sign.</strong> {isPq ? 'A one-time Winternitz OTS key signs your transfer locally.' : 'Your wallet signs the UserOp with ECDSA.'}</div>
                   <div><strong>2. Submit.</strong> The signed UserOperation goes to the EntryPoint (<AddressCopy value={contractAddresses.entryPoint} />).</div>
-                  <div><strong>3. Settle.</strong> Your smart account sends the {symbol}, and the paymaster sponsors the execution gas.</div>
+                  <div><strong>3. Settle.</strong> Your smart account sends the {symbol}. Inner UserOp gas is {isPaymasterActive ? 'sponsored (allowlisted)' : 'paid from your smart account balance'}.</div>
                 </div>
               </details>
             </StaggerItem>
@@ -658,7 +687,7 @@ export default function SendTransferPage() {
               </div>
               <div className="card-soft kv mt-16" style={{ padding: '6px 18px' }}>
                 <div className="kv-row"><span>To</span><span id="modal-receipt-recipient"><AddressCopy value={receipt.recipient} /></span></div>
-                <div className="kv-row"><span>Network fee</span><span>Sponsored UserOp (BasicPaymaster)</span></div>
+                <div className="kv-row"><span>Network fee</span><span>{innerFeeLabel}</span></div>
                 <div className="kv-row">
                   <span>Gas used</span>
                   <span id="modal-measured-gas">

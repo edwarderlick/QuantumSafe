@@ -35,6 +35,7 @@ export default function DashboardPage() {
     waitingFunds,
     needsMigration,
     isFactoryAccountDeployed,
+    isPaymasterSponsored,
   } = wallet;
   const symbol = nativeSymbol || chainConfig.symbol;
   const chainName = chainConfig.name;
@@ -113,7 +114,7 @@ export default function DashboardPage() {
         : 'Next: create your smart account',
       text: waitingFunds
         ? `${waitingFunds.amount} is already at your new address. Create the account to start using it.`
-        : `Deploy your ERC-4337 smart account on ${chainName}. Your wallet pays the factory transaction; later sends can use the paymaster.`,
+        : `Deploy your ERC-4337 smart account on ${chainName}. Your wallet pays the factory transaction. Later UserOp gas is sponsored if this account is allowlisted; otherwise it is paid from your smart account balance.`,
       cta: 'Create smart account',
       onClick: () => navigate('/create-account'),
     };
@@ -152,7 +153,7 @@ export default function DashboardPage() {
           }>
             Your balance, smart account and security status in one place.
           </PageHead>
-          <MigrateAccountBanner />
+          <MigrateAccountBanner hideIfNothingToMove />
           <FundsWaitingBanner />
 
           {stuckFallback && (
@@ -195,8 +196,8 @@ export default function DashboardPage() {
               <StaggerItem className="card dash-balance">
                 <div className="card-title">
                   <span className="label">Smart account balance</span>
-                  <Badge tone={isConnected && isAccountDeployed ? 'green' : ''} dot={isConnected && isAccountDeployed ? '' : 'grey'}>
-                    {isConnected ? (isAccountDeployed ? 'Account live' : 'Not deployed yet') : 'Not connected'}
+                  <Badge tone={isConnected && isFactoryAccountDeployed ? 'green' : ''} dot={isConnected && isFactoryAccountDeployed ? '' : 'grey'}>
+                    {isConnected ? (isFactoryAccountDeployed ? 'Account live' : 'Not deployed yet') : 'Not connected'}
                   </Badge>
                 </div>
                 <div className="stat-value">
@@ -414,16 +415,19 @@ export default function DashboardPage() {
               <StaggerItem className="card dash-pay">
                 <div className="card-title">
                   <h3>Gas paymaster</h3>
-                  <Badge tone="pink">Sponsored</Badge>
+                  <Badge tone={isPaymasterSponsored ? 'pink' : 'amber'}>
+                    {isPaymasterSponsored ? 'Sponsored (allowlisted)' : 'Paid from your smart account'}
+                  </Badge>
                 </div>
                 <p className="text-body mt-0">
-                  The BasicPaymaster sponsors your smart account's UserOp execution inside the EntryPoint. On this testnet direct relay, your
-                  wallet still pays the small outer transaction gas.
+                  {isPaymasterSponsored
+                    ? 'The BasicPaymaster sponsors this smart account’s UserOp execution because it is allowlisted. Your wallet still pays the small outer handleOps gas.'
+                    : 'This account is not on the paymaster allowlist, so inner UserOp gas is paid from your smart account balance. Your wallet still pays the small outer handleOps gas.'}
                 </p>
                 <div className="kv">
                   <div className="kv-row">
                     <span>Mode</span>
-                    <span>Sponsored UserOp (direct relay)</span>
+                    <span>{isPaymasterSponsored ? 'Sponsored (allowlisted)' : 'Paid from your smart account balance'}</span>
                   </div>
                   <div className="kv-row">
                     <span>Paymaster deposit</span>

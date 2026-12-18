@@ -28,6 +28,15 @@ contract EntryPoint is IEntryPoint {
 
     SenderCreator public immutable senderCreator;
 
+    uint256 private _locked = 1;
+
+    modifier nonReentrant() {
+        require(_locked == 1, "EntryPoint: reentrant");
+        _locked = 2;
+        _;
+        _locked = 1;
+    }
+
     constructor() {
         senderCreator = new SenderCreator();
     }
@@ -41,7 +50,7 @@ contract EntryPoint is IEntryPoint {
         emit Deposited(account, deposits[account]);
     }
 
-    function withdrawTo(address payable withdrawAddress, uint256 withdrawAmount) external override {
+    function withdrawTo(address payable withdrawAddress, uint256 withdrawAmount) external override nonReentrant {
         require(deposits[msg.sender] >= withdrawAmount, "EntryPoint: insufficient deposit");
         deposits[msg.sender] -= withdrawAmount;
         (bool success, ) = withdrawAddress.call{value: withdrawAmount}("");
@@ -95,7 +104,7 @@ contract EntryPoint is IEntryPoint {
         return gasLimit * gasPrice;
     }
 
-    function handleOps(UserOperation[] calldata ops, address payable beneficiary) external override {
+    function handleOps(UserOperation[] calldata ops, address payable beneficiary) external override nonReentrant {
         uint256 opslen = ops.length;
         require(opslen > 0, "EntryPoint: empty ops array");
 

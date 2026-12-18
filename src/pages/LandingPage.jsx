@@ -95,7 +95,7 @@ const HeroVisual = React.memo(function HeroVisual() {
       <div className="float-layer">
         <FloatChip style={{ top: '8%', left: '10%' }} delay={0.9} icon="shield" k="Signature" v="Winternitz OTS verified" keep />
         <FloatChip style={{ bottom: '16%', left: '12%' }} delay={1.2} icon="key" k="One-time keys" v="16 per batch" />
-        <FloatChip style={{ top: '12%', right: '8%' }} delay={1.05} icon="bolt" k="Gas" v="Inner UserOp sponsored" />
+        <FloatChip style={{ top: '12%', right: '8%' }} delay={1.05} icon="bolt" k="Gas" v="Allowlisted or self-paid" />
         <FloatChip style={{ bottom: '10%', right: '10%' }} delay={1.4} icon="lock" k="Address" v="Same forever" className="wide-only" />
         <FloatChip style={{ top: '46%', left: '14%' }} delay={1.55} icon="swap" k="Switch" v="ECDSA ↔ Winternitz OTS" className="wide-only" />
       </div>
@@ -479,15 +479,16 @@ function Steps() {
   const scaleY = useSpring(scrollYProgress, { stiffness: 120, damping: 26 });
   const steps = [
     { n: '01', t: 'Plug in the wallet you already have', d: 'MetaMask, Rabby, WalletConnect. That wallet deploys the account and later submits UserOps. No new seed phrase.', cta: 'Connect', go: () => openModal(), logos: true },
-    { n: '02', t: 'Deploy the smart account', d: 'One ERC-4337 account on QMS Testnet (default), Base Sepolia, or Arbitrum Sepolia. Pick Winternitz OTS now or stay on ECDSA and switch later.', cta: 'Create account', go: () => navigate('/create-account') },
-    { n: '03', t: 'Send. One key, one signature.', d: 'The one-time Winternitz OTS key is used locally. EntryPoint posts the user operation. Address does not change.', cta: 'Send', go: () => navigate(guardPath('/send-transfer')) },
+    { n: '02', t: 'Create your smart account', d: 'One ERC-4337 account on QMS Testnet (default), Base Sepolia, or Arbitrum Sepolia. The factory deploys with ECDSA so the address stays fixed.', cta: 'Create account', go: () => navigate('/create-account') },
+    { n: '03', t: 'Turn on Winternitz OTS', d: 'Set a passphrase, save one encrypted backup, then sign one UserOp. Your address stays the same.', cta: 'Turn on Winternitz OTS', go: () => navigate(guardPath('/validator-switch')) },
+    { n: '04', t: 'Send. One key, one signature.', d: 'The one-time Winternitz OTS key is used locally. EntryPoint posts the user operation. Address does not change.', cta: 'Send', go: () => navigate(guardPath('/send-transfer')) },
   ];
   return (
     <section className="section band band-pink" id="how">
       <div className="container container-wide how-grid">
         <Reveal className="how-copy">
           <div className="eyebrow">The whole flow</div>
-          <h2 className="mt-8">Three moves. Same address.</h2>
+          <h2 className="mt-8">Four steps. Same address.</h2>
           <p className="text-body">No CLI. No new mnemonic. After the hash-based validator is on, the browser seed controls the account. The owner wallet only submits transactions.</p>
         </Reveal>
         <div className="how-rail" ref={ref}>
@@ -533,7 +534,7 @@ function BigStats({ telemetry }) {
             </div>
             <div>
               <div className="v"><AnimatedNumber value={3.4} decimals={1} suffix="×" duration={1.6} /></div>
-              <div className="k">gas vs ECDSA UserOp, paymaster-covered</div>
+              <div className="k">gas vs ECDSA UserOp</div>
             </div>
           </div>
         </div>
@@ -563,8 +564,8 @@ function Features() {
           </Reveal>
           <Reveal delay={0.14} className="bento-tile gold">
             <span className="eyebrow">Testnet gas</span>
-            <h3>Direct relay, inner UserOp sponsored.</h3>
-            <p className="text-muted mb-0">Your wallet broadcasts handleOps and pays the outer gas. The BasicPaymaster sponsors the inner UserOp execution.</p>
+            <h3>Direct relay. Inner UserOp gas is sponsored only when allowlisted.</h3>
+            <p className="text-muted mb-0">Your wallet broadcasts handleOps and pays the outer gas. Allowlisted accounts are sponsored by the BasicPaymaster; otherwise inner UserOp gas is paid from your smart account balance.</p>
           </Reveal>
         </div>
       </div>
@@ -619,7 +620,7 @@ export default function LandingPage() {
               <span className="vs-tag pink">Winternitz OTS</span>
               <ul>
                 <li><strong>Quantum</strong> Hash chains. No curve to solve.</li>
-                <li><strong>Gas</strong> {pq?.gasUnits || '~466,000'} (~3.4×), paymaster-covered</li>
+                <li><strong>Gas</strong> {pq?.gasUnits || '~466,000'} (~3.4×)</li>
                 <li><strong>Reuse</strong> 16 per batch, then reseed</li>
               </ul>
             </div>

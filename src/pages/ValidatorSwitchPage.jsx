@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
 import { getExplorerTxUrl } from '../contracts/addresses';
-import { Alert, Badge, Button, SetupStepper, ActionReadyBanner, AddressCopy, ErrorDetails, actionBusyLabel, WotsBurnNote, WotsRotationPrompt } from '../components/ui';
+import { Alert, Badge, Button, SetupStepper, ActionReadyBanner, AddressCopy, ErrorDetails, actionBusyLabel, WotsBurnNote, WotsRotationPrompt, FaucetLink, formatBalance } from '../components/ui';
 import { humanizeUserError, isCanceledByUser } from '../utils/userErrors';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Stagger, StaggerItem, TxSteps, SuccessBurst, ErrorMark, useTxStages, SPRING, EASE } from '../motion';
@@ -12,17 +12,47 @@ import { PageAura } from '../components/Atmosphere';
 export default function ValidatorSwitchPage() {
   const navigate = useNavigate();
   const wallet = useWallet();
-  const { isConnected, openModal, activeValidator, signaturesLeft, keyBatch, isKeyLowWarning, isLastKeyReserved, reseedKeyAction, gasEstimates, isAccountDeployed, isCorrectChain, chainConfig, nextSetupPath, needsMigration, isFactoryAccountDeployed, isAccountStateLoading } = wallet;
+  const {
+    isConnected,
+    openModal,
+    activeValidator,
+    signaturesLeft,
+    keyBatch,
+    isKeyLowWarning,
+    isLastKeyReserved,
+    reseedKeyAction,
+    gasEstimates,
+    isAccountDeployed,
+    isCorrectChain,
+    chainConfig,
+    nextSetupPath,
+    needsMigration,
+    isFactoryAccountDeployed,
+    isAccountStateLoading,
+    isPaymasterSponsored,
+    smartAccountBalance,
+    rawSmartAccountBalance,
+    depositAction,
+    nativeSymbol,
+  } = wallet;
+  const symbol = nativeSymbol || chainConfig.symbol;
 
   const [scheme, setScheme] = useState('pq');
-  // Paymaster sponsorship is always on (same as before: no toggle was rendered)
-  const isPaymasterSponsored = true;
+  const [showEngineSwitcher, setShowEngineSwitcher] = useState(false);
+  const innerFeeLabel = isPaymasterSponsored ? 'Sponsored (allowlisted)' : 'Paid from your smart account balance';
+  const innerFeeBadge = isPaymasterSponsored ? 'Fees: sponsored (allowlisted)' : 'Fees: paid from your smart account';
   const [switchState, setSwitchState] = useState({ status: 'idle' }); // idle | pending | success | error
   const [reseed, setReseed] = useState({ status: 'idle' });
+  const [depositing, setDepositing] = useState(false);
+  const [customDeposit, setCustomDeposit] = useState('');
+  const [depositMsg, setDepositMsg] = useState(null);
+  const needsAccountGas = !isPaymasterSponsored;
+  const accountGasBal = Number.isFinite(rawSmartAccountBalance) ? rawSmartAccountBalance : 0;
+  const accountNeedsDeposit = needsAccountGas && accountGasBal < 0.001;
   const switchStage = useTxStages(switchState.status === 'pending', 3, [1400, 3200]);
   const switchSteps = [
     { label: scheme === 'pq' ? 'Signing the UserOp' : 'Signing in your wallet', sub: 'Approve setValidator on your smart account' },
-    { label: 'Submitting UserOp', sub: 'handleOps to the EntryPoint, paymaster sponsored' },
+    { label: 'Submitting UserOp', sub: 'handleOps to the EntryPoint' },
     { label: `Confirming on ${chainConfig.shortName}`, sub: 'Waiting for the block' },
   ];
 
@@ -53,6 +83,53 @@ export default function ValidatorSwitchPage() {
   const isCurrentPq = activeValidator === 'pq';
   const sameScheme = scheme === (isCurrentPq ? 'pq' : 'ecdsa');
   const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
+  const showSwitcher = isCurrentPq || showEngineSwitcher;
+
+  useEffect(() => {
+    if (!isCurrentPq && !showEngineSwitcher) setScheme('pq');
+  }, [isCurrentPq, showEngineSwitcher]);
+
+  const handleDeposit = async (amt) => {
+    if (!isCorrectChain) {
+      setDepositMsg({
+        tone: 'error',
+        title: 'Wrong network',
+        text: 'Switch to QMS Testnet, Base Sepolia, or Arbitrum Sepolia first.',
+      });
+      return;
+    }
+    if (mustCreate) {
+      setDepositMsg({
+        tone: 'error',
+        title: 'Create your account first',
+        text: 'There is no live smart account to deposit into yet.',
+      });
+      return;
+    }
+    const value = String(amt ?? '').trim();
+    const n = parseFloat(value);
+    if (!value || !Number.isFinite(n) || n <= 0) {
+      setDepositMsg({ tone: 'error', text: `Enter how much ${symbol} to deposit from your wallet.` });
+      return;
+    }
+    setDepositing(true);
+    setDepositMsg(null);
+    try {
+      const res = await depositAction(value);
+      setDepositMsg({
+        tone: 'success',
+        title: 'Smart account funded',
+        text: `Deposited ${formatBalance(value, symbol)}. You can turn on Winternitz OTS now.`,
+        txHash: res?.txHash,
+      });
+      setCustomDeposit('');
+    } catch (err) {
+      const info = humanizeUserError(err);
+      setDepositMsg({ tone: 'error', title: info.title, text: info.message, next: info.next, error: err });
+    } finally {
+      setDepositing(false);
+    }
+  };
 
   const handleReseed = async () => {
     if (!isConnected) {
@@ -61,6 +138,15 @@ export default function ValidatorSwitchPage() {
     }
     if (mustCreate) {
       navigate('/create-account');
+      return;
+    }
+    if (accountNeedsDeposit) {
+      setReseed({
+        status: 'error',
+        error: Object.assign(new Error('Deposit native tokens to the smart account first. This UserOp is paid from the smart account.'), {
+          code: 'ACCOUNT_PREFUND_LOW',
+        }),
+      });
       return;
     }
     if (activeValidator !== 'pq') {
@@ -114,6 +200,18 @@ export default function ValidatorSwitchPage() {
       });
       return;
     }
+    if (accountNeedsDeposit) {
+      setSwitchState({
+        status: 'error',
+        error: Object.assign(
+          new Error(
+            `The paymaster is not sponsoring this account, and the smart account needs native token for UserOp gas. Deposit about 0.05 ${symbol} to the smart account, then try again.`
+          ),
+          { code: 'ACCOUNT_PREFUND_LOW' }
+        ),
+      });
+      return;
+    }
     setSwitchState({ status: 'pending' });
     try {
       const result = await wallet.switchValidatorAction(scheme, isPaymasterSponsored);
@@ -123,9 +221,6 @@ export default function ValidatorSwitchPage() {
         userOpHash: result?.userOpHash,
         note: result?.previousKeyUsed ? 'The earlier attempt already used a one-time key.' : '',
       });
-      setTimeout(() => {
-        navigate('/send-transfer');
-      }, 2500);
     } catch (err) {
       console.error('Validator switch error:', err);
       if (isCanceledByUser(err)) {
@@ -148,13 +243,17 @@ export default function ValidatorSwitchPage() {
   };
 
   const ecdsaBlockedByLastKey = isCurrentPq && scheme === 'ecdsa' && isLastKeyReserved && reseed.status !== 'success';
-  const sigBadge = reseed.status === 'success' ? '16 / 16 (Batch #' + reseed.nextBatch + ')' : signaturesLeft + ' / 16 (Batch #' + keyBatch + ')';
+  const sigBadge = !isCurrentPq && reseed.status !== 'success'
+    ? 'Not active yet'
+    : reseed.status === 'success'
+      ? '16 / 16 (Batch #' + reseed.nextBatch + ')'
+      : signaturesLeft + ' / 16 (Batch #' + keyBatch + ')';
   const pqGas = gasEstimates?.pq;
   const ecGas = gasEstimates?.ecdsa;
   const estimate =
     scheme === 'pq'
-      ? { base: '~466,000', subsidy: isPaymasterSponsored ? 'Paymaster (EntryPoint deposit)' : 'None', net: 'Paid by your wallet' }
-      : { base: '~136,000', subsidy: 'Paymaster (EntryPoint deposit)', net: 'Paid by your wallet' };
+      ? { base: '~466,000', subsidy: innerFeeLabel, net: 'Paid by your wallet' }
+      : { base: '~136,000', subsidy: innerFeeLabel, net: 'Paid by your wallet' };
 
   return (
     <Layout>
@@ -167,9 +266,13 @@ export default function ValidatorSwitchPage() {
           <WotsRotationPrompt loading={reseed.status === 'pending'} onReseed={handleReseed} />
           <div className="page-head row between" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <div>
-              <div className="eyebrow">Step 3 of 4 · Turn on Winternitz OTS</div>
-              <h1>Turn on Winternitz OTS</h1>
-              <p>Turn on hash-based one-time signatures for this account. Your address and funds stay the same.</p>
+              <div className="eyebrow">{isCurrentPq ? 'Step 3 of 4 · Winternitz OTS' : 'Step 3 of 4 · Turn on Winternitz OTS'}</div>
+              <h1>{isCurrentPq ? 'Winternitz OTS is on' : 'Turn on Winternitz OTS'}</h1>
+              <p>
+                {isCurrentPq
+                  ? 'This account already signs with Winternitz OTS. You can keep it, reseed a new key batch, or switch back to ECDSA.'
+                  : 'Turn on hash-based one-time signatures for this account. Your address and funds stay the same.'}
+              </p>
             </div>
             <div className="card-flat" style={{ minWidth: 240 }}>
               <div className="label">Current protection</div>
@@ -186,6 +289,38 @@ export default function ValidatorSwitchPage() {
 
           <Stagger onMount stagger={0.1}>
           <StaggerItem className="card">
+            {!showSwitcher ? (
+              <>
+                <h3>1. Turn on Winternitz OTS</h3>
+                <p className="text-muted mt-0">Your account is live on ECDSA. Activate hash-based one-time signatures on this same address.</p>
+                <div className="card-soft" style={{ padding: 16 }}>
+                  <div className="row-wrap" style={{ gap: 6 }}>
+                    <Badge tone="pink">Recommended</Badge>
+                    <Badge tone="amber">ECDSA active now</Badge>
+                  </div>
+                  <h3 className="mt-8">Quantum-safe Winternitz OTS</h3>
+                  <p className="text-muted mb-0">
+                    Hash-based signatures over keccak256, with 16 one-time signatures per batch. You will set a passphrase, download one encrypted backup, then sign one transaction.
+                  </p>
+                  <div className="option-meta mt-8">
+                    <Badge>{innerFeeBadge}</Badge>
+                    <Badge>Protection: quantum-resistant</Badge>
+                    <Badge>
+                      <span id="card-pq-signatures-badge">Signatures left: {sigBadge}</span>
+                    </Badge>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="link-btn mt-16"
+                  id="btn-advanced-engine"
+                  onClick={() => setShowEngineSwitcher(true)}
+                >
+                  Advanced / Switch engine
+                </button>
+              </>
+            ) : (
+              <>
             <h3>1. Select a security engine</h3>
             <p className="text-muted mt-0">You can switch at any time, with no downtime.</p>
             <div className="stack-sm">
@@ -205,7 +340,7 @@ export default function ValidatorSwitchPage() {
                   Hash-based signatures over keccak256, with 16 one-time signatures per batch. Resistant to Shor's quantum algorithm.
                 </p>
                 <div className="option-meta">
-                  <Badge>Fees: sponsored UserOp</Badge>
+                  <Badge>{innerFeeBadge}</Badge>
                   <Badge>Protection: quantum-resistant</Badge>
                   <Badge tone={isKeyLowWarning && reseed.status !== 'success' ? 'red' : ''}>
                     <span id="card-pq-signatures-badge">Signatures left: {sigBadge}</span>
@@ -227,7 +362,7 @@ export default function ValidatorSwitchPage() {
                 </div>
                 <p className="text-muted mb-0">The classic Ethereum-style key. Familiar and cheap, but vulnerable to future quantum computers.</p>
                 <div className="option-meta">
-                  <Badge>Fees: standard gas</Badge>
+                  <Badge>{innerFeeBadge}</Badge>
                   <Badge tone="amber">Protection: vulnerable to Shor's</Badge>
                 </div>
               </button>
@@ -243,6 +378,8 @@ export default function ValidatorSwitchPage() {
                 <p className="text-muted mb-0">Stateless hash signatures for long-term cold storage. On the roadmap.</p>
               </button>
             </div>
+              </>
+            )}
 
             <hr className="divider" />
             <div className="row-wrap between">
@@ -289,7 +426,71 @@ export default function ValidatorSwitchPage() {
                 <div className="kv-row"><span>Gas per signature</span><motion.span id="metric-base" key={'base' + scheme} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>{estimate.base}</motion.span></div>
                 <div className="kv-row"><span>Inner UserOp fee</span><motion.span id="metric-subsidy" key={'subsidy' + scheme} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>{estimate.subsidy}</motion.span></div>
                 <div className="kv-row"><span>Outer handleOps gas</span><motion.span id="metric-net" key={'net' + scheme} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>{estimate.net}</motion.span></div>
+                {needsAccountGas ? (
+                  <div className="kv-row">
+                    <span>Smart account</span>
+                    <span>{smartAccountBalance || formatBalance(0, symbol)}</span>
+                  </div>
+                ) : null}
               </div>
+
+              {needsAccountGas && isAccountDeployed && (
+                <div className="mt-16">
+                  <Alert tone={accountNeedsDeposit ? 'warn' : 'pink'} title={accountNeedsDeposit ? 'Deposit before this switch' : 'This account pays UserOp gas'}>
+                    The paymaster is allowlist-only. Inner UserOp gas comes from the smart account. Need test tokens? <FaucetLink />
+                  </Alert>
+                  <div className="deposit-bar mt-16">
+                    <span className="label" style={{ width: '100%' }}>Deposit from wallet</span>
+                    <button type="button" className="chip" disabled={depositing} onClick={() => handleDeposit('0.05')}>
+                      0.05 {symbol}
+                    </button>
+                    <button type="button" className="chip" disabled={depositing} onClick={() => handleDeposit('0.1')}>
+                      0.1 {symbol}
+                    </button>
+                    <form
+                      className="deposit-custom"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleDeposit(customDeposit);
+                      }}
+                    >
+                      <div className="input-wrap">
+                        <input
+                          className="input"
+                          type="number"
+                          min="0"
+                          step="any"
+                          placeholder="Custom"
+                          autoComplete="off"
+                          value={customDeposit}
+                          disabled={depositing}
+                          onChange={(e) => setCustomDeposit(e.target.value)}
+                        />
+                        <span className="input-suffix">{symbol}</span>
+                      </div>
+                      <Button type="submit" variant="outline" icon="plus" loading={depositing} disabled={depositing}>
+                        {depositing ? 'Depositing…' : 'Deposit'}
+                      </Button>
+                    </form>
+                  </div>
+                  {depositMsg && (
+                    <div className="mt-16">
+                      <Alert tone={depositMsg.tone} title={depositMsg.title} onClose={() => setDepositMsg(null)}>
+                        {depositMsg.text}
+                        {depositMsg.next ? <div className="text-sm mt-8">{depositMsg.next}</div> : null}
+                        {depositMsg.error ? <ErrorDetails error={depositMsg.error}><></></ErrorDetails> : null}
+                        {depositMsg.txHash && (
+                          <div className="mt-8">
+                            <a href={getExplorerTxUrl(depositMsg.txHash, chainConfig.chainId)} target="_blank" rel="noreferrer">
+                              View transaction ↗
+                            </a>
+                          </div>
+                        )}
+                      </Alert>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div id="switch-feedback-box" className="mt-16">
                 {switchState.status === 'pending' && (
@@ -311,8 +512,18 @@ export default function ValidatorSwitchPage() {
                         UserOp: <span id="switch-userop-hash"><AddressCopy value={switchState.userOpHash} chars={10} tail={8} /></span>
                       </div>
                     )}
-                    <div className="text-sm mt-8">Paymaster: sponsored UserOp (direct relay). Taking you to Send…</div>
+                    <div className="text-sm mt-8">Inner UserOp fee: {innerFeeLabel}.</div>
                     {switchState.note ? <div className="text-sm mt-8">{switchState.note}</div> : null}
+                    <div className="stack-sm mt-8">
+                      {scheme === 'pq' ? (
+                        <Button size="sm" variant="dark" block onClick={() => navigate('/send-transfer')}>
+                          Continue to Send
+                        </Button>
+                      ) : null}
+                      <Button size="sm" variant="secondary" block onClick={() => navigate('/dashboard')}>
+                        Go to dashboard
+                      </Button>
+                    </div>
                   </Alert>
                 )}
                 {switchState.status === 'info' && (
@@ -349,7 +560,7 @@ export default function ValidatorSwitchPage() {
                   }
                   variant={switchState.status === 'success' ? 'success' : mustCreate || sameScheme || ecdsaBlockedByLastKey ? 'secondary' : 'primary'}
                   loading={switchState.status === 'pending'}
-                  disabled={switchState.status === 'success' || switchState.status === 'pending' || (isConnected && !mustCreate && sameScheme) || ecdsaBlockedByLastKey}
+                  disabled={switchState.status === 'success' || switchState.status === 'pending' || (isConnected && !mustCreate && sameScheme) || ecdsaBlockedByLastKey || (isConnected && !mustCreate && !sameScheme && accountNeedsDeposit)}
                   onClick={onActivateClick}
                 >
                   {!isConnected
@@ -359,7 +570,11 @@ export default function ValidatorSwitchPage() {
                     : switchState.status === 'pending'
                     ? actionBusyLabel(switchStage)
                     : switchState.status === 'success'
-                    ? 'Winternitz OTS is on ✓'
+                    ? scheme === 'pq'
+                      ? 'Winternitz OTS is on ✓'
+                      : 'Switched to Standard ECDSA ✓'
+                    : accountNeedsDeposit && !sameScheme
+                    ? 'Deposit to the smart account first'
                     : switchState.status === 'error'
                     ? 'Try again'
                     : sameScheme
@@ -380,14 +595,15 @@ export default function ValidatorSwitchPage() {
               <h3>Gas comparison</h3>
               <p className="text-muted mt-0">Quantum-safe checks cost more gas because they run hash chains on-chain.</p>
               <div className="kv">
-                <div className="kv-row"><span>ECDSA classic</span><span>{ecGas?.gasUnits || '~136,000'} (paymaster-sponsored)</span></div>
-                <div className="kv-row"><span>Winternitz OTS hash-based</span><span>{pqGas?.gasUnits || '~466,000'} (paymaster-sponsored)</span></div>
+                <div className="kv-row"><span>ECDSA classic</span><span>{ecGas?.gasUnits || '~136,000'} ({innerFeeLabel})</span></div>
+                <div className="kv-row"><span>Winternitz OTS hash-based</span><span>{pqGas?.gasUnits || '~466,000'} ({innerFeeLabel})</span></div>
                 <div className="kv-row"><span>Overhead</span><span>~3.4× (67 hash chains)</span></div>
-                <div className="kv-row"><span>Paymaster</span><span>Sponsored UserOp (direct relay)</span></div>
+                <div className="kv-row"><span>Inner UserOp fee</span><span>{innerFeeLabel}</span></div>
               </div>
               <p className="text-muted text-xs mb-0 mt-16">
-                *Hash-based signatures execute 67 keccak256 hash chains on-chain, needing about 3.4× more gas than an ECDSA UserOp. On this testnet the
-                paymaster sponsors the UserOp execution. Outer handleOps gas is paid by your wallet.
+                *Hash-based signatures execute 67 keccak256 hash chains on-chain, needing about 3.4× more gas than an ECDSA UserOp.
+                Inner UserOp gas is {isPaymasterSponsored ? 'sponsored because this account is allowlisted' : 'paid from your smart account balance'}.
+                Outer handleOps gas is paid by your wallet.
               </p>
             </div>
           </StaggerItem>

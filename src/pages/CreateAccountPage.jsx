@@ -3,27 +3,27 @@ import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
 import { getExplorerTxUrl, getExplorerAddressUrl } from '../contracts/addresses';
-import { Alert, Badge, Button, Icon, SetupStepper, WalletLogo, WalletLogoRow, LiveNet, detectInjectedWallet, ActionReadyBanner, MigrateAccountBanner, FundsWaitingBanner, AddressCopy, ErrorDetails, actionBusyLabel } from '../components/ui';
+import { Alert, Badge, Button, SetupStepper, WalletLogo, WalletLogoRow, LiveNet, detectInjectedWallet, ActionReadyBanner, MigrateAccountBanner, FundsWaitingBanner, AddressCopy, ErrorDetails, actionBusyLabel } from '../components/ui';
 import { humanizeUserError } from '../utils/userErrors';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Stagger, StaggerItem, TxSteps, SuccessBurst, ErrorMark, useTxStages, SPRING, EASE } from '../motion';
+import { Stagger, StaggerItem, TxSteps, SuccessBurst, ErrorMark, useTxStages, EASE } from '../motion';
 import { PageAura } from '../components/Atmosphere';
 
 export default function CreateAccountPage() {
   const navigate = useNavigate();
   const wallet = useWallet();
-  const { smartAccountAddress, isConnected, address, openModal, isAccountDeployed, isCorrectChain, activeValidator, isLegacyBricked, stuckFallback, chainConfig, nativeSymbol, contractAddresses, needsMigration, factoryPredictedAddress, nextSetupPath, activeChainId, isAccountStateLoading } = wallet;
+  const { smartAccountAddress, isConnected, address, openModal, isAccountDeployed, isCorrectChain, isLegacyBricked, stuckFallback, chainConfig, nativeSymbol, contractAddresses, needsMigration, factoryPredictedAddress, activeChainId, isAccountStateLoading, activeValidator } = wallet;
+  const otsOn = activeValidator === 'pq';
   const symbol = nativeSymbol || chainConfig.symbol;
   const factory = contractAddresses.accountFactory;
 
-  const [scheme, setScheme] = useState(activeValidator === 'ecdsa' ? 'ecdsa' : 'pq');
   const [status, setStatus] = useState('idle'); // idle | pending | success | error
   const [errorMsg, setErrorMsg] = useState('');
   const [errorRaw, setErrorRaw] = useState(null);
   const [result, setResult] = useState(null);
   const [logs, setLogs] = useState([
     { tone: 'grey', msg: 'Ready to deploy your Quantum Safe smart account.' },
-    { tone: 'grey', msg: 'Pick your security above, then press Create smart account.' },
+    { tone: 'grey', msg: 'The factory deploys with ECDSA so this address stays fixed. Press Create smart account.' },
   ]);
   const logRef = useRef(null);
   const deployStage = useTxStages(status === 'pending', 3, [1500, 3400]);
@@ -34,19 +34,6 @@ export default function CreateAccountPage() {
   ];
 
   const log = (msg, tone = 'grey') => setLogs((l) => [...l, { msg, tone }]);
-
-  useEffect(() => {
-    setScheme(activeValidator === 'ecdsa' ? 'ecdsa' : 'pq');
-  }, [activeValidator]);
-
-  useEffect(() => {
-    if (isAccountStateLoading) return undefined;
-    if (isConnected && isAccountDeployed && !needsMigration && status === 'idle') {
-      const t = setTimeout(() => navigate(nextSetupPath || '/validator-switch', { replace: true }), 800);
-      return () => clearTimeout(t);
-    }
-    return undefined;
-  }, [isConnected, isAccountDeployed, needsMigration, status, navigate, nextSetupPath, isAccountStateLoading]);
 
   useEffect(() => {
     setStatus('idle');
@@ -68,11 +55,6 @@ export default function CreateAccountPage() {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [logs]);
 
-  const chooseScheme = (s) => {
-    setScheme(s);
-    log('Selected security: ' + (s === 'pq' ? 'Post-Quantum Guard (Winternitz OTS)' : 'Standard EVM (ECDSA secp256k1)'));
-  };
-
   const handleDeploy = async () => {
     if (isAccountStateLoading) return;
     if (!isConnected) {
@@ -81,26 +63,21 @@ export default function CreateAccountPage() {
       return;
     }
     if (isAccountDeployed && smartAccountAddress && !needsMigration) {
-      navigate('/validator-switch');
+      navigate(otsOn ? '/dashboard' : '/validator-switch');
       return;
     }
     if (!isCorrectChain) {
-      log('Wrong network. Switch to QMS Testnet or Base Sepolia, then create the account.', 'amber');
+      log('Wrong network. Switch to QMS Testnet, Base Sepolia, or Arbitrum Sepolia, then create the account.', 'amber');
       return;
     }
     setStatus('pending');
     setErrorMsg('');
     setErrorRaw(null);
     log('Connecting to account factory ' + factory + '…');
-    log(
-      'Target validator: ' +
-        (scheme === 'pq'
-          ? `HashBasedValidator (${contractAddresses.hashBasedValidator.slice(0, 6)}...)`
-          : `ECDSAValidator (${contractAddresses.ecdsaValidator.slice(0, 6)}...)`)
-    );
+    log(`Target validator: ECDSAValidator (${contractAddresses.ecdsaValidator.slice(0, 6)}...)`);
     try {
       log(`Broadcasting createAccount to ${chainConfig.name} (chain ID ${chainConfig.chainId}). Confirm in your wallet.`, 'pink');
-      const res = await wallet.deployAccountAction(scheme);
+      const res = await wallet.deployAccountAction('ecdsa');
       setResult(res);
       setStatus('success');
       if (res?.alreadyDeployed) {
@@ -116,16 +93,9 @@ export default function CreateAccountPage() {
           'green'
         );
       }
-      log('Your wallet paid the factory transaction. The paymaster sponsors later UserOps, not this create.', 'green');
+      log('Your wallet paid the factory transaction.', 'green');
       log('Smart account online (ECDSA): ' + res.accountAddress, 'green');
-      if (scheme === 'pq') {
-        log('Turn on Winternitz OTS on the next step. The account address stays the same.', 'amber');
-      }
-
-      // Auto-advance after 2 seconds
-      setTimeout(() => {
-        navigate('/validator-switch');
-      }, 2000);
+      log('Turn on Winternitz OTS on the next step. The account address stays the same.', 'amber');
     } catch (err) {
       console.error('Deployment error:', err);
       const info = humanizeUserError(err);
@@ -145,17 +115,20 @@ export default function CreateAccountPage() {
       <div className="page">
         <PageAura />
         <div className="container">
-          <SetupStepper current={isConnected ? 2 : 1} onGo={navigate} />
+          <SetupStepper current={isAccountDeployed && !needsMigration ? (otsOn ? 4 : 3) : isConnected ? 2 : 1} onGo={navigate} />
           <ActionReadyBanner needAccount={false} />
-          <FundsWaitingBanner />
+          {!needsMigration && <FundsWaitingBanner />}
           <MigrateAccountBanner hideIfNothingToMove />
 
-          <div className="page-head">
+          <div className="page-head" id="create-account-form" tabIndex={-1}>
             <div className="eyebrow">Step 2 of 4</div>
             <h1>Create your smart account</h1>
             <p>
-              Deploy your own smart account on {chainConfig.name}. It is created with classic ECDSA so the address stays fixed. You turn on
-              Winternitz OTS in the next step. Your wallet pays the factory transaction.
+              {isAccountDeployed && !needsMigration && otsOn
+                ? `This smart account is already live on ${chainConfig.name} with Winternitz OTS. You can send from the dashboard.`
+                : isAccountDeployed && !needsMigration
+                ? `This smart account is already live on ${chainConfig.name}. Turn on Winternitz OTS when you want hash-based one-time signatures.`
+                : `Deploy your own smart account on ${chainConfig.name}. It is created with classic ECDSA so the address stays fixed. You turn on Winternitz OTS in the next step. Your wallet pays the factory transaction.`}
             </p>
           </div>
 
@@ -170,11 +143,22 @@ export default function CreateAccountPage() {
 
           {isAccountDeployed && !needsMigration && (
             <div style={{ marginBottom: 20 }} id="already-deployed-banner">
-              <Alert tone="success" title="Your smart account is already live">
-                It's deployed and verified on {chainConfig.name}. You can change security or send a transfer.
+              <Alert tone="success" title={otsOn ? 'Winternitz OTS is already on' : 'Your smart account is already live'}>
+                {otsOn
+                  ? `This account is live on ${chainConfig.name} and already signs with Winternitz OTS. There is nothing to turn on.`
+                  : `It's deployed and verified on ${chainConfig.name}. You can turn on Winternitz OTS or send a transfer.`}
                 <div className="row-wrap mt-8">
-                  <Button size="sm" variant="dark" onClick={() => navigate('/validator-switch')}>Turn on Winternitz OTS</Button>
-                  <Button size="sm" variant="secondary" onClick={() => navigate('/send-transfer')}>Send a transfer</Button>
+                  {otsOn ? (
+                    <>
+                      <Button size="sm" variant="dark" onClick={() => navigate('/dashboard')}>Go to dashboard</Button>
+                      <Button size="sm" variant="secondary" onClick={() => navigate('/send-transfer')}>Send a transfer</Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button size="sm" variant="dark" onClick={() => navigate('/validator-switch')}>Turn on Winternitz OTS</Button>
+                      <Button size="sm" variant="secondary" onClick={() => navigate('/send-transfer')}>Send a transfer</Button>
+                    </>
+                  )}
                 </div>
               </Alert>
             </div>
@@ -209,44 +193,12 @@ export default function CreateAccountPage() {
             <div className="step-section">
               <span className="step-badge">2</span>
               <div className="grow">
-                <h3>Choose your security</h3>
-                <p className="text-muted mt-0">This picks how your transactions are signed. You can change it later.</p>
-                <div className="grid grid-2">
-                  <button type="button" id="card-pq" className={'option ' + (scheme === 'pq' ? 'selected' : '')} onClick={() => chooseScheme('pq')}>
-                    {scheme === 'pq' && <motion.span layoutId="create-sel" className="sel-ring" transition={SPRING} />}
-                    <div className="option-head">
-                      <div>
-                        <Badge tone="pink">Recommended</Badge>
-                        <h3 className="mt-8">Quantum-safe (Winternitz OTS)</h3>
-                      </div>
-                      <span className="radio" id="pq-check" />
-                    </div>
-                    <p className="text-muted mb-0">
-                      Recommended after create. The factory still deploys with ECDSA so this address stays the same; you activate Winternitz OTS on the next screen.
-                    </p>
-                    <div className="option-meta">
-                      <Badge>Hash-based Winternitz OTS</Badge>
-                      <Badge>~466,000 gas</Badge>
-                    </div>
-                  </button>
-                  <button type="button" id="card-ecdsa" className={'option ' + (scheme === 'ecdsa' ? 'selected' : '')} onClick={() => chooseScheme('ecdsa')}>
-                    {scheme === 'ecdsa' && <motion.span layoutId="create-sel" className="sel-ring" transition={SPRING} />}
-                    <div className="option-head">
-                      <div>
-                        <Badge>Classic</Badge>
-                        <h3 className="mt-8">Standard (ECDSA)</h3>
-                      </div>
-                      <span className="radio" id="ecdsa-check" />
-                    </div>
-                    <p className="text-muted mb-0">
-                      Normal secp256k1 signatures, like MetaMask. Cheapest gas, but not safe against future quantum computers.
-                    </p>
-                    <div className="option-meta">
-                      <Badge>Classical</Badge>
-                      <Badge>~136,000 gas</Badge>
-                    </div>
-                  </button>
-                </div>
+                <h3>How this account is created</h3>
+                <p className="text-muted mt-0" id="create-ecdsa-first-note">
+                  {otsOn && isAccountDeployed
+                    ? 'Winternitz OTS is already the active signer on this account.'
+                    : 'Your account deploys with ECDSA first so your address stays fixed. Next step turns on Winternitz OTS.'}
+                </p>
               </div>
             </div>
 
@@ -300,10 +252,16 @@ export default function CreateAccountPage() {
                       {result.txHash && (
                         <a href={getExplorerTxUrl(result.txHash, chainConfig.chainId)} target="_blank" rel="noreferrer">View transaction ↗</a>
                       )}
-                      <div className="text-sm mt-8">Taking you to the next step…</div>
-                      <div className="row-wrap mt-8">
-                        <Button size="sm" variant="dark" onClick={() => navigate('/validator-switch')}>Turn on Winternitz OTS</Button>
-                        <Button size="sm" variant="secondary" onClick={() => navigate('/dashboard')}>Go to dashboard</Button>
+                      <div className="stack-sm mt-8">
+                        <Button
+                          size="sm"
+                          variant="dark"
+                          block
+                          onClick={() => navigate(otsOn ? '/send-transfer' : '/validator-switch')}
+                        >
+                          {otsOn ? 'Send a transfer' : 'Continue to Turn on Winternitz OTS'}
+                        </Button>
+                        <Button size="sm" variant="secondary" block onClick={() => navigate('/dashboard')}>Go to dashboard</Button>
                       </div>
                     </Alert>
                   </div>
@@ -326,7 +284,7 @@ export default function CreateAccountPage() {
                         : isAccountDeployed && !needsMigration
                         ? 'Account already live · continue'
                         : needsMigration
-                        ? 'Create a new (safe) account'
+                        ? 'Create new account'
                         : status === 'pending'
                         ? actionBusyLabel(deployStage)
                         : status === 'success'

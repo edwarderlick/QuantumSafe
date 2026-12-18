@@ -1,5 +1,29 @@
 /** Persist a successful legacy rescue: owner + chain + old account. */
 
+/** Formats as 0.0000 at 4 decimals; too small to pay another UserOp on these testnets. */
+export const LEGACY_DUST_WEI = 50_000_000_000_000n; // 0.00005 native
+
+/** True when leftover cannot be moved (0, below rescue gas, or below display precision). */
+export function isUnspendableLegacyBalance(balance, buffer) {
+  let bal = 0n;
+  try {
+    bal = BigInt(balance ?? 0);
+  } catch {
+    return true;
+  }
+  if (bal <= 0n) return true;
+  if (buffer != null && buffer !== '') {
+    try {
+      if (bal <= BigInt(buffer)) return true;
+    } catch {
+      /* ignore a bad buffer and still apply the display dust floor */
+    }
+  }
+  return bal < LEGACY_DUST_WEI;
+}
+
+
+
 function movedKey(owner, chainId, oldAccount) {
   return `quantumsafe_legacy_moved_${Number(chainId)}_${String(owner).toLowerCase()}_${String(oldAccount).toLowerCase()}`;
 }
@@ -31,4 +55,46 @@ export function writeLegacyMoved(owner, chainId, oldAccount, { txHash, amount } 
       at: Date.now(),
     })
   );
+}
+
+function skippedKey(owner, chainId) {
+  return `quantumsafe_legacy_skipped_${Number(chainId)}_${String(owner).toLowerCase()}`;
+}
+
+export function readSkippedLegacyAccounts(owner, chainId) {
+  if (!owner || typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(skippedKey(owner, chainId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((a) => String(a).toLowerCase()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+export function isLegacySkipped(owner, chainId, account) {
+  if (!account) return false;
+  return readSkippedLegacyAccounts(owner, chainId).includes(String(account).toLowerCase());
+}
+
+export function skipLegacyAccounts(owner, chainId, accounts) {
+  if (!owner || typeof localStorage === 'undefined') return [];
+  const next = new Set(readSkippedLegacyAccounts(owner, chainId));
+  for (const item of accounts || []) {
+    if (item) next.add(String(item).toLowerCase());
+  }
+  const list = [...next];
+  localStorage.setItem(skippedKey(owner, chainId), JSON.stringify(list));
+  return list;
+}
+
+export function clearSkippedLegacyAccounts(owner, chainId) {
+  if (!owner || typeof localStorage === 'undefined') return;
+  localStorage.removeItem(skippedKey(owner, chainId));
+}
+
+export function hasSkippedLegacyAccounts(owner, chainId) {
+  return readSkippedLegacyAccounts(owner, chainId).length > 0;
 }

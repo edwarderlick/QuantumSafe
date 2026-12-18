@@ -449,9 +449,27 @@ async function restoreSlotConflict(seedId, batchNumber, chainId, incomingRoot) {
   return restoreConflictError(batchNumber);
 }
 
-export async function restoreWotsBackup({ raw, passphrase: pass, accountAddress, chainId, replace = false }) {
+function normAddr(value) {
+  return String(value || '').toLowerCase();
+}
+
+function addrSet(list) {
+  return new Set((list || []).filter(Boolean).map(normAddr));
+}
+
+export async function restoreWotsBackup({
+  raw,
+  passphrase: pass,
+  accountAddress,
+  chainId,
+  replace = false,
+  relatedAddresses = [],
+} = {}) {
   const doc = parseBackupDocument(raw);
-  if (accountAddress && doc.account && doc.account !== String(accountAddress).toLowerCase()) {
+  const allowed = addrSet([accountAddress, ...relatedAddresses]);
+  const backupIds = addrSet([doc.account, ...(doc.batches || []).map((b) => b?.seedId)]);
+  const backupMatchesTarget = !accountAddress || [...backupIds].some((id) => allowed.has(id));
+  if (accountAddress && backupIds.size && !backupMatchesTarget) {
     const err = new Error(
       'This backup belongs to a different smart account. Check the file and try again.'
     );
@@ -466,8 +484,12 @@ export async function restoreWotsBackup({ raw, passphrase: pass, accountAddress,
   const pending = [];
   for (const item of doc.batches) {
     if (!item?.enc || !item.seedId) continue;
-    await decryptSeedHex(item.enc, pass);
-    pending.push(item);
+    const seed = await decryptSeedHex(item.enc, pass);
+    let merkleRoot = item.merkleRoot || null;
+    if (!merkleRoot && !item.conflict) {
+      merkleRoot = await merkleRootFromSeedHex(seed, item.seedId, item.batchNumber);
+    }
+    pending.push({ ...item, seed, merkleRoot });
   }
   if (pending.length === 0) {
     const err = new Error('This backup has no encrypted key inside.');
@@ -511,10 +533,11 @@ export async function restoreWotsBackup({ raw, passphrase: pass, accountAddress,
     if (item.merkleRoot) {
       const meta = readBatchMeta(item.seedId, item.batchNumber, doc.chainId) || {};
       writeBatchMeta(item.seedId, item.batchNumber, doc.chainId, {
-        ...meta,
         accountAddress: item.seedId,
         batchNumber: item.batchNumber,
         merkleRoot: item.merkleRoot,
+        prepared: meta.prepared === true,
+        installed: meta.installed === true,
       });
     }
     wipePlaintextSeed(item.seedId, item.batchNumber, doc.chainId);
@@ -525,7 +548,7 @@ export async function restoreWotsBackup({ raw, passphrase: pass, accountAddress,
   }
   await unlockWotsSession({
     passphrase: pass,
-    candidateIds: [accountAddress, doc.account],
+    candidateIds: [accountAddress, doc.account, ...relatedAddresses, ...pending.map((p) => p.seedId)],
     chainId: doc.chainId,
   });
   const spentIncluded = Array.isArray(doc.spentLeaves);

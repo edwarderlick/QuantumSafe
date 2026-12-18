@@ -8,6 +8,7 @@ import "../src/factory/QuantumSafeAccountFactory.sol";
 import "../src/validators/ECDSAValidator.sol";
 import "../src/validators/HashBasedValidator.sol";
 import "../src/paymasters/BasicPaymaster.sol";
+import "../src/core/SenderCreator.sol";
 import "../src/interfaces/UserOperation.sol";
 
 contract MockTarget {
@@ -17,6 +18,48 @@ contract MockTarget {
     function increment() external payable {
         count++;
         emit TargetCalled(msg.sender, msg.value, count);
+    }
+}
+
+contract ReenterWithdraw {
+    EntryPoint public ep;
+    uint256 public hits;
+
+    constructor(EntryPoint _ep) {
+        ep = _ep;
+    }
+
+    function attack() external {
+        ep.withdrawTo(payable(address(this)), 1 ether);
+    }
+
+    receive() external payable {
+        hits++;
+        if (hits == 1) {
+            ep.withdrawTo(payable(address(this)), 1 ether);
+        }
+    }
+}
+
+contract ReenterHandleOps {
+    EntryPoint public ep;
+
+    constructor(EntryPoint _ep) {
+        ep = _ep;
+    }
+
+    fallback() external payable {}
+    receive() external payable {}
+
+    function validateUserOp(
+        UserOperation calldata,
+        bytes32,
+        uint256
+    ) external returns (uint256) {
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0].sender = address(this);
+        ep.handleOps(ops, payable(address(this)));
+        return 0;
     }
 }
 
@@ -50,6 +93,9 @@ contract QuantumSafeTest is Test {
         // Fund paymaster deposit on entryPoint
         vm.deal(address(this), 100 ether);
         paymaster.deposit{value: 10 ether}();
+        // Existing tests use factory accounts with the paymaster.
+        paymaster.setSponsorFactoryAccounts(true);
+        paymaster.setAccountLimits(1 ether, 1000);
     }
 
     function test_AccountDeployment() public {
@@ -1148,5 +1194,177 @@ contract QuantumSafeTest is Test {
 
         bytes memory bad = abi.encodePacked(uint256(1), sigLeaves, proof);
         assertEq(account.isValidSignature(hash, bad), bytes4(0xffffffff), "invalid signature is not magic");
+    }
+
+    function _ecdsaSponsoredOp(address account, bytes memory callData) internal view returns (UserOperation memory userOp) {
+        userOp.sender = account;
+        userOp.nonce = entryPoint.getNonce(account, 0);
+        userOp.callData = callData;
+        userOp.callGasLimit = 100000;
+        userOp.verificationGasLimit = 150000;
+        userOp.preVerificationGas = 50000;
+        userOp.maxFeePerGas = 1 gwei;
+        userOp.maxPriorityFeePerGas = 1 gwei;
+        userOp.paymasterAndData = abi.encodePacked(address(paymaster));
+        bytes32 userOpHash = entryPoint.getUserOpHash(userOp);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(ownerPrivateKey, userOpHash);
+        userOp.signature = abi.encodePacked(r, s, v);
+    }
+
+    function test_PaymasterRejectsUnlistedFactoryAccountByDefault() public {
+        paymaster.setSponsorFactoryAccounts(false);
+        QuantumSafeAccount account = factory.createAccount(
+            address(ecdsaValidator),
+            abi.encode(ownerAddress),
+            8001
+        );
+        UserOperation memory userOp = _ecdsaSponsoredOp(address(account), _incrementCallData());
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = userOp;
+        vm.expectRevert("EntryPoint: paymaster validation failed");
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(target.count(), 0);
+
+        address[] memory listed = new address[](1);
+        listed[0] = address(account);
+        paymaster.setSponsoredAccounts(listed, true);
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(target.count(), 1);
+    }
+
+    function test_PaymasterPerAccountCapsBlockDrainWhenFactorySponsored() public {
+        paymaster.setSponsorFactoryAccounts(true);
+        paymaster.setAccountLimits(1 ether, 1);
+        QuantumSafeAccount account = factory.createAccount(
+            address(ecdsaValidator),
+            abi.encode(ownerAddress),
+            8002
+        );
+        UserOperation memory first = _ecdsaSponsoredOp(address(account), _incrementCallData());
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = first;
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(target.count(), 1);
+        assertEq(paymaster.accountOps(address(account)), 1);
+
+        UserOperation memory second = _ecdsaSponsoredOp(address(account), _incrementCallData());
+        ops[0] = second;
+        vm.expectRevert("EntryPoint: paymaster validation failed");
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(target.count(), 1);
+
+        QuantumSafeAccount costly = factory.createAccount(
+            address(ecdsaValidator),
+            abi.encode(ownerAddress),
+            8003
+        );
+        paymaster.setAccountLimits(1, 100);
+        UserOperation memory tooCostly = _ecdsaSponsoredOp(address(costly), _incrementCallData());
+        ops[0] = tooCostly;
+        vm.expectRevert("EntryPoint: paymaster validation failed");
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(paymaster.accountOps(address(costly)), 0);
+    }
+
+    function test_SenderCreatorOnlyEntryPointCanCreateSender() public {
+        SenderCreator sc = entryPoint.senderCreator();
+        assertEq(sc.entryPoint(), address(entryPoint));
+        bytes memory initData = abi.encode(ownerAddress);
+        uint256 salt = 8004;
+        bytes memory initCode = abi.encodePacked(
+            address(factory),
+            abi.encodeCall(
+                QuantumSafeAccountFactory.createAccount,
+                (address(ecdsaValidator), initData, salt)
+            )
+        );
+        vm.expectRevert("SenderCreator: only EntryPoint");
+        sc.createSender(initCode);
+        assertEq(factory.getAddress(address(ecdsaValidator), initData, salt).code.length, 0);
+    }
+
+    function test_HashBasedValidatorRejectsReusedOlderRoot() public {
+        bytes32 rootA = keccak256("root-history-A");
+        bytes32 rootB = keccak256("root-history-B");
+        QuantumSafeAccount account = factory.createAccount(
+            address(hashValidator),
+            abi.encode(rootA),
+            8005
+        );
+        assertTrue(hashValidator.usedRoots(address(account), rootA));
+
+        vm.prank(address(account));
+        hashValidator.rotateKey(rootB);
+        assertEq(hashValidator.pqPublicKeys(address(account)), rootB);
+        assertEq(hashValidator.currentEpoch(address(account)), 2);
+        assertTrue(hashValidator.usedRoots(address(account), rootB));
+
+        vm.prank(address(account));
+        vm.expectRevert("HashBasedValidator: root already used");
+        hashValidator.rotateKey(rootA);
+
+        vm.prank(address(account));
+        vm.expectRevert("HashBasedValidator: root already used");
+        hashValidator.initAccount(address(account), abi.encode(rootA));
+
+        vm.prank(address(account));
+        hashValidator.rotateKey(rootB);
+        assertEq(hashValidator.currentEpoch(address(account)), 2, "no-op rotateKey must not bump epoch");
+
+        (QuantumSafeAccount merkleAcct, bytes32[16] memory otsRoots1) = _deployMerkleAccount(8006);
+        bytes32 merkle1 = hashValidator.pqPublicKeys(address(merkleAcct));
+        bytes32 tag2 = keccak256("root-history-tree2");
+        bytes32[16] memory otsRoots2 = _merkleOtsRootsTagged(tag2);
+        bytes32 merkle2 = hashValidator.computeMerkleRoot(otsRoots2);
+
+        UserOperation memory rotOp = _pqUserOp(
+            address(merkleAcct),
+            abi.encodeWithSelector(
+                QuantumSafeAccount.execute.selector,
+                address(hashValidator),
+                0,
+                abi.encodeWithSelector(HashBasedValidator.rotateKey.selector, merkle2)
+            )
+        );
+        rotOp.callGasLimit = 200000;
+        _signMerkleOp(rotOp, 0, otsRoots1, merkle2);
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = rotOp;
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(hashValidator.pqPublicKeys(address(merkleAcct)), merkle2);
+        assertEq(hashValidator.currentEpoch(address(merkleAcct)), 2, "atomic rotateKey no-op does not double epoch");
+        assertTrue(hashValidator.usedRoots(address(merkleAcct), merkle2));
+
+        UserOperation memory backToOld = _pqUserOp(address(merkleAcct), _incrementCallData());
+        _signMerkleOpTagged(backToOld, 0, otsRoots2, merkle1, tag2);
+        ops[0] = backToOld;
+        vm.expectRevert("EntryPoint: account validation failed");
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(hashValidator.pqPublicKeys(address(merkleAcct)), merkle2);
+    }
+
+    function test_EntryPointWithdrawToAndHandleOpsRejectReentrancy() public {
+        ReenterWithdraw attacker = new ReenterWithdraw(entryPoint);
+        vm.deal(address(this), 10 ether);
+        entryPoint.depositTo{value: 2 ether}(address(attacker));
+        vm.prank(address(attacker));
+        vm.expectRevert("EntryPoint: withdrawal failed");
+        attacker.attack();
+        assertEq(entryPoint.balanceOf(address(attacker)), 2 ether);
+
+        ReenterHandleOps reenter = new ReenterHandleOps(entryPoint);
+        entryPoint.depositTo{value: 1 ether}(address(reenter));
+        UserOperation memory op;
+        op.sender = address(reenter);
+        op.nonce = 0;
+        op.callGasLimit = 100000;
+        op.verificationGasLimit = 150000;
+        op.preVerificationGas = 21000;
+        op.maxFeePerGas = 1 gwei;
+        op.maxPriorityFeePerGas = 1 gwei;
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = op;
+        vm.expectRevert("EntryPoint: reentrant");
+        entryPoint.handleOps(ops, beneficiary);
     }
 }

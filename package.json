@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test:spent-leaves": "node --test src/utils/spentLeaves.test.js",
     "test:seed-vault": "node --test src/crypto/seedVault.test.js",
-    "test": "node --test src/utils/spentLeaves.test.js src/utils/pendingUserOp.test.js src/crypto/seedVault.test.js src/contracts/previousGenerations.test.js"
+    "test": "node --test src/utils/spentLeaves.test.js src/utils/pendingUserOp.test.js src/crypto/seedVault.test.js src/crypto/wots.test.js src/contracts/previousGenerations.test.js src/utils/navigation.test.js src/utils/paymasterEligibility.test.js src/utils/legacyMoved.test.js src/utils/userErrors.test.js"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.105.3",

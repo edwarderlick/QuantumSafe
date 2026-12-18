@@ -9,11 +9,18 @@ pragma solidity ^0.8.24;
  *      so a factory call from here cannot drain or take over an existing account.
  */
 contract SenderCreator {
+    address public immutable entryPoint;
+
+    constructor() {
+        entryPoint = msg.sender;
+    }
+
     /**
      * @param initCode 20-byte factory address concatenated with factory calldata.
      * @return sender Address returned by the factory, or address(0) if the call failed.
      */
     function createSender(bytes calldata initCode) external returns (address sender) {
+        require(msg.sender == entryPoint, "SenderCreator: only EntryPoint");
         require(initCode.length >= 20, "SenderCreator: initCode too short");
         address factory = address(bytes20(initCode[0:20]));
         bytes memory initCallData = initCode[20:];

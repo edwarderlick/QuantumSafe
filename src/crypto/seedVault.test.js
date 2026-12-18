@@ -41,7 +41,7 @@ import {
   unlockWotsSession,
   getSessionSeed,
 } from './seedSession.js';
-import { findWotsBatchForRoot, generatePQKeyBatch, readExistingWotsSeed, requireSessionSeed } from './wots.js';
+import { findWotsBatchForRoot, generatePQKeyBatch, getStoredBatch, readExistingWotsSeed, requireSessionSeed } from './wots.js';
 import {
   explorerRows,
   markOnChainWotsBatchInstalled,
@@ -664,6 +664,124 @@ describe('encrypted Winternitz OTS seed vault', () => {
     });
     const replaced = await decryptSeedHex(readConflictEncryptedBlob(ACCOUNT, 1, 19480), PASS);
     assert.equal(replaced.toLowerCase(), seedB.toLowerCase());
+  });
+
+  it('restores a backup onto a related old account', async () => {
+    const other = '0x3333333333333333333333333333333333333333';
+    await createRandomEncryptedSeed({
+      accountAddress: ACCOUNT,
+      batchNumber: 1,
+      chainId: 19480,
+      passphrase: PASS,
+      iterations: ITER,
+    });
+    const batch = generatePQKeyBatch(ACCOUNT, 1, 19480);
+    const doc = buildWotsBackup({ account: ACCOUNT, candidateIds: [ACCOUNT], chainId: 19480 });
+    const otherStore = new MemoryStorage();
+    setSeedStorage(otherStore);
+    setSpentLeafStorage(otherStore);
+    await restoreWotsBackup({
+      raw: JSON.stringify(doc),
+      passphrase: PASS,
+      accountAddress: other,
+      chainId: 19480,
+      relatedAddresses: [ACCOUNT, other],
+    });
+    assert.equal(hasEncryptedSeed(other, 1, 19480), true);
+    assert.equal(hasEncryptedSeed(ACCOUNT, 1, 19480), true);
+    const found = findWotsBatchForRoot(batch.merkleRoot, [other, ACCOUNT], undefined, 19480);
+    assert.equal(found.seedId.toLowerCase(), other);
+    assert.equal(found.merkleRoot.toLowerCase(), batch.merkleRoot.toLowerCase());
+  });
+
+  it('rejects a backup for an unrelated smart account', async () => {
+    const other = '0x3333333333333333333333333333333333333333';
+    await createRandomEncryptedSeed({
+      accountAddress: ACCOUNT,
+      batchNumber: 1,
+      chainId: 19480,
+      passphrase: PASS,
+      iterations: ITER,
+    });
+    generatePQKeyBatch(ACCOUNT, 1, 19480);
+    const doc = buildWotsBackup({ account: ACCOUNT, candidateIds: [ACCOUNT], chainId: 19480 });
+    await assert.rejects(
+      () =>
+        restoreWotsBackup({
+          raw: JSON.stringify(doc),
+          passphrase: PASS,
+          accountAddress: other,
+          chainId: 19480,
+        }),
+      (err) => err.code === 'BAD_BACKUP'
+    );
+  });
+
+  it('fills merkleRoot from the seed when the backup omitted it', async () => {
+    await createRandomEncryptedSeed({
+      accountAddress: ACCOUNT,
+      batchNumber: 1,
+      chainId: 19480,
+      passphrase: PASS,
+      iterations: ITER,
+    });
+    const batch = generatePQKeyBatch(ACCOUNT, 1, 19480);
+    const doc = buildWotsBackup({ account: ACCOUNT, candidateIds: [ACCOUNT], chainId: 19480 });
+    const stripped = {
+      ...doc,
+      batches: doc.batches.map((b) => ({ ...b, merkleRoot: null })),
+    };
+    const otherStore = new MemoryStorage();
+    setSeedStorage(otherStore);
+    setSpentLeafStorage(otherStore);
+    await restoreWotsBackup({
+      raw: JSON.stringify(stripped),
+      passphrase: PASS,
+      accountAddress: ACCOUNT,
+      chainId: 19480,
+    });
+    const meta = readBatchMeta(ACCOUNT, 1, 19480);
+    assert.equal(String(meta.merkleRoot).toLowerCase(), batch.merkleRoot.toLowerCase());
+    const found = findWotsBatchForRoot(batch.merkleRoot, [ACCOUNT], undefined, 19480);
+    assert.ok(found);
+  });
+
+  it('drops cached Merkle proofs when restoring so signing rebuilds from the seed', async () => {
+    await createRandomEncryptedSeed({
+      accountAddress: ACCOUNT,
+      batchNumber: 1,
+      chainId: 19480,
+      passphrase: PASS,
+      iterations: ITER,
+    });
+    const batch = generatePQKeyBatch(ACCOUNT, 1, 19480);
+    writeBatchMeta(ACCOUNT, 1, 19480, {
+      accountAddress: ACCOUNT,
+      batchNumber: 1,
+      merkleRoot: batch.merkleRoot,
+      otsRoots: Array(16).fill(`0x${'11'.repeat(32)}`),
+      l1: Array(8).fill(`0x${'22'.repeat(32)}`),
+      l2: Array(4).fill(`0x${'33'.repeat(32)}`),
+      l3: Array(2).fill(`0x${'44'.repeat(32)}`),
+      prepared: true,
+      installed: true,
+    });
+    const doc = buildWotsBackup({ account: ACCOUNT, candidateIds: [ACCOUNT], chainId: 19480 });
+    await restoreWotsBackup({
+      raw: JSON.stringify(doc),
+      passphrase: PASS,
+      accountAddress: ACCOUNT,
+      chainId: 19480,
+      replace: true,
+    });
+    const meta = readBatchMeta(ACCOUNT, 1, 19480);
+    assert.equal(String(meta.merkleRoot).toLowerCase(), batch.merkleRoot.toLowerCase());
+    assert.equal(meta.otsRoots, undefined);
+    assert.equal(meta.l1, undefined);
+    assert.equal(meta.installed, true);
+    const loaded = getStoredBatch(ACCOUNT, 1, 19480);
+    assert.equal(loaded.otsRoots[0].toLowerCase(), batch.otsRoots[0].toLowerCase());
+    assert.equal(loaded.merkleRoot.toLowerCase(), batch.merkleRoot.toLowerCase());
   });
 
   it('finds a stored key for batch 13 and higher', async () => {

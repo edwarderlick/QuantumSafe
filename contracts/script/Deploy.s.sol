@@ -66,11 +66,11 @@ contract DeployQuantumSafe is Script {
         HashBasedValidator hashValidator = new HashBasedValidator();
         console.log("[3/5] HashBasedValidator (PQ) Deployed at:", address(hashValidator));
 
-        // 4. Deploy Account Factory (paymaster only sponsors factory accounts)
+        // 4. Deploy Account Factory (paymaster does not sponsor factory accounts until the owner enables it)
         QuantumSafeAccountFactory factory = new QuantumSafeAccountFactory(entryPoint);
         console.log("[4/6] AccountFactory Deployed at        :", address(factory));
 
-        // 5. Deploy Basic Paymaster (sponsorAll off; factory allowlist + per-op caps)
+        // 5. Deploy Basic Paymaster (sponsorAll and sponsorFactoryAccounts off; allowlist + per-op and per-account caps)
         BasicPaymaster paymaster = new BasicPaymaster(entryPoint, deployer, factory);
         console.log("[5/6] BasicPaymaster Deployed at        :", address(paymaster));
         console.log("      SenderCreator (from EntryPoint)   :", address(entryPoint.senderCreator()));

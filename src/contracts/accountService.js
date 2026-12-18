@@ -30,8 +30,11 @@ import {
   getContractAddresses,
   getLegacyContractAddresses,
   getPreviousGenerationByEntryPoint,
+  getPreviousGenerations,
+  isKnownHashValidator,
 } from './addresses.js';
 import { mergeActivity } from '../utils/activityLog.js';
+import { isUnspendableLegacyBalance } from '../utils/legacyMoved.js';
 import {
   EntryPointABI,
   QuantumSafeAccountFactoryABI,
@@ -43,11 +46,13 @@ import {
 import {
   buildBatchFromSeed,
   generatePQKeyBatch,
+  getStoredBatch,
   readExistingWotsSeed,
   requireSessionSeed,
   signWotsUserOp,
   findWotsBatchForRoot,
   copyWotsBatch,
+  wotsRootMismatchError,
 } from '../crypto/wots.js';
 import { createRandomEncryptedSeed, getSessionSeed } from '../crypto/seedSession.js';
 import {
@@ -87,6 +92,11 @@ import {
   resolvePendingUserOp,
   writePendingUserOp,
 } from '../utils/pendingUserOp.js';
+import {
+  isPaymasterSenderEligible,
+  paymasterRejectReason,
+  userOpMaxCost,
+} from '../utils/paymasterEligibility.js';
 
 const publicClients = {
   [qmsTestnet.id]: createPublicClient({
@@ -122,6 +132,9 @@ function chainCtx(chainId = DEFAULT_CHAIN_ID) {
 
 const HANDLE_OPS_GAS = 3_500_000n;
 const CREATE_ACCOUNT_GAS = 2_000_000n;
+/** Winternitz OTS validation is ~466k gas; 350k OOGs and looks like a bad signature. */
+const PQ_VERIFICATION_GAS = 550_000n;
+const ECDSA_VERIFICATION_GAS = 220_000n;
 
 async function readLiveBaseFee(chainId = DEFAULT_CHAIN_ID) {
   const { client } = chainCtx(chainId);
@@ -210,6 +223,9 @@ export function isHashFallbackAccount(ownerAddress, accountAddress, salt = 0n, c
   return deriveFallbackAddress(ownerAddress, salt, chainId).toLowerCase() === accountAddress.toLowerCase();
 }
 
+const USER_OP_EVENT_TOPIC0 =
+  '0x49628fd1471006c1482da88028e9ce4dbb080b815c9b0344d39e5a8e6ec1419f';
+
 function readUserOpOutcome(receipt, userOpHash) {
   if (!receipt?.logs?.length) return { found: false, success: false };
   try {
@@ -218,19 +234,41 @@ function readUserOpOutcome(receipt, userOpHash) {
       eventName: 'UserOperationEvent',
       logs: receipt.logs,
     });
+    const want = userOpHash ? String(userOpHash).toLowerCase() : '';
     const match =
-      userOpLogs.find((l) => l.args.userOpHash?.toLowerCase() === userOpHash?.toLowerCase()) ||
+      (want && userOpLogs.find((l) => l.args.userOpHash?.toLowerCase() === want)) ||
       userOpLogs[0];
-    if (!match) return { found: false, success: false };
+    if (match) {
+      return {
+        found: true,
+        success: Boolean(match.args.success),
+        actualGasUsed: match.args.actualGasUsed,
+        actualGasCost: match.args.actualGasCost,
+        txHash: receipt.transactionHash || receipt.hash,
+      };
+    }
+  } catch {
+    /* fall through to a topic scan; 7702 wrappers can confuse parseEventLogs */
+  }
+  const want = userOpHash ? String(userOpHash).toLowerCase() : '';
+  for (const log of receipt.logs) {
+    const topic0 = String(log.topics?.[0] || '').toLowerCase();
+    if (topic0 !== USER_OP_EVENT_TOPIC0) continue;
+    const hashTopic = String(log.topics?.[1] || '').toLowerCase();
+    if (want && hashTopic !== want) continue;
+    const data = String(log.data || '').replace(/^0x/i, '');
+    if (data.length < 128) continue;
+    const successWord = data.slice(64, 128);
+    const success = BigInt('0x' + successWord) !== 0n;
     return {
       found: true,
-      success: Boolean(match.args.success),
-      actualGasUsed: match.args.actualGasUsed,
-      actualGasCost: match.args.actualGasCost,
+      success,
+      actualGasUsed: 0n,
+      actualGasCost: 0n,
+      txHash: receipt.transactionHash || receipt.hash || log.transactionHash,
     };
-  } catch {
-    return { found: false, success: false };
   }
+  return { found: false, success: false };
 }
 
 function receiptFailed(receipt) {
@@ -265,31 +303,165 @@ export async function getNonceOrThrow(accountAddress, chainId = DEFAULT_CHAIN_ID
   }
 }
 
-async function assertPaymasterCanSponsor(userOp, chainId = DEFAULT_CHAIN_ID) {
-  const pm = userOp?.paymasterAndData;
-  if (!pm || pm === '0x') return;
-  const { client, addrs } = chainCtx(chainId);
-  const maxCost =
-    (userOp.callGasLimit + userOp.verificationGasLimit + userOp.preVerificationGas) * userOp.maxFeePerGas;
-  let deposit;
+function userOpGasLimit(userOp) {
+  return (
+    BigInt(userOp.callGasLimit) +
+    BigInt(userOp.verificationGasLimit) +
+    BigInt(userOp.preVerificationGas)
+  );
+}
+
+async function readPaymasterSponsorState(sender, chainId = DEFAULT_CHAIN_ID) {
+  const { client, addrs, cfg } = chainCtx(chainId);
+  const pm = addrs.basicPaymaster;
+  const factory = addrs.accountFactory;
   try {
-    deposit = await client.readContract({
-      address: addrs.entryPoint,
-      abi: EntryPointABI,
-      functionName: 'balanceOf',
-      args: [addrs.basicPaymaster],
-    });
+    const [
+      sponsorAll,
+      sponsorFactoryAccounts,
+      sponsored,
+      blacklisted,
+      isFactoryAccount,
+      maxOpCost,
+      maxSponsoredGas,
+      maxCostPerAccount,
+      maxOpsPerAccount,
+      accountOps,
+      accountSpent,
+      deposit,
+    ] = await Promise.all([
+      client.readContract({ address: pm, abi: BasicPaymasterABI, functionName: 'sponsorAll' }),
+      client.readContract({ address: pm, abi: BasicPaymasterABI, functionName: 'sponsorFactoryAccounts' }),
+      client.readContract({ address: pm, abi: BasicPaymasterABI, functionName: 'sponsoredAccounts', args: [sender] }),
+      client.readContract({ address: pm, abi: BasicPaymasterABI, functionName: 'blacklistedAccounts', args: [sender] }),
+      client.readContract({
+        address: factory,
+        abi: QuantumSafeAccountFactoryABI,
+        functionName: 'isAccount',
+        args: [sender],
+      }),
+      client.readContract({ address: pm, abi: BasicPaymasterABI, functionName: 'maxOpCost' }),
+      client.readContract({ address: pm, abi: BasicPaymasterABI, functionName: 'maxSponsoredGas' }),
+      client.readContract({ address: pm, abi: BasicPaymasterABI, functionName: 'maxCostPerAccount' }),
+      client.readContract({ address: pm, abi: BasicPaymasterABI, functionName: 'maxOpsPerAccount' }),
+      client.readContract({ address: pm, abi: BasicPaymasterABI, functionName: 'accountOps', args: [sender] }),
+      client.readContract({ address: pm, abi: BasicPaymasterABI, functionName: 'accountSpent', args: [sender] }),
+      client.readContract({ address: pm, abi: BasicPaymasterABI, functionName: 'getDeposit' }),
+    ]);
+    return {
+      sponsorAll,
+      sponsorFactoryAccounts,
+      sponsored,
+      blacklisted,
+      isFactoryAccount,
+      maxOpCost,
+      maxSponsoredGas,
+      maxCostPerAccount,
+      maxOpsPerAccount,
+      accountOps,
+      accountSpent,
+      deposit,
+      symbol: cfg.symbol,
+    };
   } catch (e) {
-    const err = new Error('Could not read the paymaster deposit on EntryPoint. Refresh and try again.');
+    const err = new Error('Could not read paymaster sponsorship rules. Refresh and try again.');
     err.cause = e;
     throw err;
   }
-  if (deposit < maxCost) {
-    const err = new Error(
-      'The paymaster deposit on EntryPoint is too small to sponsor this UserOp. Top up the paymaster in Settings, then retry.'
-    );
-    err.code = 'PAYMASTER_DEPOSIT_LOW';
+}
+
+async function assertAccountCanPrefund(userOp, chainId = DEFAULT_CHAIN_ID) {
+  const { client, addrs, cfg } = chainCtx(chainId);
+  const maxCost = userOpMaxCost(userOp);
+  let balance;
+  let deposit;
+  try {
+    [balance, deposit] = await Promise.all([
+      client.getBalance({ address: userOp.sender }),
+      client.readContract({
+        address: addrs.entryPoint,
+        abi: EntryPointABI,
+        functionName: 'balanceOf',
+        args: [userOp.sender],
+      }),
+    ]);
+  } catch (e) {
+    const err = new Error('Could not read the smart account balance for gas. Refresh and try again.');
+    err.cause = e;
     throw err;
+  }
+  if (balance + deposit < maxCost) {
+    const err = new Error(
+      `The paymaster is not sponsoring this account, and the smart account needs about ${formatEther(maxCost)} ${cfg.symbol} for UserOp gas. Deposit that amount to the smart account, then try again.`
+    );
+    err.code = 'ACCOUNT_PREFUND_LOW';
+    throw err;
+  }
+}
+
+async function ensureUserOpCanPay(userOp, chainId = DEFAULT_CHAIN_ID, { skipPaymasterCheck = false } = {}) {
+  if (!skipPaymasterCheck && userOp.paymasterAndData && userOp.paymasterAndData !== '0x') {
+    await assertPaymasterCanSponsor(userOp, chainId);
+  }
+  if (!userOp.paymasterAndData || userOp.paymasterAndData === '0x') {
+    await assertAccountCanPrefund(userOp, chainId);
+  }
+}
+
+/**
+ * Attach the paymaster only when on-chain rules would accept this UserOp.
+ * Otherwise strip it so the smart account pays (allowlist-only default).
+ */
+/** View-only: whether BasicPaymaster would treat this sender as eligible. */
+export async function getPaymasterSenderEligibility(sender, chainId = DEFAULT_CHAIN_ID) {
+  if (!sender) return false;
+  try {
+    const state = await readPaymasterSponsorState(sender, chainId);
+    return isPaymasterSenderEligible({
+      blacklisted: state.blacklisted,
+      sponsorAll: state.sponsorAll,
+      sponsored: state.sponsored,
+      sponsorFactoryAccounts: state.sponsorFactoryAccounts,
+      isFactoryAccount: state.isFactoryAccount,
+    });
+  } catch {
+    return false;
+  }
+}
+
+async function attachPaymasterIfEligible(userOp, chainId = DEFAULT_CHAIN_ID) {
+  const pm = userOp?.paymasterAndData;
+  if (!pm || pm === '0x') return userOp;
+  const state = await readPaymasterSponsorState(userOp.sender, chainId);
+  const eligible = isPaymasterSenderEligible({
+    blacklisted: state.blacklisted,
+    sponsorAll: state.sponsorAll,
+    sponsored: state.sponsored,
+    sponsorFactoryAccounts: state.sponsorFactoryAccounts,
+    isFactoryAccount: state.isFactoryAccount,
+  });
+  const reason = paymasterRejectReason({
+    eligible,
+    gasLimit: userOpGasLimit(userOp),
+    maxSponsoredGas: state.maxSponsoredGas,
+    maxCost: userOpMaxCost(userOp),
+    maxOpCost: state.maxOpCost,
+    accountOps: state.accountOps,
+    maxOpsPerAccount: state.maxOpsPerAccount,
+    accountSpent: state.accountSpent,
+    maxCostPerAccount: state.maxCostPerAccount,
+    deposit: state.deposit,
+  });
+  if (!reason) return userOp;
+  const stripped = { ...userOp, paymasterAndData: '0x' };
+  await assertAccountCanPrefund(stripped, chainId);
+  return stripped;
+}
+
+async function assertPaymasterCanSponsor(userOp, chainId = DEFAULT_CHAIN_ID) {
+  const resolved = await attachPaymasterIfEligible(userOp, chainId);
+  if (resolved.paymasterAndData !== userOp.paymasterAndData) {
+    userOp.paymasterAndData = resolved.paymasterAndData;
   }
 }
 
@@ -301,7 +473,7 @@ function humanizeHandleOpsError(err) {
     return 'The paymaster deposit on EntryPoint is too small to sponsor this UserOp. Top up the paymaster in Settings, then retry.';
   }
   if (/paymaster validation failed/i.test(raw)) {
-    return 'The paymaster rejected this UserOp. Check the paymaster deposit in Settings.';
+    return 'The paymaster is not sponsoring this account (allowlist only). If the smart account holds enough native token, try again and the app will pay gas from the account instead of the paymaster.';
   }
   if (/account validation failed|signature validation failed/i.test(raw)) {
     return 'The smart account rejected the signature. For Winternitz OTS, this browser must have the same local one-time keys that were registered on-chain. For ECDSA, connect the owner wallet that created the account.';
@@ -310,7 +482,7 @@ function humanizeHandleOpsError(err) {
     return 'This UserOp nonce was already used. Refresh and try again.';
   }
   if (/insufficient deposit/i.test(raw)) {
-    return 'No paymaster and the smart account has no EntryPoint deposit. Deposit native tokens to the smart account or top up the paymaster.';
+    return 'The paymaster is not sponsoring this account, and the smart account has no EntryPoint deposit. Deposit native tokens to the smart account, then try again.';
   }
   if (/failed to pay missing funds/i.test(raw)) {
     return 'The smart account could not pre-fund the EntryPoint. Deposit native tokens into the smart account first.';
@@ -390,13 +562,34 @@ export async function assertLiveSmartAccount({ ownerAddress, accountAddress, sal
   }
 }
 
-function failUserOp({ hash, userOpHash, receipt, outcome }) {
+function isDoomedWotsSignature(reason) {
+  return /signature validation failed|account validation failed|same local one-time keys|Winternitz OTS signature was rejected|WOTS_ROOT_MISMATCH/i.test(
+    String(reason || '')
+  );
+}
+
+function isPrefundFailure(reason) {
+  return /failed to pay missing funds|could not pre-fund|insufficient deposit|ACCOUNT_PREFUND_LOW|needs about .* for UserOp gas/i.test(
+    String(reason || '')
+  );
+}
+
+function isDoomedHandleOpsSim(err) {
+  const s = [err?.message, err?.shortMessage, err?.cause?.message, err?.cause?.shortMessage, err?.code]
+    .filter(Boolean)
+    .join(' | ');
+  return isPrefundFailure(s) || /invalid nonce/i.test(s);
+}
+
+function failUserOp({ hash, userOpHash, receipt, outcome, reason = '' }) {
   const reverted = receiptFailed(receipt);
   let msg;
   if (outcome.found && !outcome.success) {
     msg = `The UserOperation ran, but the inner call failed (setValidator/execute reverted). Outer handleOps still shows success on the explorer. Tx: ${hash}`;
   } else if (reverted) {
-    msg = `EntryPoint.handleOps reverted, so no UserOperation executed. MetaMask “failed” is the real result — this is not an explorer false success. Tx: ${hash}`;
+    msg = reason
+      ? `${reason} Tx: ${hash}`
+      : `EntryPoint.handleOps reverted, so no UserOperation executed. MetaMask “failed” is the real result — this is not an explorer false success. Tx: ${hash}`;
   } else {
     msg = `The outer transaction was mined without a UserOperationEvent. No UserOp executed. Tx: ${hash}`;
   }
@@ -406,7 +599,47 @@ function failUserOp({ hash, userOpHash, receipt, outcome }) {
   revErr.receipt = receipt;
   revErr.isUserOpReverted = Boolean(outcome.found);
   revErr.isUserOpMissing = !outcome.found;
+  if (isPrefundFailure(msg) || isPrefundFailure(reason)) {
+    revErr.code = 'ACCOUNT_PREFUND_LOW';
+  }
   throw revErr;
+}
+
+function isEip7702Code(code) {
+  return typeof code === 'string' && code.toLowerCase().startsWith('0xef0100');
+}
+
+async function signerIsDelegated(address, chainId = DEFAULT_CHAIN_ID) {
+  if (!address) return false;
+  try {
+    const code = await getPublicClient(chainId).getBytecode({ address });
+    return isEip7702Code(code);
+  } catch {
+    return false;
+  }
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function findLandedUserOp({ userOpHash, chainId, entryPoint }) {
+  if (!userOpHash || !entryPoint) return { found: false, success: false };
+  const { client } = chainCtx(chainId);
+  try {
+    const latest = await client.getBlockNumber();
+    const fromBlock = latest > 200n ? latest - 200n : 0n;
+    const logs = await client.getLogs({
+      address: entryPoint,
+      fromBlock,
+      toBlock: latest,
+      topics: [USER_OP_EVENT_TOPIC0, userOpHash],
+    });
+    if (!logs?.length) return { found: false, success: false };
+    return readUserOpOutcome({ logs, transactionHash: logs[0].transactionHash }, userOpHash);
+  } catch {
+    return { found: false, success: false };
+  }
 }
 
 async function simulateHandleOps(walletClient, userOp, beneficiary, chainId = DEFAULT_CHAIN_ID, entryPointAddress) {
@@ -433,7 +666,17 @@ async function simulateHandleOps(walletClient, userOp, beneficiary, chainId = DE
 async function submitHandleOps(walletClient, userOp, beneficiary, chainId = DEFAULT_CHAIN_ID, entryPointAddress) {
   const { addrs } = chainCtx(chainId);
   const ep = entryPointAddress || addrs.entryPoint;
-  await simulateHandleOps(walletClient, userOp, beneficiary, chainId, ep);
+  const delegated = await signerIsDelegated(beneficiary, chainId);
+  if (!delegated) {
+    try {
+      await simulateHandleOps(walletClient, userOp, beneficiary, chainId, ep);
+    } catch (simErr) {
+      if (isDoomedHandleOpsSim(simErr)) throw simErr;
+      // EIP-7702 / delegation wallets revert a raw handleOps eth_call, then wrap
+      // the same UserOp in redeemDelegations. Submit and verify the receipt.
+      console.warn('handleOps simulation failed; submitting so the wallet can wrap it', simErr);
+    }
+  }
   const fees = await walletGasFees(chainId);
   return walletClient.writeContract({
     address: ep,
@@ -505,6 +748,58 @@ export async function predictSmartAccountAddress(
   }
 }
 
+/**
+ * On-chain scan of retired factories: ECDSA CREATE2 at salt 0 and 1, with code,
+ * a previous-generation EntryPoint, and a non-zero native balance.
+ */
+export async function discoverRetiredAccounts(ownerAddress, chainId = DEFAULT_CHAIN_ID) {
+  if (!ownerAddress) return [];
+  const { client, addrs } = chainCtx(chainId);
+  const currentEp = addrs.entryPoint ? String(addrs.entryPoint).toLowerCase() : '';
+  const gens = getPreviousGenerations(chainId);
+  const initData = encodeAbiParameters([{ type: 'address' }], [ownerAddress]);
+  const found = [];
+  const seen = new Set();
+
+  for (const gen of gens) {
+    if (!gen?.accountFactory || !gen?.ecdsaValidator || !gen?.entryPoint) continue;
+    const genEp = String(gen.entryPoint).toLowerCase();
+    if (currentEp && genEp === currentEp) continue;
+    for (const salt of [0n, 1n]) {
+      try {
+        const predicted = await client.readContract({
+          address: gen.accountFactory,
+          abi: QuantumSafeAccountFactoryABI,
+          functionName: 'getAddress',
+          args: [gen.ecdsaValidator, initData, salt],
+        });
+        const addr = getAddress(predicted);
+        const key = addr.toLowerCase();
+        if (seen.has(key)) continue;
+        const [code, ep, bal] = await Promise.all([
+          client.getBytecode({ address: addr }),
+          getAccountEntryPoint(addr, chainId),
+          client.getBalance({ address: addr }),
+        ]);
+        if (!code || code === '0x') continue;
+        if (!ep || String(ep).toLowerCase() !== genEp) continue;
+        if (currentEp && String(ep).toLowerCase() === currentEp) continue;
+        if (isUnspendableLegacyBalance(bal, 0n)) continue;
+        seen.add(key);
+        found.push({
+          address: addr,
+          entryPoint: ep,
+          salt,
+          balance: bal,
+        });
+      } catch {
+        /* factory missing or getAddress reverted on this generation */
+      }
+    }
+  }
+  return found;
+}
+
 function deriveFallbackAddress(ownerAddress, salt = 0n, chainId = DEFAULT_CHAIN_ID) {
   const { addrs } = chainCtx(chainId);
   try {
@@ -557,6 +852,59 @@ export async function getActiveValidator(accountAddress, chainId = DEFAULT_CHAIN
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether this browser can sign a Move-all-funds UserOp for a retired account.
+ * ECDSA accounts need the owner wallet. Winternitz OTS accounts need the local seed
+ * that matches on-chain pqPublicKeys.
+ */
+export async function getLegacyRescueReadiness(
+  accountAddress,
+  ownerAddress,
+  chainId = DEFAULT_CHAIN_ID,
+  extraIds = []
+) {
+  if (!accountAddress) {
+    return { canSign: false, isPq: false, isEcdsa: false };
+  }
+  const currentVal = await getActiveValidator(accountAddress, chainId);
+  if (!currentVal) {
+    return { canSign: false, isPq: false, isEcdsa: false };
+  }
+  const val = String(currentVal).toLowerCase();
+  const onChainEp = await getAccountEntryPoint(accountAddress, chainId);
+  const gen = getPreviousGenerationByEntryPoint(onChainEp, chainId);
+  const { addrs } = chainCtx(chainId);
+  const ecdsa = String(gen?.ecdsaValidator || addrs.ecdsaValidator || '').toLowerCase();
+  const isEcdsa = val === ecdsa;
+  const isPq = isKnownHashValidator(currentVal, chainId);
+  if (isEcdsa) return { canSign: true, isPq: false, isEcdsa: true };
+  if (!isPq) return { canSign: false, isPq: false, isEcdsa: false };
+  let expected;
+  try {
+    expected = await getPublicClient(chainId).readContract({
+      address: currentVal,
+      abi: HashBasedValidatorABI,
+      functionName: 'pqPublicKeys',
+      args: [accountAddress],
+    });
+  } catch {
+    return { canSign: false, isPq: true, isEcdsa: false, code: 'WOTS_SEED_MISSING' };
+  }
+  const match = findWotsBatchForRoot(
+    expected,
+    [accountAddress, ownerAddress, ...(extraIds || [])].filter(Boolean),
+    MAX_WOTS_BATCH,
+    chainId
+  );
+  if (match) {
+    if (String(match.seedId).toLowerCase() !== String(accountAddress).toLowerCase()) {
+      copyWotsBatch(match.seedId, match.batchNumber, accountAddress, match.batchNumber, chainId);
+    }
+    return { canSign: true, isPq: true, isEcdsa: false };
+  }
+  return { canSign: false, isPq: true, isEcdsa: false, code: 'WOTS_SEED_MISSING' };
 }
 
 export async function isLegacyBrickedAccount(accountAddress, chainId = DEFAULT_CHAIN_ID) {
@@ -923,6 +1271,13 @@ async function signUserOp({
     const allowLastLeaf = !!nextKeyCommitment;
     return withWotsAccountLock(chainId, accountAddress, async () => {
       requireSessionSeed(ctx.seedId, ctx.batchNumber, chainId);
+      const localBatch = getStoredBatch(ctx.seedId, ctx.batchNumber, chainId);
+      if (
+        String(localBatch.merkleRoot || '').toLowerCase() !==
+        String(ctx.merkleRoot || '').toLowerCase()
+      ) {
+        throw wotsRootMismatchError();
+      }
       const pick = await selectWotsLeafForHash(accountAddress, chainId, hashBasedValidator, userOpHash, {
         allowLastLeaf,
       });
@@ -1004,14 +1359,17 @@ async function prepareAndSignUserOp({
       currentNonce: nonce,
       baseFee: base,
       entryPoint: ep,
+      minVerificationGasLimit: verificationGasLimit,
     });
     if (decision.action === 'clear-and-sign') {
       clearPendingUserOp(chainId, accountAddress);
     } else if (decision.action === 'fee-stale') {
       throw pendingFeeStaleError();
     } else if (decision.action === 'resubmit') {
+      const reused = deserializeUserOp(decision.pending.userOp);
+      await ensureUserOpCanPay(reused, chainId, { skipPaymasterCheck: true });
       return {
-        userOp: deserializeUserOp(decision.pending.userOp),
+        userOp: reused,
         userOpHash: decision.pending.userOpHash,
         reusedPending: true,
         previousKeyUsed: false,
@@ -1037,9 +1395,7 @@ async function prepareAndSignUserOp({
     paymasterAndData: paymasterAndData || '0x',
     signature: '0x',
   };
-  if (!skipPaymasterCheck && userOp.paymasterAndData && userOp.paymasterAndData !== '0x') {
-    await assertPaymasterCanSponsor(userOp, chainId);
-  }
+  await ensureUserOpCanPay(userOp, chainId, { skipPaymasterCheck });
   const userOpHash = await computeUserOpHash(userOp, chainId, ep);
   const signedMeta = await signUserOp({
     walletClient,
@@ -1094,19 +1450,58 @@ async function submitSignedUserOp({
 }) {
   const { client } = chainCtx(chainId);
   const beneficiary = walletClient.account?.address || ownerAddress;
+  await ensureUserOpCanPay(userOp, chainId, { skipPaymasterCheck: true });
   try {
     const hash = await submitHandleOps(walletClient, userOp, beneficiary, chainId, entryPoint);
     const receipt = await client.waitForTransactionReceipt({ hash });
-    assertMined(receipt, hash, minedLabel, chainId);
+    if (receiptFailed(receipt)) {
+      let reason = '';
+      try {
+        await simulateHandleOps(walletClient, userOp, beneficiary, chainId, entryPoint);
+      } catch (simErr) {
+        reason = simErr?.message || '';
+      }
+      if (accountAddress && isDoomedWotsSignature(reason)) {
+        clearPendingUserOp(chainId, accountAddress);
+      }
+      const outcome = readUserOpOutcome(receipt, userOpHash);
+      failUserOp({ hash, userOpHash, receipt, outcome, reason });
+    }
     const outcome = readUserOpOutcome(receipt, userOpHash);
     await maybeClearPendingAfterNonce(accountAddress, chainId, entryPoint);
     if (!outcome.found || !outcome.success) {
-      failUserOp({ hash, userOpHash, receipt, outcome });
+      if (receiptFailed(receipt) && accountAddress) {
+        clearPendingUserOp(chainId, accountAddress);
+      }
+      let reason = '';
+      if (receiptFailed(receipt)) {
+        try {
+          await simulateHandleOps(walletClient, userOp, beneficiary, chainId, entryPoint);
+        } catch (simErr) {
+          reason = simErr?.message || '';
+        }
+      }
+      failUserOp({ hash, userOpHash, receipt, outcome, reason });
     }
     return { hash, receipt, outcome };
   } catch (err) {
     if (reusedPending && isUnderpricedFeeError(err)) {
       throw pendingFeeStaleError();
+    }
+    for (let i = 0; i < 4; i += 1) {
+      await sleep(1500);
+      const landed = await findLandedUserOp({ userOpHash, chainId, entryPoint });
+      if (landed.found && landed.success) {
+        await maybeClearPendingAfterNonce(accountAddress, chainId, entryPoint);
+        return {
+          hash: landed.txHash || err?.txHash,
+          receipt: null,
+          outcome: landed,
+        };
+      }
+      if (landed.found && !landed.success) {
+        failUserOp({ hash: landed.txHash, userOpHash, receipt: null, outcome: landed });
+      }
     }
     try {
       await maybeClearPendingAfterNonce(accountAddress, chainId, entryPoint);
@@ -1189,7 +1584,7 @@ export async function switchValidator({
     isPq: isCurrentPq,
     callData: switchCallData,
     callGasLimit: 400000n,
-    verificationGasLimit: isCurrentPq ? 450000n : 300000n,
+    verificationGasLimit: isCurrentPq ? PQ_VERIFICATION_GAS : 300000n,
     preVerificationGas: 60000n,
     paymasterAndData: usePaymaster ? addrs.basicPaymaster : '0x',
     chainId,
@@ -1265,15 +1660,24 @@ export async function sendTransferUserOp({
     );
   }
 
+  const currentValOnChain = await getActiveValidator(accountAddress, chainId);
+  const isPq =
+    currentValOnChain?.toLowerCase() === addrs.hashBasedValidator.toLowerCase();
+
+  if (!usePaymaster) {
+    const gasReserve = isPq ? parseEther('0.001') : parseEther('0.0004');
+    if (accountBal < amountWei + gasReserve) {
+      throw new Error(
+        `Keep at least ${formatEther(gasReserve)} ${cfg.symbol} in the smart account for UserOp gas. Sending ${amountQms} ${cfg.symbol} would leave too little for gas.`
+      );
+    }
+  }
+
   const execCallData = encodeFunctionData({
     abi: QuantumSafeAccountABI,
     functionName: 'execute',
     args: [recipientAddress, amountWei, '0x'],
   });
-
-  const currentValOnChain = await getActiveValidator(accountAddress, chainId);
-  const isPq =
-    currentValOnChain?.toLowerCase() === addrs.hashBasedValidator.toLowerCase();
   if (isPq) {
     const pending = readPendingUserOp(chainId, accountAddress);
     const retrying =
@@ -1301,7 +1705,7 @@ export async function sendTransferUserOp({
     isPq,
     callData: execCallData,
     callGasLimit: 150000n,
-    verificationGasLimit: isPq ? 350000n : 220000n,
+    verificationGasLimit: isPq ? PQ_VERIFICATION_GAS : ECDSA_VERIFICATION_GAS,
     preVerificationGas: 60000n,
     paymasterAndData: usePaymaster ? addrs.basicPaymaster : '0x',
     chainId,
@@ -1362,7 +1766,7 @@ export async function estimateLegacyRescueGasBuffer(accountAddress, chainId = DE
     isPq = currentValOnChain?.toLowerCase() === legacy.hashBasedValidator.toLowerCase();
   }
   const callGasLimit = 150000n;
-  const verificationGasLimit = isPq ? 350000n : 220000n;
+  const verificationGasLimit = isPq ? PQ_VERIFICATION_GAS : ECDSA_VERIFICATION_GAS;
   const preVerificationGas = 60000n;
   const requiredPrefund =
     (callGasLimit + verificationGasLimit + preVerificationGas) * fees.maxFeePerGas;
@@ -1445,7 +1849,7 @@ export async function rescueLegacyAccountFunds({
 
   const nonce = await getNonceOrThrow(accountAddress, chainId, legacy.entryPoint);
   const callGasLimit = 150000n;
-  const verificationGasLimit = isPq ? 350000n : 220000n;
+  const verificationGasLimit = isPq ? PQ_VERIFICATION_GAS : ECDSA_VERIFICATION_GAS;
   const preVerificationGas = 60000n;
 
   if (isPq) {
@@ -1689,7 +2093,7 @@ export async function getOnChainRemainingSignatures(accountAddress, chainId = DE
 }
 
 export function nextWotsBatchNumber(accountAddress, ownerAddress, chainId = DEFAULT_CHAIN_ID) {
-  const listed = listWotsBatches([accountAddress, ownerAddress], MAX_WOTS_BATCH, chainId);
+  const listed = listWotsBatches([accountAddress].filter(Boolean), MAX_WOTS_BATCH, chainId);
   let maxB = 0;
   for (const item of listed) {
     if (item.batchNumber > maxB) maxB = item.batchNumber;
@@ -2126,7 +2530,7 @@ export async function reseedPQValidatorKey({
     isPq: true,
     callData: execCallData,
     callGasLimit: 400000n,
-    verificationGasLimit: 450000n,
+    verificationGasLimit: PQ_VERIFICATION_GAS,
     preVerificationGas: 60000n,
     paymasterAndData: addrs.basicPaymaster,
     chainId,
@@ -2224,8 +2628,7 @@ export async function getPaymasterDeposit(chainId = DEFAULT_CHAIN_ID) {
   }
 }
 
-const USEROP_EVENT_TOPIC =
-  '0x49628fd1471006c1482da88028e9ce4dbb080b815c9b0344d39e5a8e6ec1419f';
+const USEROP_EVENT_TOPIC = USER_OP_EVENT_TOPIC0;
 const ACCOUNT_CREATED_TOPIC =
   '0x33310a89c32d8cc00057ad6ef6274d2f8fe22389a992cf89983e09fc84f6cfff';
 

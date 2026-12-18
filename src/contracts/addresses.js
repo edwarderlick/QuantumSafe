@@ -2,8 +2,10 @@
  * QuantumSafe deployed contracts, keyed by chain.
  * QMS Testnet (19480) is the default flagship network.
  *
- * Live Finding 5 / EIP-1271 deploy (CHAINS_CONFIG).
- * PREVIOUS_GENERATION_CATALOG keeps first-generation and Finding 1 / 4 for Move all funds.
+ * Live security-fix deploy (CHAINS_CONFIG): paymaster caps, SenderCreator lock,
+ * HashBasedValidator usedRoots, EntryPoint reentrancy guard.
+ * PREVIOUS_GENERATION_CATALOG keeps first-generation, Finding 1 / 4, and Finding 5 / EIP-1271
+ * so Move all funds can still find those accounts.
  */
 
 export const QMS_CHAIN_ID = 19480;
@@ -22,17 +24,17 @@ export const CHAINS_CONFIG = {
     explorerName: 'QMSScan',
     faucetUrl: 'https://faucet.testnet.qms.finance',
     explorerApiUrl: 'https://testnet.qmsscan.io/api',
-    hashBasedValidatorDeployBlock: 139983,
+    hashBasedValidatorDeployBlock: 157277,
     logo: '/chains/qms.png?v=2',
     isPrimary: true,
     contracts: {
-      entryPoint: '0x27a510a274A7D2ede2A11a6929b60A406d7f326D',
-      senderCreator: '0x9a988b128b7AC2Ed9E9160976cCE2894BB60Dd06',
-      ecdsaValidator: '0xFD75F719e7d8C7fC3ACc4a54E6d9F10453Dc89b2',
-      hashBasedValidator: '0x23b23B34BabD152FB4af9e4e83ebD1Bbc62B02E5',
-      basicPaymaster: '0x6960D44539cb600D780D2C08199CE13809F31610',
-      accountFactory: '0xBB92204312007d08A1568Ed67AfB877034e9023A',
-      sampleAccount: '0x7516e71Ab06084D4e21c76458C4486134738ffe5',
+      entryPoint: '0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7',
+      senderCreator: '0x24dbF1A9ccf3CB4F1C4ECA6B29260B1E63a4387a',
+      ecdsaValidator: '0x0f7a6FFdcb91a37bE61FE82a0915F9D9B066EBAD',
+      hashBasedValidator: '0x8A7f64a8f3a9D78B06f1359bf1Bc43504FFB4Ad9',
+      basicPaymaster: '0xbE1fdA73Da8938b06f490EB208c80C82e000cAB2',
+      accountFactory: '0x04c55d9EaB127210B284D278449f45510776E35b',
+      sampleAccount: '0x764f31dFb1fDF2e8984a121c8ffF17dE6e3C3FDb',
     },
   },
   [BASE_SEPOLIA_CHAIN_ID]: {
@@ -45,17 +47,17 @@ export const CHAINS_CONFIG = {
     explorerName: 'BaseScan',
     faucetUrl: 'https://www.alchemy.com/faucets/base-sepolia',
     explorerApiUrl: 'https://base-sepolia.blockscout.com/api',
-    hashBasedValidatorDeployBlock: 72484287,
+    hashBasedValidatorDeployBlock: 73351474,
     logo: '/chains/base.png?v=2',
     isPrimary: false,
     contracts: {
-      entryPoint: '0x6a0DaD332E9d847D6742550B3fb11903770EeA5e',
-      senderCreator: '0x860e511e7E5E68bbFf34B03b0354D62E67F31809',
-      ecdsaValidator: '0x41B471c63206047876C168Ae902E202a998De683',
-      hashBasedValidator: '0xf5b94636Bd2C8A5A5c035555cEEf7724A8319D22',
-      basicPaymaster: '0xFD75F719e7d8C7fC3ACc4a54E6d9F10453Dc89b2',
-      accountFactory: '0x27a510a274A7D2ede2A11a6929b60A406d7f326D',
-      sampleAccount: '0xE11f6aB6e00ab27fDd8FdeD9E7c730e914503037',
+      entryPoint: '0x6960D44539cb600D780D2C08199CE13809F31610',
+      senderCreator: '0xD7F2FAD4A34b555933E421b4EBF75191bC5E63D2',
+      ecdsaValidator: '0xeB9C81c64E093aB6a11Fe2dBd333B8576ee7cDDE',
+      hashBasedValidator: '0xB96Adb7541c5d0247A859348b565768595232Df8',
+      basicPaymaster: '0x0f7a6FFdcb91a37bE61FE82a0915F9D9B066EBAD',
+      accountFactory: '0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7',
+      sampleAccount: '0x86909dEFBfBcC34D6b85CF3d82d0B63418605F3b',
     },
   },
   [ARBITRUM_SEPOLIA_CHAIN_ID]: {
@@ -68,17 +70,17 @@ export const CHAINS_CONFIG = {
     explorerName: 'Arbiscan',
     faucetUrl: 'https://www.alchemy.com/faucets/arbitrum-sepolia',
     explorerApiUrl: 'https://arbitrum-sepolia.blockscout.com/api',
-    hashBasedValidatorDeployBlock: 338143789,
+    hashBasedValidatorDeployBlock: 338706432,
     logo: '/chains/arbitrum.png?v=1',
     isPrimary: false,
     contracts: {
-      entryPoint: '0x6a0DaD332E9d847D6742550B3fb11903770EeA5e',
-      senderCreator: '0x860e511e7E5E68bbFf34B03b0354D62E67F31809',
-      ecdsaValidator: '0x41B471c63206047876C168Ae902E202a998De683',
-      hashBasedValidator: '0xf5b94636Bd2C8A5A5c035555cEEf7724A8319D22',
-      basicPaymaster: '0xFD75F719e7d8C7fC3ACc4a54E6d9F10453Dc89b2',
-      accountFactory: '0x27a510a274A7D2ede2A11a6929b60A406d7f326D',
-      sampleAccount: '0xE11f6aB6e00ab27fDd8FdeD9E7c730e914503037',
+      entryPoint: '0x6960D44539cb600D780D2C08199CE13809F31610',
+      senderCreator: '0xD7F2FAD4A34b555933E421b4EBF75191bC5E63D2',
+      ecdsaValidator: '0xeB9C81c64E093aB6a11Fe2dBd333B8576ee7cDDE',
+      hashBasedValidator: '0xB96Adb7541c5d0247A859348b565768595232Df8',
+      basicPaymaster: '0x0f7a6FFdcb91a37bE61FE82a0915F9D9B066EBAD',
+      accountFactory: '0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7',
+      sampleAccount: '0x86909dEFBfBcC34D6b85CF3d82d0B63418605F3b',
     },
   },
 };
@@ -121,9 +123,7 @@ export const FIRST_GENERATION_CONTRACTS = {
 export const LEGACY_CONTRACTS = FIRST_GENERATION_CONTRACTS;
 
 /**
- * Finding 1 / 4 deploy — current CHAINS_CONFIG. After the Finding 5 / EIP-1271 redeploy,
- * copy new addresses into CHAINS_CONFIG only. Leave this catalog as-is so rescue still
- * knows these EntryPoints.
+ * Finding 1 / 4 deploy. Leave this catalog as-is so rescue still knows these EntryPoints.
  */
 export const FINDING_1_4_GENERATION = {
   [QMS_CHAIN_ID]: {
@@ -155,10 +155,56 @@ export const FINDING_1_4_GENERATION = {
   },
 };
 
+/**
+ * Finding 5 / EIP-1271 deploy. Retired on QMS, Base Sepolia, and Arbitrum after the
+ * security-fix redeploy. Leave this catalog as-is so rescue still knows these EntryPoints.
+ */
+export const FINDING_5_GENERATION = {
+  [QMS_CHAIN_ID]: {
+    entryPoint: '0x27a510a274A7D2ede2A11a6929b60A406d7f326D',
+    senderCreator: '0x9a988b128b7AC2Ed9E9160976cCE2894BB60Dd06',
+    ecdsaValidator: '0xFD75F719e7d8C7fC3ACc4a54E6d9F10453Dc89b2',
+    hashBasedValidator: '0x23b23B34BabD152FB4af9e4e83ebD1Bbc62B02E5',
+    basicPaymaster: '0x6960D44539cb600D780D2C08199CE13809F31610',
+    accountFactory: '0xBB92204312007d08A1568Ed67AfB877034e9023A',
+    sampleAccount: '0x7516e71Ab06084D4e21c76458C4486134738ffe5',
+  },
+  [BASE_SEPOLIA_CHAIN_ID]: {
+    entryPoint: '0x6a0DaD332E9d847D6742550B3fb11903770EeA5e',
+    senderCreator: '0x860e511e7E5E68bbFf34B03b0354D62E67F31809',
+    ecdsaValidator: '0x41B471c63206047876C168Ae902E202a998De683',
+    hashBasedValidator: '0xf5b94636Bd2C8A5A5c035555cEEf7724A8319D22',
+    basicPaymaster: '0xFD75F719e7d8C7fC3ACc4a54E6d9F10453Dc89b2',
+    accountFactory: '0x27a510a274A7D2ede2A11a6929b60A406d7f326D',
+    sampleAccount: '0xE11f6aB6e00ab27fDd8FdeD9E7c730e914503037',
+  },
+  [ARBITRUM_SEPOLIA_CHAIN_ID]: {
+    entryPoint: '0x6a0DaD332E9d847D6742550B3fb11903770EeA5e',
+    senderCreator: '0x860e511e7E5E68bbFf34B03b0354D62E67F31809',
+    ecdsaValidator: '0x41B471c63206047876C168Ae902E202a998De683',
+    hashBasedValidator: '0xf5b94636Bd2C8A5A5c035555cEEf7724A8319D22',
+    basicPaymaster: '0xFD75F719e7d8C7fC3ACc4a54E6d9F10453Dc89b2',
+    accountFactory: '0x27a510a274A7D2ede2A11a6929b60A406d7f326D',
+    sampleAccount: '0xE11f6aB6e00ab27fDd8FdeD9E7c730e914503037',
+  },
+};
+
 export const PREVIOUS_GENERATION_CATALOG = {
-  [QMS_CHAIN_ID]: [FIRST_GENERATION_CONTRACTS, FINDING_1_4_GENERATION[QMS_CHAIN_ID]],
-  [BASE_SEPOLIA_CHAIN_ID]: [FIRST_GENERATION_CONTRACTS, FINDING_1_4_GENERATION[BASE_SEPOLIA_CHAIN_ID]],
-  [ARBITRUM_SEPOLIA_CHAIN_ID]: [FIRST_GENERATION_CONTRACTS, FINDING_1_4_GENERATION[ARBITRUM_SEPOLIA_CHAIN_ID]],
+  [QMS_CHAIN_ID]: [
+    FIRST_GENERATION_CONTRACTS,
+    FINDING_1_4_GENERATION[QMS_CHAIN_ID],
+    FINDING_5_GENERATION[QMS_CHAIN_ID],
+  ],
+  [BASE_SEPOLIA_CHAIN_ID]: [
+    FIRST_GENERATION_CONTRACTS,
+    FINDING_1_4_GENERATION[BASE_SEPOLIA_CHAIN_ID],
+    FINDING_5_GENERATION[BASE_SEPOLIA_CHAIN_ID],
+  ],
+  [ARBITRUM_SEPOLIA_CHAIN_ID]: [
+    FIRST_GENERATION_CONTRACTS,
+    FINDING_1_4_GENERATION[ARBITRUM_SEPOLIA_CHAIN_ID],
+    FINDING_5_GENERATION[ARBITRUM_SEPOLIA_CHAIN_ID],
+  ],
 };
 
 export function getLegacyContractAddresses() {

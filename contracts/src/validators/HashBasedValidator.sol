@@ -48,6 +48,9 @@ contract HashBasedValidator is IValidator {
     // Account => total number of consumed signatures across all epochs
     mapping(address => uint256) public totalConsumed;
 
+    // Account => merkle roots that were ever installed (init, rotate, or atomic nextKey)
+    mapping(address => mapping(bytes32 => bool)) public usedRoots;
+
     event PQKeyRegistered(address indexed account, bytes32 indexed pkCommitment);
     event PQKeyRotated(address indexed account, bytes32 indexed oldKey, bytes32 indexed newKey);
     event OTSKeyConsumed(
@@ -69,6 +72,8 @@ contract HashBasedValidator is IValidator {
         require(pkCommitment != bytes32(0), "HashBasedValidator: invalid commitment");
         bytes32 oldKey = pqPublicKeys[account];
         require(pkCommitment != oldKey, "HashBasedValidator: reuse old root");
+        require(!usedRoots[account][pkCommitment], "HashBasedValidator: root already used");
+        usedRoots[account][pkCommitment] = true;
         pqPublicKeys[account] = pkCommitment;
         // Keep usedLeaves of prior epochs. A new epoch starts with 16 unused keys.
         uint256 epoch = currentEpoch[account];
@@ -88,6 +93,8 @@ contract HashBasedValidator is IValidator {
         if (oldKey == newKeyCommitment) {
             return;
         }
+        require(!usedRoots[msg.sender][newKeyCommitment], "HashBasedValidator: root already used");
+        usedRoots[msg.sender][newKeyCommitment] = true;
         pqPublicKeys[msg.sender] = newKeyCommitment;
         currentEpoch[msg.sender]++;
         emit PQKeyRotated(msg.sender, oldKey, newKeyCommitment);
@@ -132,6 +139,7 @@ contract HashBasedValidator is IValidator {
             if (nextCommitment != bytes32(0)) {
                 pqPublicKeys[account] = nextCommitment;
                 currentEpoch[account] = epoch + 1;
+                usedRoots[account][nextCommitment] = true;
                 emit PQKeyRotated(account, expectedPk, nextCommitment);
             }
             return 0;
@@ -202,6 +210,9 @@ contract HashBasedValidator is IValidator {
             nextCommitment = bytes32(signature[2304:2336]);
             if (nextCommitment != bytes32(0)) {
                 if (nextCommitment == expectedPk) {
+                    return (1, leafIndex, bytes32(0), epoch);
+                }
+                if (usedRoots[account][nextCommitment]) {
                     return (1, leafIndex, bytes32(0), epoch);
                 }
                 messageToVerify = keccak256(abi.encode(userOpHash, nextCommitment));

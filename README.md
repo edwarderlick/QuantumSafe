@@ -22,12 +22,19 @@ QMS Testnet can reset. After a reset, redeploy with `contracts/deploy.ps1` and k
 
 ## Live user flow
 
+The in-app setup is four steps. Funding can happen after create, before a send or validator switch.
+
 1. **Connect wallet** — injected browser wallet or WalletConnect. Switch to QMS Testnet (`19480`), Base Sepolia (`84532`), or Arbitrum Sepolia (`421614`).
 2. **Create smart account** — `QuantumSafeAccountFactory.createAccount` deploys a CREATE2 `QuantumSafeAccount` with **ECDSA** as the initial validator (`Post-Quantum Ready / ECDSA Active`). Your wallet pays this factory transaction. The counterfactual address is fixed before deploy.
-3. **Fund** — send native QMS to the smart-account address (not the EOA).
-4. **Send QMS** — ERC-4337 UserOperation: `execute(recipient, amount, "")`. Recipients are validated as 20-byte EVM addresses (`viem` `isAddress` + checksum `getAddress`). Success requires a mined `UserOperationEvent` with `args.success == true`. A receipt without that event, or with `success == false`, is a failed UserOp.
-5. **Hot-swap validator** — `setValidator` UserOp switches ECDSA ↔ hash-based Winternitz OTS **without changing the smart-account address**. After the switch the dashboard reads `Post-Quantum Winternitz OTS Active`.
-6. **Key batches & reseed** — each Winternitz OTS batch has **16 one-time signatures**. Remaining count is `HashBasedValidator.getRemainingSignatures`. Rotation is `account.execute(HashBasedValidator.rotateKey(newRoot))`, which increments the on-chain epoch. Do not re-init via `setValidator` to reseed (that would reset epoch and keep burned leaves).
+3. **Turn on Winternitz OTS** — `setValidator` UserOp switches ECDSA → hash-based Winternitz OTS **without changing the smart-account address**. You set a passphrase, download an encrypted backup (seed + used-key record), then sign one UserOp. The dashboard then reads `Post-Quantum Winternitz OTS Active`. You can switch back to ECDSA later.
+4. **Send** — ERC-4337 UserOperation: `execute(recipient, amount, "")`. Recipients are validated as 20-byte EVM addresses (`viem` `isAddress` + checksum `getAddress`). Success requires a mined `UserOperationEvent` with `args.success == true`. A receipt without that event, or with `success == false`, is a failed UserOp.
+
+Also in this build:
+
+- **Encrypted backup and restore** — Winternitz OTS seeds are encrypted in the browser (PBKDF2-SHA-256, AES-256-GCM). The JSON backup includes the used-key record. Restore merges that record. An older backup with no used-key record asks you to rotate/reseed before sending.
+- **`WOTS_ROOT_MISMATCH` pre-sign check** — before a Winternitz OTS UserOp is signed, the app checks that the local Merkle root matches `HashBasedValidator.pqPublicKeys` on chain. A mismatch fails closed and does not burn a one-time key.
+- **Move all funds** — accounts on a previous EntryPoint stay on those contracts. The app discovers retired generations and sweeps leftover native token to the current factory account, one old account at a time.
+- **Key batches and reseed** — each Winternitz OTS batch has **16 one-time signatures**. Remaining count is `HashBasedValidator.getRemainingSignatures`. Rotation is `account.execute(HashBasedValidator.rotateKey(newRoot))`, which increments the on-chain epoch. Do not re-init via `setValidator` to reseed.
 
 ---
 
@@ -38,10 +45,10 @@ There is no third-party bundler on QMS Testnet. The connected wallet **broadcast
 | Fee | Who pays |
 | :--- | :--- |
 | **Outer `handleOps` gas** | Your wallet (MetaMask / WalletConnect). You need a small QMS balance on the EOA. |
-| **Inner UserOp execution** | `BasicPaymaster`, from its deposit on the EntryPoint (`balanceOf(paymaster)`). |
+| **Inner UserOp execution** | Allowlisted senders: `BasicPaymaster`, from its EntryPoint deposit. Everyone else: native token on the smart account. |
 | **Account create** | Your wallet, via `createAccount`. Not paymaster-sponsored. |
 
-Do not describe this as “100% sponsored” or “$0.00 gas”. Faucet: [https://faucet.testnet.qms.finance](https://faucet.testnet.qms.finance).
+`BasicPaymaster` is **allowlist-only** by default (`sponsorAll = false`, `sponsorFactoryAccounts = false`). Do not describe this as “100% sponsored” or “$0.00 gas”. Faucet: [https://faucet.testnet.qms.finance](https://faucet.testnet.qms.finance).
 
 ---
 
@@ -71,11 +78,12 @@ Do not describe this as “100% sponsored” or “$0.00 gas”. Faucet: [https:
 ```
 
 1. **`QuantumSafeAccount.sol`** — modular account. Validation is delegated to `activeValidator`. `setValidator` hot-swaps modules. Initialized atomically in the factory CREATE2 tx.
-2. **`HashBasedValidator.sol`** — Winternitz OTS ($w=16$). `usedLeaves[account][epoch][leafIndex]` enforces one-time use. `validateSignature` requires `msg.sender == account`. `rotateKey` advances epoch. `getRemainingSignatures` is the on-chain remaining count.
+2. **`HashBasedValidator.sol`** — Winternitz OTS ($w=16$). `usedLeaves[account][epoch][leafIndex]` enforces one-time use. On-chain `usedRoots` records every Merkle root that was installed, so a prior root cannot be reused (`A → B → A`). `validateSignature` requires `msg.sender == account`. `rotateKey` advances epoch. `getRemainingSignatures` is the on-chain remaining count.
 3. **`ECDSAValidator.sol`** — 65-byte secp256k1, raw digest and EIP-191 `personal_sign`.
-4. **`BasicPaymaster.sol`** — sponsors inner UserOp maxCost from its EntryPoint deposit.
-5. **`EntryPoint.sol`** — custom lightweight ERC-4337 coordinator for QMS Testnet (not canonical v0.6/v0.7). Direct `handleOps` from the wallet.
-6. **`QuantumSafeAccountFactory.sol`** — CREATE2. Salt is `keccak256(validator, keccak256(initData), salt)`. ECDSA init data is the owner address, so the predicted address stays stable when you later switch to Winternitz OTS.
+4. **`BasicPaymaster.sol`** — allowlist-only inner UserOp sponsorship from its EntryPoint deposit, with per-op and per-account caps (see [Contract security](#contract-security)).
+5. **`EntryPoint.sol`** — custom lightweight ERC-4337 coordinator (not canonical v0.6/v0.7). Direct `handleOps` from the wallet. `handleOps` and `withdrawTo` are `nonReentrant`.
+6. **`SenderCreator.sol`** — deploys the account during `handleOps` initCode. Calls are locked to `msg.sender == entryPoint`.
+7. **`QuantumSafeAccountFactory.sol`** — CREATE2. Salt is `keccak256(validator, keccak256(initData), salt)`. ECDSA init data is the owner address, so the predicted address stays stable when you later switch to Winternitz OTS.
 
 ---
 
@@ -94,7 +102,7 @@ Do not describe this as “100% sponsored” or “$0.00 gas”. Faucet: [https:
 
 ## Supported networks
 
-The six core contracts are **deployed to the same deterministic addresses across all 3 chains**.
+QMS Testnet uses its own CREATE addresses. Base Sepolia and Arbitrum Sepolia share the same CREATE addresses after matching deployer nonces. Addresses below match `src/contracts/addresses.js` and the per-chain JSON in `contracts/`.
 
 | Network | Chain ID | Native | RPC | Explorer | Faucet |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -106,42 +114,56 @@ There is no bridge. Accounts, balances, and Winternitz OTS batches are per chain
 
 ---
 
-## QMS Testnet deployment
+## Contract security
+
+Live addresses are the security-fix generation (paymaster caps, SenderCreator lock, `usedRoots`, EntryPoint reentrancy). Older accounts on previous EntryPoints stay on those contracts; the app offers **Move all funds**.
+
+| Contract | Hardening |
+| :--- | :--- |
+| **BasicPaymaster** | Allowlist-only by default (`sponsorAll = false`, `sponsorFactoryAccounts = false`). Per-op cap `0.001` native. Per-account caps `0.002` total / `10` ops. |
+| **SenderCreator** | Locked to EntryPoint (`msg.sender == entryPoint`). |
+| **HashBasedValidator** | On-chain `usedRoots` history. A Merkle root that was installed once cannot be installed again (`A → B → A` is rejected). |
+| **EntryPoint** | `nonReentrant` guard on `handleOps` and `withdrawTo`. |
+
+---
+
+## QMS Testnet deployment (`19480`)
+
+Source: `contracts/deployed_addresses.json`.
 
 - **RPC**: `https://rpc.testnet.qms.finance`
-- **Chain ID**: `19480`
 - **Explorer**: [https://testnet.qmsscan.io](https://testnet.qmsscan.io)
 - **Faucet**: [https://faucet.testnet.qms.finance](https://faucet.testnet.qms.finance)
 
-Addresses match `src/contracts/addresses.js` and `contracts/deployed_addresses.json` (Finding 5 last-key fix and EIP-1271). Older accounts can use **Move all funds**.
-
 | Contract | Address | Explorer |
 | :--- | :--- | :--- |
-| **EntryPoint** | `0x27a510a274A7D2ede2A11a6929b60A406d7f326D` | [qmsscan](https://testnet.qmsscan.io/address/0x27a510a274A7D2ede2A11a6929b60A406d7f326D) |
-| **SenderCreator** | `0x9a988b128b7AC2Ed9E9160976cCE2894BB60Dd06` | [qmsscan](https://testnet.qmsscan.io/address/0x9a988b128b7AC2Ed9E9160976cCE2894BB60Dd06) |
-| **ECDSAValidator** | `0xFD75F719e7d8C7fC3ACc4a54E6d9F10453Dc89b2` | [qmsscan](https://testnet.qmsscan.io/address/0xFD75F719e7d8C7fC3ACc4a54E6d9F10453Dc89b2) |
-| **HashBasedValidator** | `0x23b23B34BabD152FB4af9e4e83ebD1Bbc62B02E5` | [qmsscan](https://testnet.qmsscan.io/address/0x23b23B34BabD152FB4af9e4e83ebD1Bbc62B02E5) |
-| **BasicPaymaster** | `0x6960D44539cb600D780D2C08199CE13809F31610` | [qmsscan](https://testnet.qmsscan.io/address/0x6960D44539cb600D780D2C08199CE13809F31610) |
-| **QuantumSafeAccountFactory** | `0xBB92204312007d08A1568Ed67AfB877034e9023A` | [qmsscan](https://testnet.qmsscan.io/address/0xBB92204312007d08A1568Ed67AfB877034e9023A) |
-| **Reference smart account** | `0x7516e71Ab06084D4e21c76458C4486134738ffe5` | [qmsscan](https://testnet.qmsscan.io/address/0x7516e71Ab06084D4e21c76458C4486134738ffe5) |
+| **EntryPoint** | `0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7` | [qmsscan](https://testnet.qmsscan.io/address/0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7) |
+| **SenderCreator** | `0x24dbF1A9ccf3CB4F1C4ECA6B29260B1E63a4387a` | [qmsscan](https://testnet.qmsscan.io/address/0x24dbF1A9ccf3CB4F1C4ECA6B29260B1E63a4387a) |
+| **ECDSAValidator** | `0x0f7a6FFdcb91a37bE61FE82a0915F9D9B066EBAD` | [qmsscan](https://testnet.qmsscan.io/address/0x0f7a6FFdcb91a37bE61FE82a0915F9D9B066EBAD) |
+| **HashBasedValidator** | `0x8A7f64a8f3a9D78B06f1359bf1Bc43504FFB4Ad9` | [qmsscan](https://testnet.qmsscan.io/address/0x8A7f64a8f3a9D78B06f1359bf1Bc43504FFB4Ad9) |
+| **BasicPaymaster** | `0xbE1fdA73Da8938b06f490EB208c80C82e000cAB2` | [qmsscan](https://testnet.qmsscan.io/address/0xbE1fdA73Da8938b06f490EB208c80C82e000cAB2) |
+| **QuantumSafeAccountFactory** | `0x04c55d9EaB127210B284D278449f45510776E35b` | [qmsscan](https://testnet.qmsscan.io/address/0x04c55d9EaB127210B284D278449f45510776E35b) |
+| **Reference smart account** | `0x764f31dFb1fDF2e8984a121c8ffF17dE6e3C3FDb` | [qmsscan](https://testnet.qmsscan.io/address/0x764f31dFb1fDF2e8984a121c8ffF17dE6e3C3FDb) |
 
-Base Sepolia and Arbitrum Sepolia share a different set (same CREATE2 on those two L2s). See `contracts/deployed_addresses_base_sepolia.json` and `contracts/deployed_addresses_arbitrum_sepolia.json`.
+---
 
-| Contract | Address |
-| :--- | :--- |
-| **EntryPoint** | `0x6a0DaD332E9d847D6742550B3fb11903770EeA5e` ([BaseScan](https://sepolia.basescan.org/address/0x6a0DaD332E9d847D6742550B3fb11903770EeA5e), [Arbiscan](https://sepolia.arbiscan.io/address/0x6a0DaD332E9d847D6742550B3fb11903770EeA5e)) |
-| **SenderCreator** | `0x860e511e7E5E68bbFf34B03b0354D62E67F31809` |
-| **ECDSAValidator** | `0x41B471c63206047876C168Ae902E202a998De683` |
-| **HashBasedValidator** | `0xf5b94636Bd2C8A5A5c035555cEEf7724A8319D22` |
-| **BasicPaymaster** | `0xFD75F719e7d8C7fC3ACc4a54E6d9F10453Dc89b2` |
-| **QuantumSafeAccountFactory** | `0x27a510a274A7D2ede2A11a6929b60A406d7f326D` |
-| **Reference smart account** | `0xE11f6aB6e00ab27fDd8FdeD9E7c730e914503037` |
+## Base Sepolia (`84532`) and Arbitrum Sepolia (`421614`)
+
+Same CREATE addresses on both L2s. Sources: `contracts/deployed_addresses_base_sepolia.json`, `contracts/deployed_addresses_arbitrum_sepolia.json`.
+
+| Contract | Address | Explorers |
+| :--- | :--- | :--- |
+| **EntryPoint** | `0x6960D44539cb600D780D2C08199CE13809F31610` | [BaseScan](https://sepolia.basescan.org/address/0x6960D44539cb600D780D2C08199CE13809F31610), [Arbiscan](https://sepolia.arbiscan.io/address/0x6960D44539cb600D780D2C08199CE13809F31610) |
+| **SenderCreator** | `0xD7F2FAD4A34b555933E421b4EBF75191bC5E63D2` | [BaseScan](https://sepolia.basescan.org/address/0xD7F2FAD4A34b555933E421b4EBF75191bC5E63D2), [Arbiscan](https://sepolia.arbiscan.io/address/0xD7F2FAD4A34b555933E421b4EBF75191bC5E63D2) |
+| **ECDSAValidator** | `0xeB9C81c64E093aB6a11Fe2dBd333B8576ee7cDDE` | [BaseScan](https://sepolia.basescan.org/address/0xeB9C81c64E093aB6a11Fe2dBd333B8576ee7cDDE), [Arbiscan](https://sepolia.arbiscan.io/address/0xeB9C81c64E093aB6a11Fe2dBd333B8576ee7cDDE) |
+| **HashBasedValidator** | `0xB96Adb7541c5d0247A859348b565768595232Df8` | [BaseScan](https://sepolia.basescan.org/address/0xB96Adb7541c5d0247A859348b565768595232Df8), [Arbiscan](https://sepolia.arbiscan.io/address/0xB96Adb7541c5d0247A859348b565768595232Df8) |
+| **BasicPaymaster** | `0x0f7a6FFdcb91a37bE61FE82a0915F9D9B066EBAD` | [BaseScan](https://sepolia.basescan.org/address/0x0f7a6FFdcb91a37bE61FE82a0915F9D9B066EBAD), [Arbiscan](https://sepolia.arbiscan.io/address/0x0f7a6FFdcb91a37bE61FE82a0915F9D9B066EBAD) |
+| **QuantumSafeAccountFactory** | `0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7` | [BaseScan](https://sepolia.basescan.org/address/0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7), [Arbiscan](https://sepolia.arbiscan.io/address/0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7) |
+| **Reference smart account** | `0x86909dEFBfBcC34D6b85CF3d82d0B63418605F3b` | [BaseScan](https://sepolia.basescan.org/address/0x86909dEFBfBcC34D6b85CF3d82d0B63418605F3b), [Arbiscan](https://sepolia.arbiscan.io/address/0x86909dEFBfBcC34D6b85CF3d82d0B63418605F3b) |
 
 The reference account is a sample deploy, not a connected user’s wallet.
 
 Older accounts on previous EntryPoints stay on those contracts. The app shows **Move all funds** for those.
-
-Sample QMS txs: [EntryPoint deploy](https://testnet.qmsscan.io/tx/0xcf7dc2e0eac9b1acaebe36b5345b03f98c17cd35666490fbf460335bc16a767b), [HashBasedValidator deploy](https://testnet.qmsscan.io/tx/0xec2fccc878722dc1723edeeab7ab9424a2a1386e1801b96d7054f192483fb455), [PQ UserOp](https://testnet.qmsscan.io/tx/0x522e62dae1f545eacac8328a11c9cee60fa71743c4d4e3e8ce898351d94fa84c).
 
 ---
 
@@ -158,10 +180,10 @@ Sample QMS txs: [EntryPoint deploy](https://testnet.qmsscan.io/tx/0xcf7dc2e0eac9
 
 This is a **testnet demo**, not a production key-management product.
 
-- Winternitz OTS seeds are **encrypted in the browser** with a passphrase (PBKDF2-SHA-256, AES-256-GCM). The app offers an encrypted backup.
-- Clearing site data, another browser, or another device cannot reconstruct those one-time keys. If the local seeds are gone, Winternitz OTS UserOps cannot be signed.
-- QMS sent to a guessed (non-CREATE2) address cannot be spent with UserOps. Always deposit to the factory-predicted smart-account address.
-- The paymaster only covers inner UserOp cost while its EntryPoint deposit is high enough. Outer `handleOps` is always paid by the connected wallet.
+- Winternitz OTS seeds are **encrypted in the browser** with a passphrase (PBKDF2-SHA-256, AES-256-GCM). The encrypted JSON backup includes the used-key record. Restore merges that record; an older backup without it asks you to rotate/reseed before sending.
+- Clearing site data, another browser, or another device cannot reconstruct those one-time keys. If the local seeds are gone, restore a backup or send from the origin where Winternitz OTS was turned on.
+- Native token sent to a guessed (non-CREATE2) address cannot be spent with UserOps. Always deposit to the factory-predicted smart-account address.
+- The paymaster only covers inner UserOp cost for allowlisted senders, while its EntryPoint deposit is high enough. Outer `handleOps` is always paid by the connected wallet.
 
 ---
 
@@ -206,13 +228,20 @@ npm run preview
 
 ---
 
-## Contract tests (Foundry)
+## Tests
+
+App (`npm test`): **102 passed**. Foundry (`forge test` in `contracts/`): **32 passed**.
+
+```bash
+npm test
+npm run build
+```
 
 ```bash
 cd contracts
 forge test -vv
 ```
 
-Coverage includes CREATE2 deploy, ECDSA UserOps, Winternitz OTS UserOps, one-time leaf enforcement, Merkle batch usage, `rotateKey` reseed, ECDSA → Winternitz OTS switch, griefing on `validateSignature`, and `nextKeyCommitment` binding.
+Coverage includes CREATE2 deploy, ECDSA UserOps, Winternitz OTS UserOps, one-time leaf enforcement, Merkle batch usage, `rotateKey` reseed, ECDSA → Winternitz OTS switch, griefing on `validateSignature`, `nextKeyCommitment` binding, paymaster caps / allowlist, SenderCreator EntryPoint lock, `usedRoots` reuse rejection, and EntryPoint reentrancy.
 
 Contract deploy keys belong in `contracts/.env` (gitignored). Template: `contracts/.env.example`.

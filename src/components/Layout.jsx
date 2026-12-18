@@ -38,7 +38,7 @@ function getMenus(cfg) {
         tone: 'mist',
       },
       items: [
-        { t: 'How you actually use it', d: 'Connect, deploy, send. Three moves.', to: '/#how', mark: 'use' },
+        { t: 'How you actually use it', d: 'Connect, create, turn on Winternitz OTS, send.', to: '/#how', mark: 'use' },
         { t: 'Winternitz OTS hash chains', d: 'keccak256 forward. Nobody goes back.', to: '/#wots', mark: 'spark' },
         { t: 'ECDSA vs Winternitz OTS', d: 'Gas, key reuse, and what breaks.', to: '/#compare', mark: 'layers' },
         { t: 'Questions', d: 'Testnet, seeds, the 16-signature batch.', to: '/#faq', mark: 'rings' },

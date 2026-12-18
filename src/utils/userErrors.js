@@ -32,13 +32,52 @@ export function humanizeUserError(err) {
     return { title: 'Create your account first', message: 'There is no live smart account on this network yet.', next: 'Open Create account, deploy it, then come back.', raw };
   }
   if (code === 'PAYMASTER_DEPOSIT_LOW') {
-    return { title: 'Gas sponsor is low', message: 'The paymaster does not have enough deposit to cover this send.', next: 'Top up the paymaster in Settings, then try again.', raw };
+    return {
+      title: 'Gas sponsor is low',
+      message: 'The paymaster does not have enough deposit to cover this UserOp.',
+      next: 'Top up the paymaster in Settings, then try again.',
+      raw,
+    };
+  }
+  if (
+    code === 'ACCOUNT_PREFUND_LOW' ||
+    hit(/paymaster is not sponsoring this account|could not pre-fund|failed to pay missing funds|needs about .* for UserOp gas|insufficient deposit/i)
+  ) {
+    return {
+      title: 'The smart account needs gas',
+      message:
+        err?.message && /pre-fund|UserOp gas|missing funds|sponsoring this account/i.test(err.message)
+          ? err.message
+          : 'The paymaster is allowlist-only. This UserOp is paid from the smart account, and that account does not hold enough native token.',
+      next: 'Deposit native tokens to the smart account (0.05 is enough), then try again. Outer handleOps gas is still paid by your wallet.',
+      raw,
+    };
   }
   if (code === 'WOTS_SEED_MISSING' || hit(/WOTS_SEED_MISSING|same local one-time keys/i)) {
     return {
       title: 'This browser is missing your Winternitz OTS keys',
       message: 'Winternitz OTS signatures live in this browser. Another device or domain will not have them.',
-      next: 'Send from the browser where you turned on Winternitz OTS, or restore a backup in Settings, then try again.',
+      next: 'Use Restore backup on this screen, or open Settings and restore the JSON you downloaded when you turned on Winternitz OTS. localhost and getquantumsafe.xyz do not share those keys.',
+      raw,
+    };
+  }
+  if (
+    code === 'WOTS_ROOT_MISMATCH' ||
+    hit(/do not match the key on this smart account/i)
+  ) {
+    return {
+      title: 'These one-time keys do not match this account',
+      message:
+        'The Winternitz OTS keys in this browser are not the ones registered on this smart account. A send signed with them is always rejected.',
+      next: 'Restore the JSON backup you downloaded when you turned on Winternitz OTS for this account, then try again. Do not keep retrying the same send.',
+      raw,
+    };
+  }
+  if (code === 'WOTS_BACKUP_MISMATCH' || hit(/does not match the Winternitz OTS key on the old account/i)) {
+    return {
+      title: 'That backup is not the key for this old account',
+      message: 'The file unlocked, but it is a different Winternitz OTS key than the one on this old account.',
+      next: 'Keep using your new account. Restore the JSON you saved when you turned on Winternitz OTS on this old QMS account, or skip this leftover.',
       raw,
     };
   }
@@ -210,17 +249,25 @@ export function humanizeUserError(err) {
       raw,
     };
   }
+  if (hit(/paymaster validation failed/i)) {
+    return {
+      title: 'The paymaster did not sponsor this',
+      message: 'The paymaster is allowlist-only. Factory accounts are not auto-sponsored.',
+      next: 'Try again. If the smart account holds enough native token, the app pays UserOp gas from the account.',
+      raw,
+    };
+  }
   if (err?.isUserOpReverted || hit(/userop inner call failed|inner call failed|execution reverted|aa13|aa21|aa23|aa24|aa25/i)) {
     return {
-      title: 'The send did not go through',
-      message: 'The network saw the request, but the transfer itself was reversed.',
-      next: 'Check the To address and amount, then try again.',
+      title: 'This request did not go through',
+      message: 'The network saw the UserOperation, but the inner call was reversed.',
+      next: 'Check the details, then try again.',
       raw,
     };
   }
   if (err?.isUserOpMissing || hit(/without a useroperationevent|explorer success is not a transfer/i)) {
     return {
-      title: 'This transfer did not land',
+      title: 'This request did not land',
       message: 'The outer transaction mined, but no UserOperation ran.',
       next: 'Refresh and try again. If it keeps happening, switch network and come back.',
       raw,
@@ -247,6 +294,16 @@ export function humanizeUserError(err) {
   }
   if (hit(/wrong network|switch to qms|unsupported chain/i)) {
     return { title: 'Wrong network', message: 'This wallet is on a network Quantum Safe does not use.', next: 'Switch to QMS Testnet, Base Sepolia, or Arbitrum Sepolia.', raw };
+  }
+
+  if (hit(/signature validation failed|account validation failed|same local one-time keys/i)) {
+    return {
+      title: 'The Winternitz OTS signature was rejected',
+      message:
+        'The smart account did not accept this one-time signature. This browser is not using the Winternitz OTS key registered on-chain, or a previous attempt used a one-time key that never landed.',
+      next: 'Restore the JSON backup you saved when you turned on Winternitz OTS for this account, then send again. Retrying the same request will keep failing.',
+      raw,
+    };
   }
 
   const fallbackMsg = err?.message || err?.shortMessage || err?.msg || 'Something went wrong.';

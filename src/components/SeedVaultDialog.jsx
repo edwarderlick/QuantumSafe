@@ -47,7 +47,7 @@ const COPY = {
   },
   restore: {
     title: 'Restore a quantum key backup',
-    body: 'Choose the backup file and enter the passphrase you used when you saved it. New backups include the used-key record and merge it into this browser. An older backup without that record needs a new key batch before you send.',
+    body: 'Choose the backup file you downloaded when you turned on Winternitz OTS for this account, and enter that passphrase. A backup from a newer account or another network will not match. New backups include the used-key record and merge it into this browser.',
     submit: 'Restore',
   },
   'restore-warn': {

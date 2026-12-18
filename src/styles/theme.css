@@ -1616,7 +1616,8 @@ html.tab-hidden .scroll-cue .mouse::after {
 .faq-lede { position: sticky; top: 110px; }
 .faq-lede h2 { margin-bottom: 10px; }
 .faq-list { display: flex; flex-direction: column; gap: 8px; }
-#quantum, #wots, #how, #compare, #faq { scroll-margin-top: 108px; }
+#quantum, #wots, #how, #compare, #faq, #create-account-form { scroll-margin-top: 108px; }
+#create-account-form:focus { outline: none; }
 .faq-list .disclosure { background: rgba(255,255,255,0.8); }
 
 @media (min-width: 1440px) {

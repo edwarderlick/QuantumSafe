@@ -186,11 +186,23 @@ export function shouldHideMigrateBanner({
 } = {}) {
   if (isAccountStateLoading) return true;
   if (phase !== 'success') {
-    if (newAccountCreated && settled) return true;
+    // Old account is empty / dust. Do not wait for the factory-live flag.
+    if (settled) return true;
+    if (newAccountCreated && !hasFundsToMove) return true;
     if (hideIfNothingToMove && !hasFundsToMove) return true;
   }
   if (!hasFundsToMove && !settled && !needsMigration) return true;
   return false;
+}
+
+/** After a sweep, resume the move form when another funded old account remains. */
+export function shouldResumeNextLegacySweep({
+  phase = 'edit',
+  remainingLegacyCount = 0,
+  nextLegacyAddress = '',
+} = {}) {
+  if (phase !== 'success') return false;
+  return remainingLegacyCount > 0 || !!String(nextLegacyAddress || '').trim();
 }
 
 export function moveFundsSuccessNote({
@@ -261,6 +273,7 @@ export function resolvePendingUserOp({
   currentNonce,
   baseFee,
   entryPoint,
+  minVerificationGasLimit,
 } = {}) {
   if (
     pending &&
@@ -273,6 +286,17 @@ export function resolvePendingUserOp({
     return { action: 'clear-and-sign', previousKeyUsed: false };
   }
   if (pending && samePendingAction(pending, { nonce, callData, entryPoint })) {
+    if (minVerificationGasLimit != null) {
+      let pendingVgl = 0n;
+      try {
+        pendingVgl = BigInt(pending.userOp?.verificationGasLimit ?? 0);
+      } catch {
+        pendingVgl = 0n;
+      }
+      if (pendingVgl < BigInt(minVerificationGasLimit)) {
+        return { action: 'clear-and-sign', previousKeyUsed: true };
+      }
+    }
     if (pendingFeeBelowBase(pending, baseFee)) {
       return { action: 'fee-stale', pending, previousKeyUsed: true };
     }

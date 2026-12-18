@@ -29,7 +29,20 @@ export function setupNavigation(container, navigate) {
   };
 }
 
-import { guardAppPath } from './walletGates';
+import { guardAppPath } from './walletGates.js';
+
+export const CREATE_ACCOUNT_FORM_ID = 'create-account-form';
+
+/** Scroll to the create-account steps, or open that page and land on the form. */
+export function goToCreateAccountForm(navigate) {
+  const el = document.getElementById(CREATE_ACCOUNT_FORM_ID);
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (typeof el.focus === 'function') el.focus({ preventScroll: true });
+    return;
+  }
+  navigate({ pathname: '/create-account', hash: '#' + CREATE_ACCOUNT_FORM_ID });
+}
 
 export function navigateTo(path, navigate, gateState) {
   const gate = (p) => (gateState ? guardAppPath(p, gateState) : p);

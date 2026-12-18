@@ -61,6 +61,14 @@ export function copyWotsBatch(fromId, fromBatch, toId, toBatch, chainId = QMS_CH
   return copied || !!seed;
 }
 
+export function wotsRootMismatchError() {
+  const err = new Error(
+    'The Winternitz OTS keys in this browser do not match the key on this smart account. Restore the backup you saved when you turned on Winternitz OTS, then try again.'
+  );
+  err.code = 'WOTS_ROOT_MISMATCH';
+  return err;
+}
+
 function peekMerkleRoot(id, batchNumber, chainId) {
   const meta = readBatchMeta(id, batchNumber, chainId);
   if (meta?.merkleRoot) return meta.merkleRoot;
@@ -69,9 +77,33 @@ function peekMerkleRoot(id, batchNumber, chainId) {
   return buildBatchFromSeed(seed, id, batchNumber).merkleRoot;
 }
 
+/** Cached Merkle proofs are only safe when they were built from this unlocked seed. */
+export function cachedTreeMatchesSeed(data, seed) {
+  if (!data || !seed) return false;
+  if (!Array.isArray(data.otsRoots) || data.otsRoots.length !== MAX_KEYS) return false;
+  if (!Array.isArray(data.l1) || data.l1.length !== 8) return false;
+  if (!Array.isArray(data.l2) || data.l2.length !== 4) return false;
+  if (!Array.isArray(data.l3) || data.l3.length !== 2) return false;
+  if (!data.merkleRoot) return false;
+  try {
+    return (
+      String(computeOtsPkLeaf(seed, 0)).toLowerCase() === String(data.otsRoots[0]).toLowerCase()
+    );
+  } catch {
+    return false;
+  }
+}
+
+function rootFromUnlockedSeed(id, batchNumber, chainId, seed) {
+  const meta = readBatchMeta(id, batchNumber, chainId);
+  if (cachedTreeMatchesSeed(meta, seed)) return meta.merkleRoot;
+  return buildBatchFromSeed(seed, id, batchNumber).merkleRoot;
+}
+
 /**
  * Finds a locally stored Winternitz OTS batch whose Merkle root matches the on-chain commitment.
  * Create used to seed from the owner EOA; signing used the smart-account address — those diverge.
+ * An unlocked seed always wins over a stale cached merkleRoot (restore can leave old proofs).
  */
 export function findWotsBatchForRoot(
   expectedRoot,
@@ -83,7 +115,10 @@ export function findWotsBatchForRoot(
   const want = expectedRoot.toLowerCase();
   const listed = listWotsBatches(candidateIds, maxBatch, chainId);
   for (const item of listed) {
-    const root = item.merkleRoot || peekMerkleRoot(item.seedId, item.batchNumber, chainId);
+    const seed = readExistingWotsSeed(item.seedId, item.batchNumber, chainId);
+    const root = seed
+      ? rootFromUnlockedSeed(item.seedId, item.batchNumber, chainId, seed)
+      : item.merkleRoot || peekMerkleRoot(item.seedId, item.batchNumber, chainId);
     if (root && root.toLowerCase() === want) {
       return { seedId: item.seedId, batchNumber: item.batchNumber, merkleRoot: root };
     }
@@ -212,12 +247,15 @@ export function generatePQKeyBatch(accountAddress, batchNumber = 1, chainId = QM
 
 /**
  * Retrieves cached batch or generates a new one from the unlocked seed.
+ * Never signs with cached otsRoots/proofs that belong to a different seed.
  */
 export function getStoredBatch(accountAddress, batchNumber = 1, chainId = QMS_CHAIN_ID) {
   const seed = requireSessionSeed(accountAddress, batchNumber, chainId);
   try {
     const data = readBatchMeta(accountAddress, batchNumber, chainId);
-    if (data) return { ...data, accountSeed: seed };
+    if (cachedTreeMatchesSeed(data, seed)) {
+      return { ...data, accountSeed: seed, accountAddress, batchNumber };
+    }
   } catch (e) {
     console.warn('Error reading stored batch:', e);
   }

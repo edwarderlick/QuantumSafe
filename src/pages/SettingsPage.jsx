@@ -21,6 +21,11 @@ export default function SettingsPage() {
     reseedKeyAction,
     backupWotsKeyAction,
     restoreWotsKeyAction,
+    startOverLocalAccountAction,
+    showSkippedLegacyAccountsAction,
+    hasHiddenLegacyAccounts,
+    legacyAccountAddress,
+    legacyAccounts,
     wotsUnlocked,
     openModal,
     activeValidator,
@@ -33,6 +38,7 @@ export default function SettingsPage() {
     contractAddresses,
     needsMigration,
     isFactoryAccountDeployed,
+    isPaymasterSponsored,
   } = wallet;
   const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
   const symbol = nativeSymbol || chainConfig.symbol;
@@ -157,7 +163,7 @@ export default function SettingsPage() {
           <PageHead eyebrow="Settings" title="Keys & settings">
             Check your quantum-safe key health, refresh keys, and manage the gas paymaster.
           </PageHead>
-          <MigrateAccountBanner />
+          <MigrateAccountBanner hideIfNothingToMove />
           <ActionReadyBanner needAccount={false} />
           <WotsBurnNote />
           <WotsRotationPrompt loading={reseed.status === 'pending'} onReseed={handleReseed} />
@@ -193,6 +199,13 @@ export default function SettingsPage() {
                 <div className="kv-row"><span>Active validator</span><span>{isPq ? 'Winternitz OTS (quantum-safe)' : 'ECDSA (classic)'}</span></div>
                 <div className="kv-row"><span>Key batch</span><span>{isPq ? 'Batch #' + keyBatch : 'N/A until Winternitz OTS is on'}</span></div>
               </div>
+              {!isPaymasterSponsored && isPq && (
+                <div className="mt-16">
+                  <Alert tone="warn" title="This account pays UserOp gas">
+                    The paymaster is allowlist-only. Reseed needs native token on the smart account. Deposit on Send first if a rotation fails.
+                  </Alert>
+                </div>
+              )}
               <div className="mt-24">
                 <Button
                   block
@@ -244,9 +257,9 @@ export default function SettingsPage() {
             <StaggerItem className="card dash-pay">
               <div className="card-title">
                 <h3>Paymaster deposit</h3>
-                <Badge tone="pink">Sponsor</Badge>
+                <Badge tone="pink">EntryPoint deposit</Badge>
               </div>
-              <p className="text-muted mt-0">The on-chain fee pool deposited in the EntryPoint for the BasicPaymaster. It pays for sponsored UserOps.</p>
+              <p className="text-muted mt-0">The on-chain fee pool deposited in the EntryPoint for the BasicPaymaster. It pays inner UserOp gas only for allowlisted accounts. Other accounts pay from their smart account balance.</p>
               <div className="stat-value" style={{ fontSize: 44 }} id="settings-paymaster-deposit-val">
                 {pmValue != null
                   ? <><AnimatedNumber value={pmValue} decimals={4} startOnView={false} /><span className="stat-unit">{symbol}</span></>
@@ -338,7 +351,7 @@ export default function SettingsPage() {
               {wotsUnlocked ? <Badge tone="green" dot="">Unlocked</Badge> : <Badge tone="amber" dot="amber">Locked</Badge>}
             </div>
             <p className="text-muted mt-0">
-              The Winternitz OTS seed is encrypted with your passphrase. Download a backup before you clear this site or switch browsers. The backup does not include the used-key record. Keys already used on-chain still cannot sign.
+              The Winternitz OTS seed is encrypted with your passphrase. Download a backup before you clear this site or switch browsers. The encrypted backup file includes the used-key record. Keys already used on-chain still cannot sign.
             </p>
             <div className="row-wrap mt-16">
               <Button
@@ -374,8 +387,11 @@ export default function SettingsPage() {
                   }
                   setVaultMsg({ status: 'restore' });
                   try {
-                    await restoreWotsKeyAction();
-                    setVaultMsg({ status: 'restore-ok' });
+                    const restore = await restoreWotsKeyAction();
+                    setVaultMsg({
+                      status: 'restore-ok',
+                      spentLedgerMissing: !!restore?.spentLedgerMissing,
+                    });
                   } catch (err) {
                     if (isCanceledByUser(err)) {
                       setVaultMsg({ status: 'idle' });
@@ -391,14 +407,20 @@ export default function SettingsPage() {
             {vaultMsg.status === 'backup-ok' && (
               <div className="mt-16">
                 <Alert tone="success" title="Backup downloaded" onClose={() => setVaultMsg({ status: 'idle' })}>
-                  Keep the JSON file and your passphrase together. The used-key record stays in this browser only.
+                  Keep the JSON file and your passphrase together. The used-key record is included in this encrypted backup.
                 </Alert>
               </div>
             )}
             {vaultMsg.status === 'restore-ok' && (
               <div className="mt-16">
-                <Alert tone="success" title="Backup restored" onClose={() => setVaultMsg({ status: 'idle' })}>
-                  Your encrypted quantum key is in this browser. The used-key record was not in the file. Keys already used on-chain still cannot sign.
+                <Alert
+                  tone={vaultMsg.spentLedgerMissing ? 'warn' : 'success'}
+                  title={vaultMsg.spentLedgerMissing ? 'Backup restored — used-key record missing' : 'Backup restored'}
+                  onClose={() => setVaultMsg({ status: 'idle' })}
+                >
+                  {vaultMsg.spentLedgerMissing
+                    ? 'This older backup had no used-key record. Rotate or reseed before sending. Keys already used on-chain still cannot sign.'
+                    : 'Your encrypted quantum key is in this browser. The used-key record from the backup was merged. Keys already used on-chain still cannot sign.'}
                 </Alert>
               </div>
             )}
@@ -435,6 +457,47 @@ export default function SettingsPage() {
               </div>
               <div className="kv-row"><span>Network</span><LiveNet extra={null} /></div>
             </div>
+
+            {needsMigration && (legacyAccountAddress || (Array.isArray(legacyAccounts) && legacyAccounts.length > 0)) ? (
+              <div className="mt-16">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => {
+                    if (!isConnected) {
+                      openModal();
+                      return;
+                    }
+                    const ok = window.confirm(
+                      'Start over in this browser for this wallet?\n\nThis hides leftover old Quantum Safe accounts here so you can use a new account. It does not delete MetaMask, and it does not delete on-chain contracts or leftover funds.'
+                    );
+                    if (!ok) return;
+                    startOverLocalAccountAction();
+                    navigate(isAccountDeployed ? '/dashboard' : '/create-account');
+                  }}
+                >
+                  Start over in this browser
+                </Button>
+              </div>
+            ) : null}
+            {hasHiddenLegacyAccounts ? (
+              <div className="mt-16">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    if (!isConnected) {
+                      openModal();
+                      return;
+                    }
+                    showSkippedLegacyAccountsAction();
+                    navigate('/dashboard');
+                  }}
+                >
+                  Show hidden old accounts
+                </Button>
+              </div>
+            ) : null}
 
             <details className="disclosure mt-16">
               <summary>Advanced: key manifest (JSON)</summary>

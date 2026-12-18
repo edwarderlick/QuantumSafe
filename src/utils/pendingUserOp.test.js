@@ -10,6 +10,7 @@ import {
   previousKeyUsedNote,
   moveFundsSuccessNote,
   shouldHideMigrateBanner,
+  shouldResumeNextLegacySweep,
   readPendingUserOp,
   shouldPrepareAndBackupReseed,
   resolvePendingUserOp,
@@ -99,6 +100,31 @@ describe('pending signed Winternitz OTS UserOp', () => {
     const spent = readSpentMap(19480, ACCOUNT, VALIDATOR, 1);
     assert.equal(Object.keys(spent).length, 1);
     assert.equal(spent['0'].signature, '0xsigned-once');
+  });
+
+  it('drops a pending op whose verification gas is below the current Winternitz OTS floor', () => {
+    writePendingUserOp({
+      userOp: sampleUserOp({ verificationGasLimit: 350000n }),
+      chainId: 19480,
+      entryPoint: '0x3333333333333333333333333333333333333333',
+      account: ACCOUNT,
+      validator: VALIDATOR,
+      epoch: 1,
+      leafIndex: 0,
+      userOpHash: HASH_A,
+    });
+    const pending = readPendingUserOp(19480, ACCOUNT);
+    const decision = resolvePendingUserOp({
+      pending,
+      chainId: 19480,
+      account: ACCOUNT,
+      nonce: 3n,
+      callData: CALL_A,
+      currentNonce: 3n,
+      baseFee: 50n,
+      minVerificationGasLimit: 550000n,
+    });
+    assert.equal(decision.action, 'clear-and-sign');
   });
 
   it('clears the saved op after the nonce moves', () => {
@@ -290,6 +316,20 @@ describe('pending signed Winternitz OTS UserOp', () => {
       hasFundsToMove: false,
       settled: true,
     }), true);
+    assert.equal(shouldHideMigrateBanner({
+      phase: 'edit',
+      newAccountCreated: false,
+      settled: true,
+      hasFundsToMove: false,
+      needsMigration: true,
+    }), true);
+    assert.equal(shouldHideMigrateBanner({
+      phase: 'edit',
+      newAccountCreated: true,
+      settled: false,
+      hasFundsToMove: false,
+      needsMigration: true,
+    }), true);
     assert.equal(moveFundsSuccessNote({
       phase: 'edit',
       success: { previousKeyUsed: true },
@@ -304,6 +344,34 @@ describe('pending signed Winternitz OTS UserOp', () => {
       hasFundsToMove: false,
       settled: true,
     }), '');
+  });
+
+  it('resumes the move step when another funded old account remains after a sweep', () => {
+    assert.equal(shouldResumeNextLegacySweep({
+      phase: 'success',
+      remainingLegacyCount: 1,
+      nextLegacyAddress: '0xabc',
+    }), true);
+    assert.equal(shouldResumeNextLegacySweep({
+      phase: 'success',
+      remainingLegacyCount: 0,
+      nextLegacyAddress: '0xabc',
+    }), true);
+    assert.equal(shouldResumeNextLegacySweep({
+      phase: 'success',
+      remainingLegacyCount: 2,
+      nextLegacyAddress: '',
+    }), true);
+    assert.equal(shouldResumeNextLegacySweep({
+      phase: 'success',
+      remainingLegacyCount: 0,
+      nextLegacyAddress: '',
+    }), false);
+    assert.equal(shouldResumeNextLegacySweep({
+      phase: 'edit',
+      remainingLegacyCount: 1,
+      nextLegacyAddress: '0xabc',
+    }), false);
   });
 
   it('plans a new reseed after the pending reseed nonce has already been used', () => {

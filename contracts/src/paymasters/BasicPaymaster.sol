@@ -8,8 +8,9 @@ import "../factory/QuantumSafeAccountFactory.sol";
 
 /**
  * @title BasicPaymaster
- * @notice Sponsors inner UserOp gas only for factory-made QuantumSafe accounts (or an allowlist).
- *         sponsorAll is off. Each op is capped so a huge maxFeePerGas cannot empty the deposit.
+ * @notice Sponsors inner UserOp gas for an allowlist (and optionally factory-made accounts).
+ *         sponsorAll and sponsorFactoryAccounts are off by default.
+ *         Each op and each account are capped so a huge fee or many ops cannot empty the deposit.
  */
 contract BasicPaymaster is IPaymaster {
     IEntryPoint public immutable entryPoint;
@@ -17,19 +18,26 @@ contract BasicPaymaster is IPaymaster {
     QuantumSafeAccountFactory public factory;
 
     bool public sponsorAll;
+    bool public sponsorFactoryAccounts;
 
     uint256 public maxOpCost;
     uint256 public maxSponsoredGas;
+    uint256 public maxCostPerAccount;
+    uint256 public maxOpsPerAccount;
 
     mapping(address => bool) public sponsoredAccounts;
     mapping(address => bool) public blacklistedAccounts;
+    mapping(address => uint256) public accountSpent;
+    mapping(address => uint256) public accountOps;
 
     event GasSponsored(address indexed sender, uint256 actualGasCost);
     event PaymasterDeposit(uint256 amount, uint256 newBalance);
     event PaymasterWithdraw(address indexed to, uint256 amount);
     event SponsorAllToggled(bool enabled);
+    event SponsorFactoryAccountsToggled(bool enabled);
     event FactoryUpdated(address indexed factory);
     event CapsUpdated(uint256 maxOpCost, uint256 maxSponsoredGas);
+    event AccountLimitsUpdated(uint256 maxCostPerAccount, uint256 maxOpsPerAccount);
 
     modifier onlyOwner() {
         require(msg.sender == owner, "BasicPaymaster: only owner");
@@ -49,8 +57,11 @@ contract BasicPaymaster is IPaymaster {
         owner = _owner;
         factory = _factory;
         sponsorAll = false;
-        maxOpCost = 0.005 ether;
+        sponsorFactoryAccounts = false;
+        maxOpCost = 0.001 ether;
         maxSponsoredGas = 1_200_000;
+        maxCostPerAccount = 0.002 ether;
+        maxOpsPerAccount = 10;
     }
 
     function deposit() public payable {
@@ -72,6 +83,18 @@ contract BasicPaymaster is IPaymaster {
         emit SponsorAllToggled(_sponsorAll);
     }
 
+    function setSponsorFactoryAccounts(bool enabled) external onlyOwner {
+        sponsorFactoryAccounts = enabled;
+        emit SponsorFactoryAccountsToggled(enabled);
+    }
+
+    function setAccountLimits(uint256 _maxCostPerAccount, uint256 _maxOpsPerAccount) external onlyOwner {
+        require(_maxCostPerAccount > 0 && _maxOpsPerAccount > 0, "BasicPaymaster: invalid account limits");
+        maxCostPerAccount = _maxCostPerAccount;
+        maxOpsPerAccount = _maxOpsPerAccount;
+        emit AccountLimitsUpdated(_maxCostPerAccount, _maxOpsPerAccount);
+    }
+
     function setFactory(QuantumSafeAccountFactory _factory) external onlyOwner {
         require(address(_factory) != address(0), "BasicPaymaster: invalid factory");
         factory = _factory;
@@ -89,6 +112,12 @@ contract BasicPaymaster is IPaymaster {
         sponsoredAccounts[account] = sponsored;
     }
 
+    function setSponsoredAccounts(address[] calldata accounts, bool sponsored) external onlyOwner {
+        for (uint256 i = 0; i < accounts.length; i++) {
+            sponsoredAccounts[accounts[i]] = sponsored;
+        }
+    }
+
     function setBlacklistedAccount(address account, bool blacklisted) external onlyOwner {
         blacklistedAccounts[account] = blacklisted;
     }
@@ -103,7 +132,7 @@ contract BasicPaymaster is IPaymaster {
         if (sponsoredAccounts[sender]) {
             return true;
         }
-        return factory.isAccount(sender);
+        return sponsorFactoryAccounts && factory.isAccount(sender);
     }
 
     function validatePaymasterUserOp(
@@ -122,6 +151,13 @@ contract BasicPaymaster is IPaymaster {
         if (maxCost > maxOpCost) {
             return ("", 1);
         }
+        if (accountOps[userOp.sender] >= maxOpsPerAccount) {
+            return ("", 1);
+        }
+        uint256 spent = accountSpent[userOp.sender];
+        if (spent > maxCostPerAccount || maxCost > maxCostPerAccount - spent) {
+            return ("", 1);
+        }
         if (getDeposit() < maxCost) {
             return ("", 1);
         }
@@ -136,6 +172,8 @@ contract BasicPaymaster is IPaymaster {
         uint256 actualGasCost
     ) external override onlyEntryPoint {
         (address sender, ) = abi.decode(context, (address, uint256));
+        accountOps[sender] += 1;
+        accountSpent[sender] += actualGasCost;
         emit GasSponsored(sender, actualGasCost);
     }
 

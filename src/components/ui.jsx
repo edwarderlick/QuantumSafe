@@ -6,9 +6,10 @@ import { LayoutGroup, motion } from 'framer-motion';
 import { EASE, useTxStages } from '../motion';
 import { QMS_FAUCET_URL, getChainConfig, getExplorerTxUrl } from '../contracts/addresses';
 import { humanizeUserError, isCanceledByUser } from '../utils/userErrors';
-import { formatBalance } from '../utils/format';
+import { formatBalance, parseBalanceNumber } from '../utils/format';
 import { isAddress } from 'viem';
-import { previousKeyUsedNote, shouldHideMigrateBanner } from '../utils/pendingUserOp.js';
+import { previousKeyUsedNote, shouldHideMigrateBanner, shouldResumeNextLegacySweep } from '../utils/pendingUserOp.js';
+import { goToCreateAccountForm } from '../utils/navigation.js';
 
 /* Small inline icon set (stroke icons) */
 const paths = {
@@ -308,10 +309,10 @@ export function ErrorDetails({ error, children }) {
       {children || (
         <>
           {info?.message ? <p className="mt-0 mb-0">{info.message}</p> : null}
-          {info?.next ? <p className="text-sm mt-8 mb-0">{info.next}</p> : null}
+          {info?.next && info.next !== info.message ? <p className="text-sm mt-8 mb-0">{info.next}</p> : null}
         </>
       )}
-      {raw ? (
+      {raw && raw !== info?.message && raw !== info?.next ? (
         <details className="error-details">
           <summary>Details</summary>
           <pre>{raw}</pre>
@@ -506,9 +507,9 @@ export function WotsRotationPrompt({ loading, onReseed }) {
 }
 
 export function FundsWaitingBanner() {
-  const { waitingFunds, isAccountDeployed, nativeSymbol, chainConfig } = useWallet();
+  const { waitingFunds, isAccountDeployed, needsMigration, nativeSymbol, chainConfig } = useWallet();
   const symbol = nativeSymbol || chainConfig.symbol;
-  if (isAccountDeployed || !waitingFunds?.address) return null;
+  if (isAccountDeployed || needsMigration || !waitingFunds?.address) return null;
   return (
     <div style={{ marginBottom: 20 }} id="funds-waiting-banner">
       <Alert tone="pink" title="Your funds are waiting here, create your account to use them">
@@ -580,6 +581,7 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
     smartAccountAddress,
     factoryPredictedAddress,
     legacyAccountAddress,
+    legacyAccounts,
     nativeSymbol,
     chainConfig,
     rescueLegacyFundsAction,
@@ -588,6 +590,9 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
     legacyAccountBalance,
     legacyMoved,
     legacyDustOnly,
+    legacyWotsSeedMissing,
+    restoreWotsKeyAction,
+    startOverLocalAccountAction,
     newAccountCreated,
     activeChainId,
     address,
@@ -603,6 +608,7 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
   const [moving, setMoving] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
+  const [lastMovedNote, setLastMovedNote] = useState('');
   const moveStage = useTxStages(moving, 3, [1200, 2800]);
 
   useEffect(() => {
@@ -610,12 +616,29 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
     setDestEdited(false);
     setError(null);
     setSuccess(null);
+    setLastMovedNote('');
     setPhase('edit');
   }, [predicted, activeChainId, address]);
 
+  useEffect(() => {
+    if (!shouldResumeNextLegacySweep({
+      phase,
+      remainingLegacyCount: Array.isArray(legacyAccounts) ? legacyAccounts.length : 0,
+      nextLegacyAddress: legacyAccountAddress,
+    })) {
+      return;
+    }
+    setLastMovedNote('The previous old account moved. Sweep the next leftover account.');
+    setError(null);
+    setPhase('edit');
+  }, [phase, legacyAccounts, legacyAccountAddress]);
+
   const saltLabel = `salt ${accountSalt != null ? accountSalt.toString() : '0'}`;
-  const settled = !!legacyDustOnly;
-  const hasFundsToMove = !settled && (needsMigration || !!legacyAccountAddress);
+  const hasOldBalanceReading = legacyAccountBalance != null && legacyAccountBalance !== '';
+  const displayedOld = parseBalanceNumber(legacyAccountBalance);
+  const displayedEmpty = hasOldBalanceReading && displayedOld === 0;
+  const settled = !!legacyDustOnly || displayedEmpty;
+  const hasFundsToMove = !settled && needsMigration && !!legacyAccountAddress;
   const explorerTx = success?.txHash || legacyMoved?.txHash;
   const movedAmt = success?.amountQms || legacyMoved?.amount;
 
@@ -646,7 +669,17 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
     try {
       const result = await rescueLegacyFundsAction(destTrim, { allowCustomDestination: isCustom });
       setSuccess(result);
-      setPhase('success');
+      if (shouldResumeNextLegacySweep({
+        phase: 'success',
+        remainingLegacyCount: Number(result?.remainingLegacyCount) || 0,
+        nextLegacyAddress: result?.nextLegacyAddress || '',
+      })) {
+        setLastMovedNote('The previous old account moved. Sweep the next leftover account.');
+        setPhase('edit');
+      } else {
+        setLastMovedNote('');
+        setPhase('success');
+      }
     } catch (err) {
       if (isCanceledByUser(err)) {
         setPhase('edit');
@@ -688,7 +721,7 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
           ) : null}
           {!newAccountCreated ? (
             <div className="migrate-actions">
-              <Button size="sm" arrow onClick={() => navigate('/create-account')}>Create a new account</Button>
+              <Button size="sm" arrow onClick={() => goToCreateAccountForm(navigate)}>Move funds to new account</Button>
             </div>
           ) : null}
         </Alert>
@@ -742,10 +775,18 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
   return (
     <div style={{ marginBottom: 20 }} id="migrate-account-banner">
       <Alert tone="warn" title="Move funds to a new account">
-        This smart account was created with an older EntryPoint. That version can still drain or take over this account.
-        Create a new account, then move remaining {symbol} from the old address. This send uses the old EntryPoint
+        This smart account was created with a previous generation of Quantum Safe contracts (a retired EntryPoint).
+        Move remaining {symbol} to your new account on the current factory. This send uses the old EntryPoint
         and pays gas from the old account (no paymaster).
-        {legacyMoved && !legacyDustOnly ? (
+        {Array.isArray(legacyAccounts) && legacyAccounts.length > 1 ? (
+          <div className="text-sm mt-8">
+            {legacyAccounts.length} retired accounts still hold funds. They are swept one at a time.
+          </div>
+        ) : null}
+        {lastMovedNote ? (
+          <div className="text-sm mt-8">{lastMovedNote}</div>
+        ) : null}
+        {legacyMoved && !settled ? (
           <div className="text-sm mt-8">New funds arrived on the old account.</div>
         ) : null}
         {oldAddr ? (
@@ -782,25 +823,74 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
             Defaults to the factory ECDSA address for this wallet ({saltLabel}). Paste a different address only if you mean to.
           </span>
         </div>
-        {error ? (
+        {legacyWotsSeedMissing ? (
           <div className="mt-8">
-            <Alert tone="error" title={humanizeUserError(error).title}>
-              <ErrorDetails error={error} />
-            </Alert>
+            <p className="mt-0 mb-0">
+              This leftover {legacyAccountBalance || symbol} sits on the old account. That account signs with
+              Winternitz OTS. This browser does not have that key, so those funds stay there. Your new account
+              still works.
+            </p>
+            {error ? (
+              <p className="text-sm mt-8 mb-0">
+                {humanizeUserError(error).title}. {humanizeUserError(error).message}
+              </p>
+            ) : null}
+            <div className="migrate-actions">
+              <Button
+                size="sm"
+                onClick={() => {
+                  const ok = window.confirm(
+                    'Hide leftover old accounts in this browser and continue with your new account?\n\nOn-chain funds on the old address stay there. This does not delete MetaMask or the on-chain contract.'
+                  );
+                  if (!ok) return;
+                  setError(null);
+                  startOverLocalAccountAction();
+                  navigate('/dashboard');
+                }}
+                disabled={busy}
+              >
+                Start over
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={async () => {
+                  setError(null);
+                  try {
+                    await restoreWotsKeyAction();
+                  } catch (err) {
+                    if (!isCanceledByUser(err)) setError(err);
+                  }
+                }}
+                disabled={busy}
+              >
+                Restore backup
+              </Button>
+            </div>
           </div>
-        ) : null}
-        <div className="migrate-actions">
-          <Button
-            size="sm"
-            onClick={() => { setError(null); setPhase('confirm'); }}
-            disabled={busy || !destValid}
-          >
-            Move all funds
-          </Button>
-          <Button size="sm" variant="secondary" arrow onClick={() => navigate('/create-account')} disabled={busy}>
-            Create a new account
-          </Button>
-        </div>
+        ) : (
+          <>
+            {error ? (
+              <div className="mt-8">
+                <Alert tone="error" title={humanizeUserError(error).title}>
+                  <ErrorDetails error={error} />
+                </Alert>
+              </div>
+            ) : null}
+            <div className="migrate-actions">
+              <Button
+                size="sm"
+                onClick={() => { setError(null); setPhase('confirm'); }}
+                disabled={busy || !destValid}
+              >
+                Move all funds
+              </Button>
+              <Button size="sm" variant="secondary" arrow onClick={() => goToCreateAccountForm(navigate)} disabled={busy}>
+                {newAccountCreated ? 'Open new account' : 'Move funds to new account'}
+              </Button>
+            </div>
+          </>
+        )}
       </Alert>
     </div>
   );

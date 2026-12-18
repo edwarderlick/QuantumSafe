@@ -1,11 +1,11 @@
 {
   "chainId": 421614,
   "rpcUrl": "https://sepolia-rollup.arbitrum.io/rpc",
-  "entryPoint": "0x6a0DaD332E9d847D6742550B3fb11903770EeA5e",
-  "senderCreator": "0x860e511e7E5E68bbFf34B03b0354D62E67F31809",
-  "ecdsaValidator": "0x41B471c63206047876C168Ae902E202a998De683",
-  "hashBasedValidator": "0xf5b94636Bd2C8A5A5c035555cEEf7724A8319D22",
-  "basicPaymaster": "0xFD75F719e7d8C7fC3ACc4a54E6d9F10453Dc89b2",
-  "accountFactory": "0x27a510a274A7D2ede2A11a6929b60A406d7f326D",
-  "sampleAccount": "0xE11f6aB6e00ab27fDd8FdeD9E7c730e914503037"
+  "entryPoint": "0x6960D44539cb600D780D2C08199CE13809F31610",
+  "senderCreator": "0xD7F2FAD4A34b555933E421b4EBF75191bC5E63D2",
+  "ecdsaValidator": "0xeB9C81c64E093aB6a11Fe2dBd333B8576ee7cDDE",
+  "hashBasedValidator": "0xB96Adb7541c5d0247A859348b565768595232Df8",
+  "basicPaymaster": "0x0f7a6FFdcb91a37bE61FE82a0915F9D9B066EBAD",
+  "accountFactory": "0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7",
+  "sampleAccount": "0x86909dEFBfBcC34D6b85CF3d82d0B63418605F3b"
 }
