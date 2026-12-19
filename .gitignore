@@ -24,6 +24,10 @@ yarn-debug.log*
 yarn-error.log*
 *.log
 scratch/
+NUL.css
+contracts/dry-run-logs/
+contracts/live-deploy-logs/
+contracts/json-backup/
 
 # OS & Editor
 .DS_Store

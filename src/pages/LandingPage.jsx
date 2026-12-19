@@ -9,6 +9,14 @@ import { EdgeField, PointerGlow } from '../components/Atmosphere';
 
 const QuantumHero = lazy(() => import('../three/QuantumHero'));
 
+function QuantumHeroFallback() {
+  return (
+    <div className="qh-fallback" aria-hidden="true">
+      <div className="orb" />
+    </div>
+  );
+}
+
 /* ---------- live telemetry (same RPC request as before, every 10s) ---------- */
 function useTelemetry() {
   const [telemetry, setTelemetry] = useState({ block: null, latency: null, online: null });
@@ -85,7 +93,7 @@ const HeroVisual = React.memo(function HeroVisual() {
           )}
         </AnimatePresence>
         {show3d && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<QuantumHeroFallback />}>
             <motion.div style={{ position: 'absolute', inset: 0 }} initial={{ opacity: 0 }} animate={{ opacity: ready ? 1 : 0 }} transition={{ duration: 1 }}>
               <QuantumHero onReady={() => setReady(true)} />
             </motion.div>

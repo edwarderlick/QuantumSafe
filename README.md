@@ -124,6 +124,7 @@ Live addresses are the security-fix generation (paymaster caps, SenderCreator lo
 | **SenderCreator** | Locked to EntryPoint (`msg.sender == entryPoint`). |
 | **HashBasedValidator** | On-chain `usedRoots` history. A Merkle root that was installed once cannot be installed again (`A → B → A` is rejected). |
 | **EntryPoint** | `nonReentrant` guard on `handleOps` and `withdrawTo`. |
+| **EIP-1271 `isValidSignature`** | Read-only `view` call. It staticcalls `IValidator.checkSignature` and does **not** consume a Winternitz OTS leaf on-chain. Off-chain EIP-1271 signatures must never reuse an active UserOp WOTS leaf — use ECDSA or a dedicated non-UserOp key. |
 
 ---
 
@@ -193,6 +194,7 @@ Planned after Cohort 1. Not live in this build.
 
 - **SLH-DSA / SPHINCS+** (FIPS 205) — stateless hash signatures for long-term / cold storage
 - **ML-DSA** (FIPS 204, Dilithium) — lattice signatures when an EVM verifier is practical
+- Per-account **paymaster counter resets / epoch windows** for mainnet
 - One-click **DeFi** (swaps, staking, lending) from the smart account
 - **AI transaction risk checker** before you sign
 - **Spending limits** on the account
