@@ -16,6 +16,7 @@ import {
   formatBalance,
   ErrorDetails,
 } from '../components/ui';
+import { formatExactAmount } from '../utils/tokens';
 import { humanizeUserError } from '../utils/userErrors';
 import { getExplorerTxUrl, getExplorerAddressUrl } from '../contracts/addresses';
 import { fetchAccountUserOps } from '../contracts/accountService';
@@ -91,12 +92,19 @@ export function ActivityRow({ item, symbol, chainId, explorerName }) {
           {item.amount ? (
             <span className="activity-amt">
               {item.type === 'send' ? '−' : item.type === 'deposit' || item.type === 'paymaster' ? '+' : ''}
-              {formatBalance(item.amount, item.symbol || symbol)}
+              {item.tokenAddress
+                ? formatExactAmount(item.amount, item.symbol || '')
+                : formatBalance(item.amount, item.symbol || symbol)}
             </span>
           ) : null}
           {item.to ? (
             <span className="text-muted">
               To <AddressCopy value={item.to} />
+            </span>
+          ) : null}
+          {item.tokenAddress ? (
+            <span className="text-muted">
+              Token <AddressCopy value={item.tokenAddress} />
             </span>
           ) : null}
           {item.nonce != null ? <span className="text-muted">Nonce {item.nonce}</span> : null}
@@ -207,7 +215,8 @@ export default function HistoryPage() {
 
   const stats = useMemo(() => {
     const sends = items.filter((i) => i.type === 'send' && i.success !== false);
-    const volume = sends.reduce((acc, i) => acc + (parseFloat(i.amount) || 0), 0);
+    const nativeSends = sends.filter((i) => !i.tokenAddress);
+    const volume = nativeSends.reduce((acc, i) => acc + (parseFloat(i.amount) || 0), 0);
     const confirmed = items.filter((i) => i.success !== false).length;
     return {
       total: items.length,
@@ -285,7 +294,6 @@ export default function HistoryPage() {
                     <span className="label">Sends</span>
                     <div className="stat-value">
                       {stats.sends}
-                      <span className="stat-unit">{symbol}</span>
                     </div>
                   </StaggerItem>
                   <StaggerItem className="card activity-stat">

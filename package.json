@@ -9,12 +9,13 @@
     "preview": "vite preview",
     "test:spent-leaves": "node --test src/utils/spentLeaves.test.js",
     "test:seed-vault": "node --test src/crypto/seedVault.test.js",
-    "test": "node --test src/utils/spentLeaves.test.js src/utils/pendingUserOp.test.js src/crypto/seedVault.test.js src/crypto/wots.test.js src/contracts/previousGenerations.test.js src/utils/navigation.test.js src/utils/paymasterEligibility.test.js src/utils/legacyMoved.test.js src/utils/userErrors.test.js"
+    "test": "node --test src/utils/spentLeaves.test.js src/utils/pendingUserOp.test.js src/crypto/seedVault.test.js src/crypto/wots.test.js src/contracts/previousGenerations.test.js src/utils/navigation.test.js src/utils/paymasterEligibility.test.js src/utils/legacyMoved.test.js src/utils/userErrors.test.js src/utils/tokens.test.js src/utils/addressBook.test.js"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.105.3",
     "@walletconnect/ethereum-provider": "^2.26.0",
     "framer-motion": "^11.18.2",
+    "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0",

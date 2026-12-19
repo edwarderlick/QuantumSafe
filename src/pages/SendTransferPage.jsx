@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { isAddress, getAddress } from 'viem';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { isAddress, getAddress, formatUnits, parseEther } from 'viem';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
 import { getExplorerTxUrl } from '../contracts/addresses';
@@ -10,9 +10,19 @@ import TxModal from '../components/TxModal';
 import { AnimatedNumber, Stagger, StaggerItem, useTxStages } from '../motion';
 import { PageAura } from '../components/Atmosphere';
 import { AnimatePresence, motion } from 'framer-motion';
+import { getPublicClient } from '../contracts/accountService';
+import {
+  NATIVE_ASSET_ID,
+  fetchCustomTokenBalances,
+  formatExactAmount,
+  formatTokenAmount,
+  parseTokenAmount,
+} from '../utils/tokens';
+import { addContact, findContactByAddress, listContacts } from '../utils/addressBook';
 
 export default function SendTransferPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const wallet = useWallet();
   const {
     isConnected,
@@ -54,12 +64,17 @@ export default function SendTransferPage() {
   const [depositMsg, setDepositMsg] = useState(null);
   const [modalError, setModalError] = useState(null); // same error, shown in the tx modal until dismissed
   const [reseeding, setReseeding] = useState(false);
+  const [assetId, setAssetId] = useState(NATIVE_ASSET_ID);
+  const [tokenRows, setTokenRows] = useState([]);
+  const [tokensReady, setTokensReady] = useState(false);
+  const [contacts, setContacts] = useState(() => listContacts());
+  const [saveName, setSaveName] = useState('');
+  const [saveMsg, setSaveMsg] = useState(null);
 
   const isPq = activeValidator === 'pq';
   const currentGasInfo = isPq ? gasEstimates.pq : gasEstimates.ecdsa;
   const isPaymasterActive = !!isPaymasterSponsored;
   const innerFeeLabel = isPaymasterActive ? 'Sponsored (allowlisted)' : 'Paid from your smart account balance';
-  const ticker = symbol;
   const txStage = useTxStages(sending, 3, [1300, 3000]);
   const txSteps = [
     { label: isPq ? 'Signing with Winternitz OTS' : 'Signing in your wallet', sub: isPq ? 'One-time hash-based key, generated on this device' : 'Approve the UserOp in your wallet' },
@@ -93,22 +108,95 @@ export default function SendTransferPage() {
     setReceipt(null);
     setModalError(null);
     setDepositMsg(null);
+    setSaveMsg(null);
   }, [activeChainId]);
+
+  useEffect(() => {
+    const t = searchParams.get('token');
+    if (t && isAddress(t, { strict: false })) setAssetId(getAddress(t));
+    else setAssetId(NATIVE_ASSET_ID);
+  }, [searchParams, activeChainId]);
+
+  useEffect(() => {
+    let alive = true;
+    setTokensReady(false);
+    if (!wallet.smartAccountAddress || !isAccountDeployed) {
+      setTokenRows([]);
+      setTokensReady(true);
+      return undefined;
+    }
+    fetchCustomTokenBalances(getPublicClient(activeChainId), activeChainId, wallet.smartAccountAddress)
+      .then((rows) => {
+        if (!alive) return;
+        setTokenRows(rows);
+        setTokensReady(true);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setTokenRows([]);
+        setTokensReady(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeChainId, wallet.smartAccountAddress, isAccountDeployed, receipt]);
+
+  useEffect(() => {
+    if (!tokensReady) return;
+    if (!assetId || assetId === NATIVE_ASSET_ID) return;
+    const key = String(assetId).toLowerCase();
+    const found = tokenRows.some((t) => String(t.address).toLowerCase() === key);
+    if (found) return;
+    setAssetId(NATIVE_ASSET_ID);
+    setAmount('');
+    if (searchParams.get('token')) {
+      setSearchParams({}, { replace: true });
+    }
+  }, [tokensReady, tokenRows, assetId, searchParams, setSearchParams]);
+
+  const selectedToken = useMemo(() => {
+    if (!assetId || assetId === NATIVE_ASSET_ID) return null;
+    const key = String(assetId).toLowerCase();
+    return tokenRows.find((t) => String(t.address).toLowerCase() === key) || null;
+  }, [assetId, tokenRows]);
+  const isErc20 = !!selectedToken;
+  const ticker = isErc20 ? selectedToken.symbol : symbol;
+  const tokenDecimals = isErc20 ? Number(selectedToken.decimals) : 18;
+  const tokenBalanceWei = selectedToken?.balance || 0n;
 
   const recTrim = recipient.trim();
   const recValid = recTrim ? isAddress(recTrim, { strict: false }) : null;
+  const savedContact = recValid ? findContactByAddress(recTrim) : null;
   const amtNum = parseFloat(amount);
   const gasReserve = isPq ? 0.001 : 0.0004;
-  const overBalance = amount !== '' && Number.isFinite(amtNum) && amtNum > currentBalance;
-  const overGasReserve =
-    !isPaymasterActive &&
+  let amountWei = 0n;
+  let amountParsed = false;
+  if (amount !== '') {
+    try {
+      amountWei = isErc20 ? parseTokenAmount(amount, tokenDecimals) : parseEther(String(amount));
+      amountParsed = amountWei > 0n;
+    } catch {
+      amountParsed = false;
+    }
+  }
+  const overBalance = isErc20
+    ? amount !== '' && amountParsed && amountWei > tokenBalanceWei
+    : amount !== '' && Number.isFinite(amtNum) && amtNum > currentBalance;
+  const overGasReserve = isErc20
+    ? !isPaymasterActive && amount !== '' && amountParsed && currentBalance < gasReserve
+    : !isPaymasterActive &&
+      amount !== '' &&
+      Number.isFinite(amtNum) &&
+      amtNum + gasReserve > currentBalance;
+  const amountOk =
     amount !== '' &&
-    Number.isFinite(amtNum) &&
-    amtNum + gasReserve > currentBalance;
-  const amountOk = amount !== '' && Number.isFinite(amtNum) && amtNum > 0 && !overBalance && !overGasReserve;
+    (isErc20 ? amountParsed : Number.isFinite(amtNum) && amtNum > 0) &&
+    !overBalance &&
+    !overGasReserve;
   const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
   const noCleanKeys = isPq && (wallet.wotsLedgerDamaged || signaturesLeft <= 0);
   const lastKeyBlocked = isPq && isLastKeyReserved;
+  const tokenPending = assetId !== NATIVE_ASSET_ID && !selectedToken;
   const canSend =
     isConnected &&
     !mustCreate &&
@@ -116,15 +204,38 @@ export default function SendTransferPage() {
     amountOk &&
     !sending &&
     !lastKeyBlocked &&
-    !noCleanKeys;
+    !noCleanKeys &&
+    !tokenPending;
   const maxSendable = isPaymasterActive
     ? Math.max(0, currentBalance)
     : Math.max(0, currentBalance - gasReserve);
+  const availableLabel = isErc20
+    ? `${formatTokenAmount(tokenBalanceWei, tokenDecimals)} ${ticker}`
+    : smartAccountBalance || formatBalance(0, symbol);
 
   const setQuickAmount = (fraction) => {
+    if (isErc20) {
+      if (tokenBalanceWei <= 0n) {
+        setAmount('0');
+        return;
+      }
+      const slice = fraction >= 1 ? tokenBalanceWei : (tokenBalanceWei * BigInt(Math.round(fraction * 1000))) / 1000n;
+      setAmount(formatUnits(slice, tokenDecimals));
+      return;
+    }
     const raw = fraction >= 1 ? maxSendable : currentBalance * fraction;
     const capped = Math.min(Math.max(0, raw), maxSendable);
     setAmount(capped > 0 ? capped.toFixed(4) : '0.0000');
+  };
+
+  const selectAsset = (id) => {
+    setAssetId(id);
+    setAmount('');
+    if (id === NATIVE_ASSET_ID) {
+      setSearchParams({}, { replace: true });
+    } else {
+      setSearchParams({ token: id }, { replace: true });
+    }
   };
 
   const handleDeposit = async (amt) => {
@@ -202,31 +313,66 @@ export default function SendTransferPage() {
     }
 
     if (!amount || parseFloat(amount) <= 0) {
-      setError({ title: 'Enter an amount', msg: `Type how much ${symbol} to send from your smart account.` });
+      setError({ title: 'Enter an amount', msg: `Type how much ${ticker} to send from your smart account.` });
       return;
     }
     const amt = amount;
 
-    if (parseFloat(amt) > rawSmartAccountBalance) {
-      setError({
-        title: 'Not enough in your smart account',
-        msg:
-          'Your smart account holds ' + smartAccountBalance + ', but you want to send ' + amt + ' ' + symbol + '. Transfers come from the smart account, not ' +
-          'your MetaMask wallet. Add funds first with a 0.05, 0.1, or custom deposit.',
-      });
-      return;
-    }
-    if (!isPaymasterActive && parseFloat(amt) + gasReserve > rawSmartAccountBalance) {
-      setError({
-        title: 'Leave some for UserOp gas',
-        msg:
-          'This account is not paymaster-sponsored. Keep at least ' +
-          gasReserve +
-          ' ' +
-          symbol +
-          ' in the smart account for gas. Amount + gas reserve must stay at or below your balance.',
-      });
-      return;
+    if (isErc20) {
+      if (!selectedToken) {
+        setError({ title: 'Pick a token', msg: 'That ERC-20 is not in your token list on this network.' });
+        return;
+      }
+      if (!amountParsed || amountWei > tokenBalanceWei) {
+        setError({
+          title: 'Not enough of that token',
+          msg:
+            'Your smart account holds ' +
+            formatTokenAmount(tokenBalanceWei, tokenDecimals) +
+            ' ' +
+            ticker +
+            ', but you want to send ' +
+            amt +
+            ' ' +
+            ticker +
+            '.',
+        });
+        return;
+      }
+      if (!isPaymasterActive && rawSmartAccountBalance < gasReserve) {
+        setError({
+          title: 'Leave some native token for UserOp gas',
+          msg:
+            'Token sends still need ' +
+            gasReserve +
+            ' ' +
+            symbol +
+            ' in the smart account for UserOp gas when this account is not paymaster-sponsored.',
+        });
+        return;
+      }
+    } else {
+      if (parseFloat(amt) > rawSmartAccountBalance) {
+        setError({
+          title: 'Not enough in your smart account',
+          msg:
+            'Your smart account holds ' + smartAccountBalance + ', but you want to send ' + amt + ' ' + symbol + '. Transfers come from the smart account, not ' +
+            'your MetaMask wallet. Add funds first with a 0.05, 0.1, or custom deposit.',
+        });
+        return;
+      }
+      if (!isPaymasterActive && parseFloat(amt) + gasReserve > rawSmartAccountBalance) {
+        setError({
+          title: 'Leave some for UserOp gas',
+          msg:
+            'This account is not paymaster-sponsored. Keep at least ' +
+            gasReserve +
+            ' ' +
+            symbol +
+            ' in the smart account for gas. Amount + gas reserve must stay at or below your balance.',
+        });
+        return;
+      }
     }
 
     if (isPq && wallet.wotsLedgerDamaged) {
@@ -272,6 +418,9 @@ export default function SendTransferPage() {
         recipient: normalizedRecipient,
         amount: amt,
         usePaymaster: isPaymasterActive,
+        tokenAddress: isErc20 ? selectedToken.address : null,
+        tokenDecimals: isErc20 ? tokenDecimals : 18,
+        tokenSymbol: isErc20 ? ticker : symbol,
       });
       setReceipt({
         txHash: result.txHash,
@@ -279,6 +428,8 @@ export default function SendTransferPage() {
         actualGasUsed: result.actualGasUsed,
         amount: amt,
         recipient: normalizedRecipient,
+        ticker,
+        isErc20,
         expended: isPq
           ? 'Leaf consumed — ' + Math.max(0, sigsBefore - 1) + ' signatures remaining in Batch #' + keyBatch
           : 'Classical secp256k1 signature — unlimited remaining',
@@ -353,7 +504,7 @@ export default function SendTransferPage() {
           <div className="page-head row between" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <div>
               <div className="eyebrow">Step 4 of 4 · Send</div>
-              <h1>Send {symbol}</h1>
+              <h1>Send {ticker}</h1>
               <p>Enter who to pay and how much. We'll sign it {isPq ? 'with your quantum-safe key' : 'with your wallet'} and show you the receipt.</p>
             </div>
             <div className="row-wrap">
@@ -466,9 +617,53 @@ export default function SendTransferPage() {
               </div>
 
               <div className="card">
+                <div className="field">
+                  <label className="field-label" htmlFor="send-asset-select">Asset</label>
+                  <select
+                    id="send-asset-select"
+                    className="input"
+                    value={assetId}
+                    onChange={(e) => selectAsset(e.target.value)}
+                  >
+                    <option value={NATIVE_ASSET_ID}>{symbol} · native</option>
+                    {tokenRows.map((t) => (
+                      <option key={t.address} value={t.address}>
+                        {t.symbol} · {formatTokenAmount(t.balance, t.decimals)} available
+                      </option>
+                    ))}
+                  </select>
+                  <span className="field-help">
+                    {isErc20
+                      ? `Balance ${formatTokenAmount(tokenBalanceWei, tokenDecimals)} ${ticker}. Inner UserOp calls token.transfer.`
+                      : `Balance ${smartAccountBalance || formatBalance(0, symbol)}.`}
+                  </span>
+                </div>
+
+                <hr className="divider" />
+
                 {/* Recipient */}
                 <div className="field">
-                  <label className="field-label" htmlFor="recipient-input">1. Recipient address</label>
+                  <div className="row between">
+                    <label className="field-label" htmlFor="recipient-input">1. Recipient address</label>
+                    {contacts.length > 0 ? <span className="text-muted">Contacts</span> : null}
+                  </div>
+                  {contacts.length > 0 && (
+                    <div className="chips contact-chips">
+                      {contacts.map((c) => (
+                        <button
+                          type="button"
+                          key={c.id}
+                          className={'chip' + (recValid && savedContact?.id === c.id ? ' is-on' : '')}
+                          onClick={() => {
+                            setRecipient(c.address);
+                            setSaveMsg(null);
+                          }}
+                        >
+                          {c.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <input
                     id="recipient-input"
                     className={'input mono ' + (recValid === true ? 'ok' : recValid === false ? 'bad' : '')}
@@ -477,13 +672,45 @@ export default function SendTransferPage() {
                     autoComplete="off"
                     spellCheck={false}
                     value={recipient}
-                    onChange={(e) => setRecipient(e.target.value)}
+                    onChange={(e) => {
+                      setRecipient(e.target.value);
+                      setSaveMsg(null);
+                    }}
                   />
                   <span className="field-help" id="resolved-badge">
-                    {recValid === null && 'Paste a 0x wallet address (42 characters).'}
-                    {recValid === true && <span className="text-green">✓ Valid address</span>}
+                    {recValid === null && 'Paste a 0x wallet address (42 characters), or pick a contact.'}
+                    {recValid === true && savedContact && <span className="text-green">✓ {savedContact.name}</span>}
+                    {recValid === true && !savedContact && <span className="text-green">✓ Valid address</span>}
                     {recValid === false && <span className="text-red">This doesn't look like a valid 0x address yet.</span>}
                   </span>
+                  {recValid === true && !savedContact && (
+                    <form
+                      className="contact-save"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        try {
+                          addContact({ name: saveName, address: recTrim });
+                          setContacts(listContacts());
+                          setSaveName('');
+                          setSaveMsg({ tone: 'success', text: 'Saved to contacts.' });
+                        } catch (err) {
+                          setSaveMsg({ tone: 'error', text: err.message });
+                        }
+                      }}
+                    >
+                      <input
+                        className="input"
+                        placeholder="Name"
+                        value={saveName}
+                        onChange={(e) => setSaveName(e.target.value)}
+                        aria-label="Contact name"
+                      />
+                      <Button type="submit" size="sm" variant="outline" icon="book">
+                        Save to contacts
+                      </Button>
+                    </form>
+                  )}
+                  {saveMsg ? <span className={'field-help ' + (saveMsg.tone === 'error' ? 'text-red' : 'text-green')}>{saveMsg.text}</span> : null}
                 </div>
 
                 <hr className="divider" />
@@ -493,7 +720,7 @@ export default function SendTransferPage() {
                   <div className="row between">
                     <label className="field-label" htmlFor="transfer-amount-input">2. Amount</label>
                     <span className="text-muted">
-                      Available: <strong id="smart-account-available-amt">{smartAccountBalance || formatBalance(0, symbol)}</strong>
+                      Available: <strong id="smart-account-available-amt">{availableLabel}</strong>
                     </span>
                   </div>
                   <div className="input-wrap">
@@ -513,21 +740,38 @@ export default function SendTransferPage() {
                     {[0.25, 0.5, 0.75].map((f) => (
                       <button type="button" key={f} className="chip" onClick={() => setQuickAmount(f)}>{f * 100}%</button>
                     ))}
-                    <button type="button" className="chip" onClick={() => setQuickAmount(1)} title={isPaymasterActive ? 'Send full smart account balance' : `Leaves ${formatBalance(gasReserve, symbol)} for gas`}>Max</button>
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={() => setQuickAmount(1)}
+                      title={
+                        isErc20
+                          ? 'Send full token balance'
+                          : isPaymasterActive
+                          ? 'Send full smart account balance'
+                          : `Leaves ${formatBalance(gasReserve, symbol)} for gas`
+                      }
+                    >
+                      Max
+                    </button>
                   </div>
                   <span className="field-help">
-                    {isPaymasterActive
+                    {isErc20
+                      ? isPaymasterActive
+                        ? 'Inner UserOp gas is sponsored for this allowlisted account. Max sends the full token balance.'
+                        : `Max sends the full token balance. Keep at least ${formatBalance(gasReserve, symbol)} native for UserOp gas.`
+                      : isPaymasterActive
                       ? 'Inner UserOp gas is sponsored for this allowlisted account.'
                       : `Max leaves ${formatBalance(gasReserve, symbol)} so the send can cover UserOp gas.`}
                   </span>
                   {overBalance && (
-                    <Alert tone="warn" title="Amount is more than your smart account balance">
-                      Smart account holds <strong>{smartAccountBalance}</strong>, you entered <strong>{formatBalance(amount, symbol)}</strong>. The transfer would
-                      fail, so deposit more first.
+                    <Alert tone="warn" title={isErc20 ? 'Amount is more than your token balance' : 'Amount is more than your smart account balance'}>
+                      Smart account holds <strong>{availableLabel}</strong>, you entered <strong>{amount} {ticker}</strong>. The transfer would
+                      fail, so {isErc20 ? 'send less, or add this token to the smart account first' : 'deposit more first'}.
                     </Alert>
                   )}
                   {!overBalance && overGasReserve && (
-                    <Alert tone="warn" title="Leave some for UserOp gas">
+                    <Alert tone="warn" title="Leave some native token for UserOp gas">
                       This account is not paymaster-sponsored. Keep at least {formatBalance(gasReserve, symbol)} in the smart account so the send does not revert for gas.
                     </Alert>
                   )}
@@ -545,7 +789,7 @@ export default function SendTransferPage() {
               <div className="card">
                 <h3>3. Review & send</h3>
                 <div className="kv">
-                  <div className="kv-row"><span>You send</span><span><strong id="summary-amount">{amount !== '' && Number.isFinite(amtNum) ? formatBalance(amtNum) : '0.0000'}</strong> <span id="summary-ticker">{ticker}</span></span></div>
+                  <div className="kv-row"><span>You send</span><span><strong id="summary-amount">{isErc20 ? (amountParsed ? formatTokenAmount(amountWei, tokenDecimals) : amount || '0') : amount !== '' && Number.isFinite(amtNum) ? formatBalance(amtNum) : '0.0000'}</strong> <span id="summary-ticker">{ticker}</span></span></div>
                   <div className="kv-row">
                     <span>To</span>
                     <span id="summary-recipient">
@@ -656,7 +900,7 @@ export default function SendTransferPage() {
                 <div className="disclosure-body text-body text-sm stack-sm">
                   <div><strong>1. Sign.</strong> {isPq ? 'A one-time Winternitz OTS key signs your transfer locally.' : 'Your wallet signs the UserOp with ECDSA.'}</div>
                   <div><strong>2. Submit.</strong> The signed UserOperation goes to the EntryPoint (<AddressCopy value={contractAddresses.entryPoint} />).</div>
-                  <div><strong>3. Settle.</strong> Your smart account sends the {symbol}. Inner UserOp gas is {isPaymasterActive ? 'sponsored (allowlisted)' : 'paid from your smart account balance'}.</div>
+                  <div><strong>3. Settle.</strong> Your smart account sends the {ticker}{isErc20 ? ' via ERC-20 transfer' : ''}. Inner UserOp gas is {isPaymasterActive ? 'sponsored (allowlisted)' : 'paid from your smart account balance'}.</div>
                 </div>
               </details>
             </StaggerItem>
@@ -672,7 +916,7 @@ export default function SendTransferPage() {
         steps={txSteps}
         stage={txStage}
         pendingTitle={actionBusyLabel(txStage)}
-        pendingNote={'Sending ' + formatBalance(amount || 0, ticker) + (recTrim ? ' to ' + shortHash(recTrim, 6, 4) : '')}
+        pendingNote={'Sending ' + (isErc20 ? `${amount || '0'} ${ticker}` : formatBalance(amount || 0, ticker)) + (recTrim ? ' to ' + shortHash(recTrim, 6, 4) : '')}
         error={modalError}
         onClose={receipt ? closeReceipt : () => setModalError(null)}
       >
@@ -681,7 +925,11 @@ export default function SendTransferPage() {
               <div className="center">
                 <h2 id="receipt-title" style={{ fontSize: 28, margin: 0 }}>Sent!</h2>
                 <div className="stat-value mt-8" style={{ fontSize: 44 }} id="modal-receipt-amount">
-                  <AnimatedNumber value={parseFloat(receipt.amount) || 0} decimals={4} duration={0.9} startOnView={false} /><span className="stat-unit">{ticker}</span>
+                  {receipt.isErc20 ? (
+                    <>{formatExactAmount(receipt.amount)}<span className="stat-unit">{receipt.ticker || ticker}</span></>
+                  ) : (
+                    <><AnimatedNumber value={parseFloat(receipt.amount) || 0} decimals={4} duration={0.9} startOnView={false} /><span className="stat-unit">{receipt.ticker || ticker}</span></>
+                  )}
                 </div>
                 <p className="text-muted mt-8">Mined on {chainConfig.name}{isPq ? ', signed with your quantum-safe key' : ''}.</p>
               </div>

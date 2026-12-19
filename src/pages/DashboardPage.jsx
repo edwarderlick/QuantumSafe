@@ -1,11 +1,20 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
-import { Alert, Badge, Button, Icon, PageHead, WalletLogo, LiveNet, FaucetLink, detectInjectedWallet, MigrateAccountBanner, FundsWaitingBanner, WotsBurnNote, WotsRotationPrompt, AddressCopy, ErrorDetails } from '../components/ui';
+import { Alert, Badge, Button, Icon, PageHead, WalletLogo, LiveNet, FaucetLink, detectInjectedWallet, MigrateAccountBanner, FundsWaitingBanner, WotsBurnNote, WotsRotationPrompt, AddressCopy, ErrorDetails, formatBalance } from '../components/ui';
 import { humanizeUserError } from '../utils/userErrors';
 import { loadActivity, activityTitle, relativeTime } from '../utils/activityLog';
 import { getExplorerTxUrl, getExplorerAddressUrl } from '../contracts/addresses';
+import { getPublicClient } from '../contracts/accountService';
+import ReceiveModal from '../components/ReceiveModal';
+import {
+  fetchCustomTokenBalances,
+  formatTokenAmount,
+  importCustomToken,
+  previewCustomToken,
+  removeCustomToken,
+} from '../utils/tokens';
 import { motion } from 'framer-motion';
 import { AnimatedNumber, Stagger, StaggerItem, TiltCard, Skeleton, EASE } from '../motion';
 import { PageAura } from '../components/Atmosphere';
@@ -42,7 +51,15 @@ export default function DashboardPage() {
 
   const [reseeding, setReseeding] = useState(false);
   const [notice, setNotice] = useState(null); // { tone, title, body, txHash }
-  const [copied, setCopied] = useState(false);
+  const [receiveOpen, setReceiveOpen] = useState(false);
+  const [tokenRows, setTokenRows] = useState([]);
+  const [tokenLoading, setTokenLoading] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [addAddress, setAddAddress] = useState('');
+  const [addPreview, setAddPreview] = useState(null);
+  const [addBusy, setAddBusy] = useState(false);
+  const [addError, setAddError] = useState(null);
+  const [tokenTick, setTokenTick] = useState(0);
 
   const isPq = activeValidator === 'pq';
   const sigPct = Math.max(0, Math.min(100, (Number(signaturesLeft) / 16) * 100));
@@ -79,12 +96,35 @@ export default function DashboardPage() {
     }
   };
 
-  const handleReceive = () => {
-    if (!isAccountDeployed || !smartAccountAddress) return;
-    navigator.clipboard?.writeText(smartAccountAddress);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const openReceive = () => {
+    if (!isAccountDeployed || !smartAccountAddress) {
+      navigate('/create-account');
+      return;
+    }
+    setReceiveOpen(true);
   };
+
+  useEffect(() => {
+    let alive = true;
+    if (!isAccountDeployed || !smartAccountAddress) {
+      setTokenRows([]);
+      return undefined;
+    }
+    setTokenLoading(true);
+    fetchCustomTokenBalances(getPublicClient(chainConfig.chainId), chainConfig.chainId, smartAccountAddress)
+      .then((rows) => {
+        if (alive) setTokenRows(rows);
+      })
+      .catch(() => {
+        if (alive) setTokenRows([]);
+      })
+      .finally(() => {
+        if (alive) setTokenLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [isAccountDeployed, smartAccountAddress, chainConfig.chainId, tokenTick, lastTxHash]);
 
   const handleDisconnect = () => {
     if (window.confirm('Disconnect active session (' + (address || '') + ')?')) {
@@ -216,22 +256,184 @@ export default function DashboardPage() {
                   <Button icon="send" id="btn-send" onClick={() => (isConnected ? navigate(mustCreate ? '/create-account' : '/send-transfer') : openModal())}>Send</Button>
                   <Button
                     variant="secondary"
-                    icon={copied ? 'check' : 'copy'}
-                    onClick={() => (isAccountDeployed ? handleReceive() : navigate('/create-account'))}
+                    icon="qr"
+                    onClick={openReceive}
                     disabled={isAccountDeployed && !smartAccountAddress}
                     title={
                       isAccountDeployed && smartAccountAddress
-                        ? `Copy your smart-account address — send ${symbol} here`
+                        ? `Receive ${symbol} or ERC-20 tokens on ${chainName}`
                         : 'Create your smart account first'
                     }
                   >
-                    {copied ? 'Copied smart account' : isAccountDeployed ? 'Receive (copy smart account)' : 'Create account to receive'}
+                    {isAccountDeployed ? 'Receive' : 'Create account to receive'}
                   </Button>
                   <Button variant="secondary" icon="plus" onClick={() => (isConnected ? navigate(mustCreate ? '/create-account' : '/send-transfer') : openModal())}>Add funds</Button>
                 </div>
                 <p className="text-muted text-xs mt-8 mb-0">
                   Need test tokens for wallet gas? <FaucetLink />
                 </p>
+              </StaggerItem>
+
+              <StaggerItem className="card dash-tokens">
+                <div className="card-title">
+                  <h3>Tokens</h3>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon="plus"
+                    disabled={!isAccountDeployed}
+                    onClick={() => {
+                      if (!isAccountDeployed) {
+                        navigate('/create-account');
+                        return;
+                      }
+                      setAddOpen((v) => !v);
+                      setAddError(null);
+                    }}
+                  >
+                    + Add token
+                  </Button>
+                </div>
+                <ul className="token-list">
+                  <li className="token-row">
+                    <div className="token-row-copy">
+                      <strong>{symbol}</strong>
+                      <span className="text-muted">Native · {chainName}</span>
+                    </div>
+                    <div className="token-row-meta">
+                      <span className="token-bal">{formatBalance(balanceAmt, symbol)}</span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        icon="send"
+                        onClick={() => (isConnected ? navigate(mustCreate ? '/create-account' : '/send-transfer') : openModal())}
+                      >
+                        Send
+                      </Button>
+                    </div>
+                  </li>
+                  {tokenRows.map((t) => (
+                    <li key={t.address} className="token-row">
+                      <div className="token-row-copy">
+                        <strong>{t.symbol}</strong>
+                        <span className="text-muted">{t.name || 'ERC-20'} · <AddressCopy value={t.address} /></span>
+                      </div>
+                      <div className="token-row-meta">
+                        <span className="token-bal">{formatTokenAmount(t.balance, t.decimals)} {t.symbol}</span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          icon="send"
+                          onClick={() => navigate(`/send-transfer?token=${t.address}`)}
+                        >
+                          Send
+                        </Button>
+                        <button
+                          type="button"
+                          className="link-btn text-sm"
+                          onClick={() => {
+                            removeCustomToken(chainConfig.chainId, t.address);
+                            setTokenTick((n) => n + 1);
+                          }}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {tokenLoading ? <p className="text-muted text-sm mb-0">Reading token balances…</p> : null}
+                {!tokenLoading && tokenRows.length === 0 ? (
+                  <p className="text-muted text-sm mb-0">No custom ERC-20 tokens yet. Paste a contract address to track one on {chainName}.</p>
+                ) : null}
+                {addOpen && (
+                  <form
+                    className="token-add mt-16"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setAddBusy(true);
+                      setAddError(null);
+                      try {
+                        const saved = await importCustomToken({
+                          client: getPublicClient(chainConfig.chainId),
+                          chainId: chainConfig.chainId,
+                          address: addAddress,
+                          accountAddress: smartAccountAddress,
+                        });
+                        setAddPreview(saved);
+                        setAddAddress('');
+                        setAddOpen(false);
+                        setTokenTick((n) => n + 1);
+                      } catch (err) {
+                        setAddError(err);
+                      } finally {
+                        setAddBusy(false);
+                      }
+                    }}
+                  >
+                    <label className="field-label" htmlFor="add-token-address">ERC-20 contract</label>
+                    <div className="row-wrap" style={{ alignItems: 'flex-start' }}>
+                      <input
+                        id="add-token-address"
+                        className="input mono"
+                        placeholder="0x…"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={addAddress}
+                        onChange={(e) => {
+                          setAddAddress(e.target.value);
+                          setAddPreview(null);
+                          setAddError(null);
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        loading={addBusy}
+                        disabled={addBusy || !addAddress.trim()}
+                        onClick={async () => {
+                          setAddBusy(true);
+                          setAddError(null);
+                          try {
+                            const preview = await previewCustomToken({
+                              client: getPublicClient(chainConfig.chainId),
+                              chainId: chainConfig.chainId,
+                              address: addAddress,
+                              accountAddress: smartAccountAddress,
+                            });
+                            setAddPreview(preview);
+                          } catch (err) {
+                            setAddPreview(null);
+                            setAddError(err);
+                          } finally {
+                            setAddBusy(false);
+                          }
+                        }}
+                      >
+                        Preview
+                      </Button>
+                      <Button type="submit" loading={addBusy} disabled={addBusy || !addAddress.trim()}>
+                        Add
+                      </Button>
+                    </div>
+                    {addPreview ? (
+                      <p className="text-muted text-sm mb-0">
+                        {addPreview.symbol}
+                        {addPreview.name && addPreview.name !== addPreview.symbol ? ` · ${addPreview.name}` : ''}
+                        {' · '}{addPreview.decimals} decimals
+                        {addPreview.alreadyTracked ? ' · already tracked' : ''}
+                        {smartAccountAddress
+                          ? ` · balance ${formatTokenAmount(addPreview.balance, addPreview.decimals)} ${addPreview.symbol}`
+                          : ''}
+                      </p>
+                    ) : null}
+                    {addError ? (
+                      <Alert tone="error" title={humanizeUserError(addError).title} onClose={() => setAddError(null)}>
+                        <ErrorDetails error={addError} />
+                      </Alert>
+                    ) : null}
+                  </form>
+                )}
               </StaggerItem>
 
               {/* Quick actions */}
@@ -318,6 +520,11 @@ export default function DashboardPage() {
                     <span>Smart account</span>
                     <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
                       {isConnected && smartAccountAddress ? <AddressCopy value={smartAccountAddress} /> : <span className="mono">{isConnected ? '0x…' : '—'}</span>}
+                      {isAccountDeployed && smartAccountAddress ? (
+                        <Button size="sm" variant="secondary" icon="qr" onClick={openReceive}>
+                          Receive
+                        </Button>
+                      ) : null}
                     </span>
                   </div>
                   <div className="kv-row">
@@ -447,6 +654,12 @@ export default function DashboardPage() {
           </Stagger>
         </div>
       </div>
+      <ReceiveModal
+        open={receiveOpen}
+        onClose={() => setReceiveOpen(false)}
+        address={smartAccountAddress}
+        chainConfig={chainConfig}
+      />
     </Layout>
   );
 }

@@ -31,6 +31,46 @@ export function humanizeUserError(err) {
   if (code === 'ACCOUNT_NOT_DEPLOYED') {
     return { title: 'Create your account first', message: 'There is no live smart account on this network yet.', next: 'Open Create account, deploy it, then come back.', raw };
   }
+  if (code === 'TOKEN_BALANCE_LOW') {
+    return {
+      title: 'Not enough of that token',
+      message: err?.message || 'Your smart account does not hold enough of this ERC-20 token.',
+      next: 'Lower the amount, or send the token to this smart account first.',
+      raw,
+    };
+  }
+  if (code === 'GAS_RESERVE_LOW') {
+    return {
+      title: 'Leave some native token for UserOp gas',
+      message: err?.message || 'This account is not paymaster-sponsored, so the smart account needs native token for UserOp gas.',
+      next: 'Deposit a little native token to the smart account, then try again.',
+      raw,
+    };
+  }
+  if (code === 'NO_BYTECODE' || code === 'NOT_ERC20') {
+    return {
+      title: 'That is not an ERC-20 token on this network',
+      message: err?.message || 'The address has no readable ERC-20 contract on the active chain.',
+      next: 'Check the network and paste the token contract address from the explorer.',
+      raw,
+    };
+  }
+  if (code === 'DUPLICATE_TOKEN') {
+    return {
+      title: 'Token already added',
+      message: err?.message || 'That token is already in your list on this network.',
+      next: 'Open it from Tokens, or remove it first to add it again.',
+      raw,
+    };
+  }
+  if (code === 'INVALID_ADDRESS') {
+    return {
+      title: 'That address looks wrong',
+      message: err?.message || 'Enter a valid 42-character 0x address.',
+      next: 'Paste the full address and try again.',
+      raw,
+    };
+  }
   if (code === 'PAYMASTER_DEPOSIT_LOW') {
     return {
       title: 'Gas sponsor is low',

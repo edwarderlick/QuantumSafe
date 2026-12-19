@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { isAddress } from 'viem';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
@@ -8,6 +9,7 @@ import { humanizeUserError, isCanceledByUser } from '../utils/userErrors';
 import { motion } from 'framer-motion';
 import { AnimatedNumber, Stagger, StaggerItem, EASE } from '../motion';
 import { PageAura } from '../components/Atmosphere';
+import { addContact, deleteContact, listContacts, renameContact } from '../utils/addressBook';
 
 export default function SettingsPage() {
   const navigate = useNavigate();
@@ -47,6 +49,11 @@ export default function SettingsPage() {
   const [topUp, setTopUp] = useState({ status: 'idle' });
   const [customTopUp, setCustomTopUp] = useState('');
   const [vaultMsg, setVaultMsg] = useState({ status: 'idle' });
+  const [contacts, setContacts] = useState(() => listContacts());
+  const [newContact, setNewContact] = useState({ name: '', address: '' });
+  const [bookMsg, setBookMsg] = useState(null);
+  const [editingId, setEditingId] = useState('');
+  const [editingName, setEditingName] = useState('');
 
   const isPq = activeValidator === 'pq';
   const sigPct = Math.max(0, Math.min(100, (Number(signaturesLeft) / 16) * 100));
@@ -430,6 +437,129 @@ export default function SettingsPage() {
                   <ErrorDetails error={vaultMsg.error} />
                 </Alert>
               </div>
+            )}
+          </div>
+
+          <div className="card mt-24">
+            <div className="card-title">
+              <h3>Address book</h3>
+              <Badge>{contacts.length} saved</Badge>
+            </div>
+            <p className="text-muted mt-0">Names stay on this device. Pick them on Send instead of pasting an address every time.</p>
+            <form
+              className="contact-add"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setBookMsg(null);
+                try {
+                  addContact(newContact);
+                  setContacts(listContacts());
+                  setNewContact({ name: '', address: '' });
+                  setBookMsg({ tone: 'success', text: 'Contact saved.' });
+                } catch (err) {
+                  setBookMsg({ tone: 'error', text: err.message });
+                }
+              }}
+            >
+              <div className="field">
+                <label className="field-label" htmlFor="book-name">Name</label>
+                <input
+                  id="book-name"
+                  className="input"
+                  placeholder="Alice"
+                  value={newContact.name}
+                  onChange={(e) => setNewContact((c) => ({ ...c, name: e.target.value }))}
+                />
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="book-address">Address</label>
+                <input
+                  id="book-address"
+                  className={'input mono ' + (newContact.address && !isAddress(newContact.address, { strict: false }) ? 'bad' : '')}
+                  placeholder="0x…"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={newContact.address}
+                  onChange={(e) => setNewContact((c) => ({ ...c, address: e.target.value }))}
+                />
+              </div>
+              <Button type="submit" icon="plus">Add contact</Button>
+            </form>
+            {bookMsg ? (
+              <div className="mt-16">
+                <Alert tone={bookMsg.tone === 'error' ? 'error' : 'success'} onClose={() => setBookMsg(null)}>
+                  {bookMsg.text}
+                </Alert>
+              </div>
+            ) : null}
+            {contacts.length === 0 ? (
+              <p className="text-muted mb-0 mt-16">No contacts yet.</p>
+            ) : (
+              <ul className="contact-list">
+                {contacts.map((c) => (
+                  <li key={c.id} className="contact-row">
+                    <div className="contact-row-copy">
+                      {editingId === c.id ? (
+                        <form
+                          className="contact-rename"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            try {
+                              renameContact(c.id, editingName);
+                              setContacts(listContacts());
+                              setEditingId('');
+                              setBookMsg({ tone: 'success', text: 'Renamed.' });
+                            } catch (err) {
+                              setBookMsg({ tone: 'error', text: err.message });
+                            }
+                          }}
+                        >
+                          <input
+                            className="input"
+                            value={editingName}
+                            onChange={(e) => setEditingName(e.target.value)}
+                            aria-label="New contact name"
+                          />
+                          <Button type="submit" size="sm">Save</Button>
+                          <button type="button" className="link-btn text-sm" onClick={() => setEditingId('')}>
+                            Cancel
+                          </button>
+                        </form>
+                      ) : (
+                        <>
+                          <strong>{c.name}</strong>
+                          <AddressCopy value={c.address} />
+                        </>
+                      )}
+                    </div>
+                    {editingId === c.id ? null : (
+                      <div className="contact-row-actions">
+                        <button
+                          type="button"
+                          className="link-btn text-sm"
+                          onClick={() => {
+                            setEditingId(c.id);
+                            setEditingName(c.name);
+                          }}
+                        >
+                          Rename
+                        </button>
+                        <button
+                          type="button"
+                          className="link-btn text-sm"
+                          onClick={() => {
+                            deleteContact(c.id);
+                            setContacts(listContacts());
+                            if (editingId === c.id) setEditingId('');
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
 

@@ -11,6 +11,7 @@ import {
   keccak256,
   concat,
   parseEther,
+  parseUnits,
   formatEther,
   pad,
   toHex,
@@ -35,6 +36,12 @@ import {
 } from './addresses.js';
 import { mergeActivity } from '../utils/activityLog.js';
 import { isUnspendableLegacyBalance } from '../utils/legacyMoved.js';
+import {
+  encodeErc20Transfer,
+  gasReserveWei,
+  readTokenBalance,
+  validateTokenSendFunds,
+} from '../utils/tokens.js';
 import {
   EntryPointABI,
   QuantumSafeAccountFactoryABI,
@@ -1645,6 +1652,9 @@ export async function sendTransferUserOp({
   salt = 0n,
   chainId = DEFAULT_CHAIN_ID,
   onBeforeEcdsaSign,
+  tokenAddress = null,
+  tokenDecimals = 18,
+  tokenSymbol = '',
 }) {
   const { client, addrs, cfg } = chainCtx(chainId);
   if (!walletClient) throw new Error('Wallet not connected');
@@ -1652,31 +1662,45 @@ export async function sendTransferUserOp({
   if (!amountQms || parseFloat(amountQms) <= 0) throw new Error('Valid transfer amount is required');
   await assertLiveSmartAccount({ ownerAddress, accountAddress, salt, chainId });
 
-  const amountWei = parseEther(amountQms.toString());
+  const isErc20 = !!(tokenAddress && isAddress(tokenAddress, { strict: false }));
+  const token = isErc20 ? getAddress(tokenAddress) : null;
+  const decimals = isErc20 ? Number(tokenDecimals) : 18;
+  const ticker = isErc20 ? tokenSymbol || 'token' : cfg.symbol;
+  const amountWei = isErc20
+    ? parseUnits(String(amountQms).trim(), decimals)
+    : parseEther(amountQms.toString());
   const accountBal = await client.getBalance({ address: accountAddress });
-  if (accountBal < amountWei) {
-    throw new Error(
-      `Smart account holds ${formatEther(accountBal)} ${cfg.symbol}, which is less than the ${amountQms} ${cfg.symbol} you want to send. Deposit to the smart account first.`
-    );
+  let tokenBal = 0n;
+  if (isErc20) {
+    tokenBal = await readTokenBalance(client, token, accountAddress);
   }
 
   const currentValOnChain = await getActiveValidator(accountAddress, chainId);
   const isPq =
     currentValOnChain?.toLowerCase() === addrs.hashBasedValidator.toLowerCase();
-
-  if (!usePaymaster) {
-    const gasReserve = isPq ? parseEther('0.001') : parseEther('0.0004');
-    if (accountBal < amountWei + gasReserve) {
-      throw new Error(
-        `Keep at least ${formatEther(gasReserve)} ${cfg.symbol} in the smart account for UserOp gas. Sending ${amountQms} ${cfg.symbol} would leave too little for gas.`
-      );
-    }
+  const gasReserve = gasReserveWei(isPq);
+  const funds = validateTokenSendFunds({
+    isErc20,
+    amountWei,
+    tokenBalanceWei: tokenBal,
+    nativeBalanceWei: accountBal,
+    gasReserveWei: gasReserve,
+    sponsored: !!usePaymaster,
+    nativeSymbol: cfg.symbol,
+    tokenSymbol: ticker,
+    decimals,
+  });
+  if (!funds.ok) {
+    const err = new Error(funds.message);
+    err.code = funds.code;
+    throw err;
   }
 
+  const transferData = isErc20 ? encodeErc20Transfer(recipientAddress, amountWei) : '0x';
   const execCallData = encodeFunctionData({
     abi: QuantumSafeAccountABI,
     functionName: 'execute',
-    args: [recipientAddress, amountWei, '0x'],
+    args: isErc20 ? [token, 0n, transferData] : [recipientAddress, amountWei, '0x'],
   });
   if (isPq) {
     const pending = readPendingUserOp(chainId, accountAddress);
@@ -1704,7 +1728,7 @@ export async function sendTransferUserOp({
     ownerAddress,
     isPq,
     callData: execCallData,
-    callGasLimit: 150000n,
+    callGasLimit: isErc20 ? 250000n : 150000n,
     verificationGasLimit: isPq ? PQ_VERIFICATION_GAS : ECDSA_VERIFICATION_GAS,
     preVerificationGas: 60000n,
     paymasterAndData: usePaymaster ? addrs.basicPaymaster : '0x',
@@ -1734,6 +1758,8 @@ export async function sendTransferUserOp({
     userOpHash,
     amountQms,
     recipientAddress,
+    tokenAddress: token,
+    tokenSymbol: isErc20 ? ticker : cfg.symbol,
     success: true,
     actualGasUsed,
     actualGasCost,

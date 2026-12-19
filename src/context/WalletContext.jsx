@@ -1756,7 +1756,14 @@ export function WalletProvider({ children }) {
     }
   };
 
-  const sendTransferAction = async ({ recipient, amount, usePaymaster = true }) => {
+  const sendTransferAction = async ({
+    recipient,
+    amount,
+    usePaymaster = true,
+    tokenAddress = null,
+    tokenDecimals = 18,
+    tokenSymbol = '',
+  }) => {
     requireLiveAccount();
     if (activeValidator === 'pq') {
       await ensureWotsPrepared('sign');
@@ -1774,17 +1781,24 @@ export function WalletProvider({ children }) {
         salt: accountSalt,
         chainId: activeChainId,
         onBeforeEcdsaSign: promptEcdsaSignExplain,
+        tokenAddress,
+        tokenDecimals,
+        tokenSymbol,
       });
 
       if (result?.txHash) setLastTxHash(result.txHash);
       if (result?.userOpHash) setLastUserOpHash(result.userOpHash);
       if (result?.txHash) {
+        const sendSymbol = result.tokenSymbol || tokenSymbol || nativeSymbol;
         logActivity({
           type: 'send',
           txHash: result.txHash,
           userOpHash: result.userOpHash,
           amount: result.amountQms || amount,
           to: result.recipientAddress || recipient,
+          symbol: sendSymbol,
+          tokenAddress: result.tokenAddress || tokenAddress || '',
+          title: `Sent ${result.amountQms || amount} ${sendSymbol}`,
         });
       }
 
