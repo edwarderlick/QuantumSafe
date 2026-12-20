@@ -1,6 +1,6 @@
 /**
- * Per-chain custom ERC-20 registry and transfer helpers.
- * Tokens are stored in localStorage, scoped by chainId.
+ * Per-chain, per-smart-account custom ERC-20 registry and transfer helpers.
+ * Tokens are stored in localStorage, scoped by chainId and smart account address.
  */
 
 import {
@@ -57,6 +57,9 @@ export const TOKEN_STORE_PREFIX = 'quantumsafe_tokens';
 export const NATIVE_ASSET_ID = 'native';
 export const GAS_RESERVE_PQ_ETHER = '0.001';
 export const GAS_RESERVE_ECDSA_ETHER = '0.0004';
+export const TOKEN_SYMBOL_MAX = 24;
+export const TOKEN_NAME_MAX = 48;
+const META_INVISIBLE = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
 
 let storageOverride = null;
 
@@ -89,15 +92,25 @@ export function checksumAddress(value) {
   return getAddress(raw);
 }
 
-function storeKey(chainId) {
-  return `${TOKEN_STORE_PREFIX}_${Number(chainId)}`;
+function normAccount(account) {
+  const raw = String(account || '').trim();
+  if (!raw || !isAddress(raw, { strict: false })) return '';
+  return raw.toLowerCase();
 }
 
-function readList(chainId) {
+export function tokenStoreKey(chainId, account) {
+  const acc = normAccount(account);
+  const ch = Number(chainId);
+  if (!acc || !Number.isFinite(ch)) return '';
+  return `${TOKEN_STORE_PREFIX}_${ch}_${acc}`;
+}
+
+function readList(chainId, account) {
   const s = store();
-  if (!s) return [];
+  const key = tokenStoreKey(chainId, account);
+  if (!s || !key) return [];
   try {
-    const raw = s.getItem(storeKey(chainId));
+    const raw = s.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -106,21 +119,24 @@ function readList(chainId) {
   }
 }
 
-function writeList(chainId, items) {
+function writeList(chainId, items, account) {
   const s = store();
-  if (!s) return;
+  const key = tokenStoreKey(chainId, account);
+  if (!s || !key) return;
   try {
-    s.setItem(storeKey(chainId), JSON.stringify(items));
+    s.setItem(key, JSON.stringify(items));
   } catch {
     /* quota */
   }
 }
 
-export function listCustomTokens(chainId) {
-  return readList(chainId).filter((t) => t && t.address);
+export function listCustomTokens(chainId, account) {
+  if (!tokenStoreKey(chainId, account)) return [];
+  return readList(chainId, account).filter((t) => t && t.address);
 }
 
-export function findCustomToken(chainId, address) {
+export function findCustomToken(chainId, address, account) {
+  if (!tokenStoreKey(chainId, account)) return null;
   let checksum;
   try {
     checksum = checksumAddress(address);
@@ -128,39 +144,113 @@ export function findCustomToken(chainId, address) {
     return null;
   }
   const key = checksum.toLowerCase();
-  return listCustomTokens(chainId).find((t) => String(t.address).toLowerCase() === key) || null;
+  return listCustomTokens(chainId, account).find((t) => String(t.address).toLowerCase() === key) || null;
 }
 
-export function isCustomTokenTracked(chainId, address) {
-  return !!findCustomToken(chainId, address);
+export function isCustomTokenTracked(chainId, address, account) {
+  return !!findCustomToken(chainId, address, account);
 }
 
-export function addCustomToken(chainId, token) {
+export function addCustomToken(chainId, token, accountArg) {
+  const acc = accountArg ?? token?.account;
+  if (!tokenStoreKey(chainId, acc)) {
+    throw tokenError('ACCOUNT_REQUIRED', 'Create or connect a smart account before adding custom tokens.');
+  }
   const address = checksumAddress(token?.address);
-  const symbol = String(token?.symbol || '').trim();
+  const symbol = asMetaString(token?.symbol, TOKEN_SYMBOL_MAX);
   const decimals = Number(token?.decimals);
-  if (!symbol) throw tokenError('NOT_ERC20', 'This contract did not return a token symbol.');
+  if (!symbol || !/[A-Za-z0-9]/.test(symbol)) {
+    throw tokenError('NOT_ERC20', 'This contract did not return a usable token symbol.');
+  }
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) {
     throw tokenError('NOT_ERC20', 'This contract did not return a valid decimals value.');
   }
-  if (isCustomTokenTracked(chainId, address)) {
+  if (isCustomTokenTracked(chainId, address, acc)) {
     throw tokenError('DUPLICATE_TOKEN', `${symbol} is already in your token list on this network.`);
   }
+  const name = asMetaString(token?.name, TOKEN_NAME_MAX) || symbol;
   const entry = {
     address,
     symbol,
-    name: String(token?.name || symbol).trim() || symbol,
+    name,
     decimals,
     addedAt: token?.addedAt || Date.now(),
   };
-  writeList(chainId, [...listCustomTokens(chainId), entry]);
+  writeList(chainId, [...listCustomTokens(chainId, acc), entry], acc);
   return entry;
 }
 
-export function removeCustomToken(chainId, address) {
+function storeKeys() {
+  const s = store();
+  if (!s) return [];
+  if (typeof s.keys === 'function') return [...s.keys()];
+  const out = [];
+  if (typeof s.length === 'number' && typeof s.key === 'function') {
+    for (let i = 0; i < s.length; i += 1) {
+      const k = s.key(i);
+      if (k) out.push(k);
+    }
+    return out;
+  }
+  try {
+    return Object.keys(s);
+  } catch {
+    return [];
+  }
+}
+
+export function exportCustomTokenRegistry(account) {
+  const acc = normAccount(account);
+  if (!acc) return {};
+  const ids = new Set([19480, 84532, 421614]);
+  const suffix = `_${acc}`;
+  for (const k of storeKeys()) {
+    if (typeof k === 'string' && k.startsWith(`${TOKEN_STORE_PREFIX}_`) && k.endsWith(suffix)) {
+      const mid = k.slice(TOKEN_STORE_PREFIX.length + 1, k.length - suffix.length);
+      const n = Number(mid);
+      if (Number.isFinite(n)) ids.add(n);
+    }
+  }
+  const out = {};
+  for (const id of ids) {
+    const list = listCustomTokens(id, acc);
+    if (list.length) out[String(id)] = list;
+  }
+  return out;
+}
+
+export function mergeCustomTokensFromBackup(registry, account) {
+  const acc = normAccount(account);
+  if (!acc || !registry || typeof registry !== 'object' || Array.isArray(registry)) {
+    return { added: 0, skipped: 0 };
+  }
+  let added = 0;
+  let skipped = 0;
+  for (const [chainKey, list] of Object.entries(registry)) {
+    if (!Array.isArray(list)) continue;
+    const chainId = Number(chainKey);
+    if (!Number.isFinite(chainId)) continue;
+    for (const token of list) {
+      try {
+        if (isCustomTokenTracked(chainId, token?.address, acc)) {
+          skipped += 1;
+          continue;
+        }
+        addCustomToken(chainId, token, acc);
+        added += 1;
+      } catch {
+        skipped += 1;
+      }
+    }
+  }
+  return { added, skipped };
+}
+
+export function removeCustomToken(chainId, address, account) {
+  if (!tokenStoreKey(chainId, account)) return [];
   const key = checksumAddress(address).toLowerCase();
-  const next = listCustomTokens(chainId).filter((t) => String(t.address).toLowerCase() !== key);
-  writeList(chainId, next);
+  const next = listCustomTokens(chainId, account).filter((t) => String(t.address).toLowerCase() !== key);
+  writeList(chainId, next, account);
   return next;
 }
 
@@ -223,6 +313,61 @@ export function encodeErc20Transfer(to, amountWei) {
   });
 }
 
+/** USDT-style empty return is allowed. ABI-encoded false or a revert is not. */
+export function interpretErc20TransferResult(data) {
+  if (data == null) return { ok: true, empty: true };
+  const hex = String(data).trim().toLowerCase();
+  if (!hex || hex === '0x' || hex === '0x0') return { ok: true, empty: true };
+  if (!hex.startsWith('0x')) {
+    return {
+      ok: false,
+      code: 'TOKEN_TRANSFER_REVERT',
+      message: 'This token transfer did not return a readable result. A one-time key was not used.',
+    };
+  }
+  const body = hex.slice(2).replace(/^0x/, '');
+  if (!body) return { ok: true, empty: true };
+  if (/^0+$/.test(body)) {
+    return {
+      ok: false,
+      code: 'TOKEN_TRANSFER_FALSE',
+      message: 'This token returned false for transfer. A one-time key was not used.',
+    };
+  }
+  return { ok: true, empty: false };
+}
+
+export async function simulateErc20Transfer({ client, tokenAddress, from, to, amountWei }) {
+  if (!client || typeof client.call !== 'function') {
+    throw tokenError('TOKEN_TRANSFER_REVERT', 'Cannot simulate this token transfer before signing.');
+  }
+  const token = checksumAddress(tokenAddress);
+  const account = checksumAddress(from);
+  const data = encodeErc20Transfer(to, amountWei);
+  let raw;
+  try {
+    const res = await client.call({
+      account,
+      to: token,
+      data,
+    });
+    raw = typeof res === 'string' ? res : res?.data;
+  } catch {
+    throw tokenError(
+      'TOKEN_TRANSFER_REVERT',
+      'This token transfer would revert. The token contract rejected the call, so a one-time key was not used.'
+    );
+  }
+  const check = interpretErc20TransferResult(raw);
+  if (!check.ok) {
+    throw tokenError(
+      check.code,
+      check.message || 'This token transfer would fail. A one-time key was not used.'
+    );
+  }
+  return check;
+}
+
 export function validateTokenSendFunds({
   isErc20 = false,
   amountWei = 0n,
@@ -276,26 +421,33 @@ export function validateTokenSendFunds({
   return { ok: true, code: null, message: '' };
 }
 
-function asMetaString(value) {
+export function asMetaString(value, maxLen) {
   if (value == null) return '';
+  let s = '';
   if (typeof value === 'string') {
-    const s = value.trim();
-    if (/^0x[0-9a-fA-F]{64}$/.test(s)) {
-      const hex = s.slice(2).replace(/(00)+$/g, '');
+    const trimmed = value.trim();
+    if (/^0x[0-9a-fA-F]{64}$/.test(trimmed)) {
+      const hex = trimmed.slice(2).replace(/(00)+$/g, '');
       try {
         const chars = [];
         for (let i = 0; i < hex.length; i += 2) {
           const code = parseInt(hex.slice(i, i + 2), 16);
           if (code >= 32 && code < 127) chars.push(String.fromCharCode(code));
         }
-        return chars.join('').trim();
+        s = chars.join('');
       } catch {
-        return '';
+        s = '';
       }
+    } else {
+      s = trimmed;
     }
-    return s;
+  } else {
+    s = String(value);
   }
-  return String(value).trim();
+  s = s.replace(META_INVISIBLE, '').replace(/\s+/g, ' ').trim();
+  const cap = Number(maxLen);
+  if (Number.isFinite(cap) && cap >= 0) s = s.slice(0, cap);
+  return s;
 }
 
 export async function readTokenMeta(client, address) {
@@ -355,7 +507,7 @@ export async function readTokenBalance(client, tokenAddress, accountAddress) {
 
 export async function previewCustomToken({ client, chainId, address, accountAddress }) {
   const meta = await readTokenMeta(client, address);
-  const alreadyTracked = isCustomTokenTracked(chainId, meta.address);
+  const alreadyTracked = isCustomTokenTracked(chainId, meta.address, accountAddress);
   let balance = 0n;
   if (accountAddress && isAddress(accountAddress, { strict: false })) {
     balance = await readTokenBalance(client, meta.address, accountAddress);
@@ -368,15 +520,15 @@ export async function importCustomToken({ client, chainId, address, accountAddre
   if (preview.alreadyTracked) {
     throw tokenError('DUPLICATE_TOKEN', `${preview.symbol} is already in your token list on this network.`);
   }
-  const saved = addCustomToken(chainId, preview);
+  const saved = addCustomToken(chainId, preview, accountAddress);
   return { ...preview, ...saved };
 }
 
 export async function fetchCustomTokenBalances(client, chainId, accountAddress) {
-  const tokens = listCustomTokens(chainId);
   if (!accountAddress || !isAddress(accountAddress, { strict: false })) {
-    return tokens.map((t) => ({ ...t, balance: 0n }));
+    return [];
   }
+  const tokens = listCustomTokens(chainId, accountAddress);
   const rows = await Promise.all(
     tokens.map(async (t) => ({
       ...t,

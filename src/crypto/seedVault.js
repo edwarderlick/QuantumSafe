@@ -5,6 +5,32 @@ export const BACKUP_VERSION = 2;
 const CIPHER_VERSION = 1;
 export const DEFAULT_PBKDF2_ITERATIONS = 600000;
 export const MIN_PASSPHRASE_LENGTH = 10;
+export const MAX_PASSPHRASE_HINT_LENGTH = 120;
+
+export function sanitizePassphraseHint(value) {
+  if (value == null) return '';
+  return String(value)
+    .replace(/[\r\n\t]+/g, ' ')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .replace(/ {2,}/g, ' ')
+    .trim()
+    .slice(0, MAX_PASSPHRASE_HINT_LENGTH);
+}
+
+export function peekBackupPassphraseHint(raw) {
+  if (!raw) return '';
+  let parsed = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return '';
+    }
+  }
+  if (!parsed || typeof parsed !== 'object') return '';
+  return sanitizePassphraseHint(parsed.passphraseHint || '');
+}
 
 function bytesToB64(bytes) {
   const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -142,8 +168,17 @@ export async function decryptSeedHex(blob, passphrase) {
   return seedBytesToHex(await decryptBytes(blob, passphrase));
 }
 
-export function makeBackupDocument({ account, chainId, batches, spentLeaves = [] }) {
-  return {
+export function makeBackupDocument({
+  account,
+  chainId,
+  batches,
+  spentLeaves = [],
+  addressBook,
+  customTokens,
+  walletExtrasEnc,
+  passphraseHint,
+} = {}) {
+  const doc = {
     type: BACKUP_TYPE,
     v: BACKUP_VERSION,
     account: String(account || '').toLowerCase(),
@@ -152,6 +187,12 @@ export function makeBackupDocument({ account, chainId, batches, spentLeaves = []
     batches: batches || [],
     spentLeaves: Array.isArray(spentLeaves) ? spentLeaves : [],
   };
+  const hint = sanitizePassphraseHint(passphraseHint);
+  if (hint) doc.passphraseHint = hint;
+  if (walletExtrasEnc) doc.walletExtrasEnc = walletExtrasEnc;
+  if (Array.isArray(addressBook)) doc.addressBook = addressBook;
+  if (customTokens && typeof customTokens === 'object') doc.customTokens = customTokens;
+  return doc;
 }
 
 export function parseBackupDocument(raw) {

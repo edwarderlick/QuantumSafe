@@ -1,6 +1,22 @@
 /** Saved signed Winternitz OTS UserOp for exact-byte retry. Contains no seed. */
 
+import { decodeFunctionData, formatEther, formatUnits } from 'viem';
+import { ERC20_ABI } from './tokens.js';
+
 export const PENDING_USEROP_PREFIX = 'quantumsafe_pending_userop';
+
+const EXECUTE_ABI = [
+  {
+    type: 'function',
+    name: 'execute',
+    inputs: [
+      { name: 'target', type: 'address' },
+      { name: 'value', type: 'uint256' },
+      { name: 'data', type: 'bytes' },
+    ],
+    outputs: [{ name: 'result', type: 'bytes' }],
+  },
+];
 
 const BIGINT_FIELDS = [
   'nonce',
@@ -73,6 +89,12 @@ export function writePendingUserOp({
   action = '',
   nextBatch = null,
   nextKeyRoot = null,
+  amount = '',
+  symbol = '',
+  recipient = '',
+  tokenAddress = '',
+  tokenDecimals = null,
+  signedAt = Date.now(),
 } = {}) {
   const s = store();
   if (!s || !account || !userOp) return;
@@ -88,6 +110,12 @@ export function writePendingUserOp({
     action: String(action || ''),
     nextBatch: nextBatch == null ? null : Number(nextBatch),
     nextKeyRoot: nextKeyRoot ? String(nextKeyRoot).toLowerCase() : null,
+    amount: amount == null ? '' : String(amount),
+    symbol: String(symbol || ''),
+    recipient: String(recipient || '').toLowerCase(),
+    tokenAddress: String(tokenAddress || '').toLowerCase(),
+    tokenDecimals: tokenDecimals == null ? null : Number(tokenDecimals),
+    signedAt: Number(signedAt) || Date.now(),
   };
   s.setItem(pendingUserOpKey(chainId, account), JSON.stringify(payload));
 }
@@ -115,6 +143,61 @@ export function clearPendingUserOp(chainId, account) {
   const s = store();
   if (!s || !account) return;
   s.removeItem(pendingUserOpKey(chainId, account));
+}
+
+/** Drop the saved signed op. The WOTS leaf stays marked spent. */
+export function abandonPendingUserOp(chainId, account) {
+  clearPendingUserOp(chainId, account);
+}
+
+export function describePendingUserOp(pending, nativeSymbol = 'ETH') {
+  if (!pending?.userOp) return null;
+  let recipient = pending.recipient || '';
+  let amount = pending.amount || '';
+  let symbol = pending.symbol || nativeSymbol;
+  let tokenAddress = pending.tokenAddress || '';
+  try {
+    const decoded = decodeFunctionData({ abi: EXECUTE_ABI, data: pending.userOp.callData });
+    if (decoded.functionName === 'execute') {
+      const [target, value, data] = decoded.args;
+      const inner = String(data || '0x');
+      if (!inner || inner === '0x') {
+        if (!recipient) recipient = String(target || '');
+        if (!amount) amount = formatEther(value || 0n);
+        if (!pending.symbol) symbol = nativeSymbol;
+      } else if (inner.slice(0, 10).toLowerCase() === '0xa9059cbb') {
+        const transfer = decodeFunctionData({ abi: ERC20_ABI, data: inner });
+        if (!recipient) recipient = String(transfer.args[0] || '');
+        tokenAddress = tokenAddress || String(target || '');
+        const decimals = pending.tokenDecimals == null ? 18 : Number(pending.tokenDecimals);
+        if (!amount) amount = formatUnits(transfer.args[1] || 0n, decimals);
+        if (!pending.symbol) symbol = 'token';
+      } else if (!recipient) {
+        recipient = String(target || '');
+      }
+    }
+  } catch {
+    /* keep stored fields */
+  }
+  let nonce = pending.userOp.nonce;
+  try {
+    nonce = BigInt(pending.userOp.nonce).toString();
+  } catch {
+    nonce = String(pending.userOp.nonce ?? '');
+  }
+  return {
+    action: String(pending.action || 'send'),
+    recipient,
+    amount,
+    symbol,
+    tokenAddress,
+    nonce,
+    leafIndex: pending.leafIndex == null ? null : Number(pending.leafIndex),
+    signedAt: pending.signedAt || null,
+    userOpHash: pending.userOpHash || '',
+    chainId: Number(pending.chainId),
+    account: pending.account,
+  };
 }
 
 const EXECUTE_SELECTOR = 'b61d27f6';

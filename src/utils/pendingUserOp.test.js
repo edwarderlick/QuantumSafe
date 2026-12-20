@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it, beforeEach } from 'node:test';
 import { markLeafSpent, readSpentMap, setSpentLeafStorage } from './spentLeaves.js';
 import {
+  abandonPendingUserOp,
   clearPendingUserOp,
   deserializeUserOp,
   pendingIsMoveFundsTo,
@@ -501,5 +502,53 @@ describe('pending signed Winternitz OTS UserOp', () => {
       action: 'send',
     });
     assert.equal(pendingIsMoveFundsTo(readPendingUserOp(19480, ACCOUNT), destA), false);
+  });
+
+  it('loads a pending op only for the matching chain and account', () => {
+    writePendingUserOp({
+      userOp: sampleUserOp(),
+      chainId: 19480,
+      entryPoint: '0x3333333333333333333333333333333333333333',
+      account: ACCOUNT,
+      validator: VALIDATOR,
+      epoch: 1,
+      leafIndex: 2,
+      userOpHash: HASH_A,
+      amount: '0.5',
+      symbol: 'QMS',
+      recipient: '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    });
+    assert.equal(readPendingUserOp(19480, ACCOUNT).leafIndex, 2);
+    assert.equal(readPendingUserOp(84532, ACCOUNT), null);
+    assert.equal(readPendingUserOp(19480, '0x4444444444444444444444444444444444444444'), null);
+  });
+
+  it('abandons the pending op without un-spending the local WOTS leaf', () => {
+    markLeafSpent({
+      chainId: 19480,
+      account: ACCOUNT,
+      validator: VALIDATOR,
+      epoch: 1,
+      leafIndex: 4,
+      userOpHash: HASH_A,
+      signature: '0xsigned-once',
+      batchNumber: 1,
+    });
+    writePendingUserOp({
+      userOp: sampleUserOp(),
+      chainId: 19480,
+      entryPoint: '0x3333333333333333333333333333333333333333',
+      account: ACCOUNT,
+      validator: VALIDATOR,
+      epoch: 1,
+      leafIndex: 4,
+      userOpHash: HASH_A,
+    });
+    abandonPendingUserOp(19480, ACCOUNT);
+    assert.equal(readPendingUserOp(19480, ACCOUNT), null);
+    const spent = readSpentMap(19480, ACCOUNT, VALIDATOR, 1);
+    assert.equal(spent['4'].userOpHash, HASH_A);
+    assert.equal(spent['4'].signature, '0xsigned-once');
+    assert.equal(Object.keys(spent).length, 1);
   });
 });

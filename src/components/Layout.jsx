@@ -392,6 +392,28 @@ function MegaPanel({ menu, onPick }) {
   );
 }
 
+function WotsLeafPill({ className = '' }) {
+  const navigate = useNavigate();
+  const { isConnected, isAccountDeployed, activeValidator, signaturesLeft } = useWallet();
+  if (!isConnected || !isAccountDeployed || activeValidator !== 'pq') return null;
+  const remaining = Number(signaturesLeft);
+  const low = Number.isFinite(remaining) && remaining <= 4;
+  return (
+    <button
+      type="button"
+      className={'net-pill wots-leaf-pill' + (low ? ' warn-leaf' : '') + (className ? ' ' + className : '')}
+      title={
+        low
+          ? `${remaining} of 16 Winternitz OTS leaves left. Reseed soon in Settings.`
+          : `${remaining} of 16 Winternitz OTS leaves left`
+      }
+      onClick={() => navigate('/settings')}
+    >
+      {remaining} / 16 PQ leaves
+    </button>
+  );
+}
+
 export function NavBar() {
   const [open, setOpen] = useState(false);
   const [mega, setMega] = useState(null);
@@ -507,6 +529,7 @@ export function NavBar() {
         <div className="nav-right">
           {!isConnected ? <SocialLinks className="nav-social hide-sm" /> : null}
           <NetworkPill className="hide-sm" />
+          <WotsLeafPill className="hide-sm" />
           <div className="nav-wallet">
             <WalletButton />
           </div>
@@ -587,6 +610,7 @@ export function NavBar() {
               </motion.div>
             ))}
             <NetworkPill className="mobile-net" />
+            <WotsLeafPill className="mobile-net" />
             <SocialLinks className="mobile-social" />
           </motion.div>
         )}

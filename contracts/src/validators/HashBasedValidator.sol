@@ -51,8 +51,25 @@ contract HashBasedValidator is IValidator {
     // Account => merkle roots that were ever installed (init, rotate, or atomic nextKey)
     mapping(address => mapping(bytes32 => bool)) public usedRoots;
 
+    // Account => independent offline recovery Merkle root (v2)
+    mapping(address => bytes32) public recoveryRoots;
+
+    // Account => recovery key epoch (increments whenever setRecoveryRoot is called)
+    mapping(address => uint256) public recoveryEpochs;
+
+    // Account => recoveryEpoch => leafIndex => consumed status
+    mapping(address => mapping(uint256 => mapping(uint256 => bool))) public usedRecoveryLeaves;
+
     event PQKeyRegistered(address indexed account, bytes32 indexed pkCommitment);
     event PQKeyRotated(address indexed account, bytes32 indexed oldKey, bytes32 indexed newKey);
+    event RecoveryRootSet(address indexed account, bytes32 indexed recoveryRoot, uint256 recoveryEpoch);
+    event AccountRecovered(
+        address indexed account,
+        bytes32 indexed oldRoot,
+        bytes32 indexed newRoot,
+        uint256 leafIndex,
+        uint256 newEpoch
+    );
     event OTSKeyConsumed(
         address indexed account,
         uint256 indexed epoch,
@@ -98,6 +115,87 @@ contract HashBasedValidator is IValidator {
         pqPublicKeys[msg.sender] = newKeyCommitment;
         currentEpoch[msg.sender]++;
         emit PQKeyRotated(msg.sender, oldKey, newKeyCommitment);
+    }
+
+    /**
+     * @notice Registers or replaces the independent offline recovery Merkle root for msg.sender.
+     * @dev Callable only by the smart account itself (via execute).
+     */
+    function setRecoveryRoot(bytes32 _recoveryRoot) external {
+        require(_recoveryRoot != bytes32(0), "HashBasedValidator: invalid recovery root");
+        require(_recoveryRoot != pqPublicKeys[msg.sender], "HashBasedValidator: recovery root matches active root");
+        require(_recoveryRoot != recoveryRoots[msg.sender], "HashBasedValidator: recovery root unchanged");
+        uint256 nextRecoveryEpoch = ++recoveryEpochs[msg.sender];
+        recoveryRoots[msg.sender] = _recoveryRoot;
+        emit RecoveryRootSet(msg.sender, _recoveryRoot, nextRecoveryEpoch);
+    }
+
+    /**
+     * @notice Rotates an account's daily PQ Merkle root using an offline recovery leaf signature.
+     * @param account The smart account address to recover.
+     * @param newMerkleRoot The new daily 16-leaf Winternitz OTS Merkle root.
+     * @param recoverySignature Standard 2304-byte Merkle WOTS signature (leafIndex + 67 preimages + 4 siblings).
+     */
+    function recoverMerkleRoot(
+        address account,
+        bytes32 newMerkleRoot,
+        bytes calldata recoverySignature
+    ) external {
+        bytes32 recRoot = recoveryRoots[account];
+        require(recRoot != bytes32(0), "HashBasedValidator: no recovery root");
+        require(newMerkleRoot != bytes32(0), "HashBasedValidator: zero new root");
+        bytes32 oldRoot = pqPublicKeys[account];
+        require(newMerkleRoot != oldRoot, "HashBasedValidator: reuse old root");
+        require(!usedRoots[account][newMerkleRoot], "HashBasedValidator: root already used");
+        require(newMerkleRoot != recRoot, "HashBasedValidator: new root matches recovery root");
+        require(recoverySignature.length == 2304, "HashBasedValidator: invalid recovery signature length");
+
+        uint256 leafIndex = abi.decode(recoverySignature[0:32], (uint256));
+        require(leafIndex < MAX_KEYS, "HashBasedValidator: invalid recovery leaf");
+        uint256 recEpoch = recoveryEpochs[account];
+        require(!usedRecoveryLeaves[account][recEpoch][leafIndex], "HashBasedValidator: recovery leaf already used");
+
+        uint256 curEpoch = currentEpoch[account];
+        bytes32 recoveryDigest = keccak256(
+            abi.encode(
+                "QUANTUMSAFE_RECOVERY_V2",
+                block.chainid,
+                address(this),
+                account,
+                recEpoch,
+                curEpoch,
+                newMerkleRoot
+            )
+        );
+
+        bytes32 otsLeaf = _recoverOtsLeaf(recoverySignature[32:2176], recoveryDigest);
+        bytes32 calculatedRoot = _calculateMerkleRoot(recoverySignature[2176:2304], otsLeaf, leafIndex);
+        require(calculatedRoot == recRoot, "HashBasedValidator: invalid recovery signature");
+
+        usedRecoveryLeaves[account][recEpoch][leafIndex] = true;
+        usedRoots[account][newMerkleRoot] = true;
+        uint256 newEpoch = curEpoch + 1;
+        currentEpoch[account] = newEpoch;
+        pqPublicKeys[account] = newMerkleRoot;
+
+        emit AccountRecovered(account, oldRoot, newMerkleRoot, leafIndex, newEpoch);
+    }
+
+    /**
+     * @notice Returns the offline recovery root, epoch, and used recovery leaf count for an account.
+     */
+    function getRecoveryState(
+        address account
+    ) external view returns (bytes32 recoveryRoot, uint256 recoveryEpoch, uint256 usedCount) {
+        recoveryRoot = recoveryRoots[account];
+        recoveryEpoch = recoveryEpochs[account];
+        if (recoveryRoot != bytes32(0)) {
+            for (uint256 i = 0; i < MAX_KEYS; i++) {
+                if (usedRecoveryLeaves[account][recoveryEpoch][i]) {
+                    usedCount++;
+                }
+            }
+        }
     }
 
     /**

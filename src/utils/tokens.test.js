@@ -4,15 +4,20 @@ import { decodeFunctionData, parseEther, parseUnits } from 'viem';
 import {
   ERC20_ABI,
   addCustomToken,
+  asMetaString,
   encodeErc20Transfer,
+  exportCustomTokenRegistry,
   findCustomToken,
   formatTokenAmount,
   gasReserveWei,
+  interpretErc20TransferResult,
   isCustomTokenTracked,
   listCustomTokens,
+  mergeCustomTokensFromBackup,
   parseTokenAmount,
   removeCustomToken,
   setTokenStorage,
+  simulateErc20Transfer,
   validateTokenSendFunds,
 } from './tokens.js';
 
@@ -29,11 +34,22 @@ class MemoryStorage {
   removeItem(k) {
     this.m.delete(k);
   }
+  keys() {
+    return [...this.m.keys()];
+  }
+  get length() {
+    return this.m.size;
+  }
+  key(i) {
+    return [...this.m.keys()][i] ?? null;
+  }
 }
 
 const TOKEN_A = '0x1111111111111111111111111111111111111111';
 const TOKEN_B = '0x2222222222222222222222222222222222222222';
 const RECIPIENT = '0x3333333333333333333333333333333333333333';
+const ACCOUNT_A = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const ACCOUNT_B = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
 describe('ERC-20 token helpers', () => {
   beforeEach(() => {
@@ -63,27 +79,27 @@ describe('ERC-20 token helpers', () => {
     assert.throws(() => parseTokenAmount('0', 18), /greater than zero/);
   });
 
-  it('adds, dedupes, and removes custom tokens per chain', () => {
-    const qms = addCustomToken(19480, { address: TOKEN_A, symbol: 'USDC', decimals: 6, name: 'USD Coin' });
+  it('adds, dedupes, and removes custom tokens per chain and account', () => {
+    const qms = addCustomToken(19480, { address: TOKEN_A, symbol: 'USDC', decimals: 6, name: 'USD Coin' }, ACCOUNT_A);
     assert.equal(qms.address, '0x1111111111111111111111111111111111111111');
-    addCustomToken(84532, { address: TOKEN_A, symbol: 'USDC', decimals: 6 });
-    assert.equal(listCustomTokens(19480).length, 1);
-    assert.equal(listCustomTokens(84532).length, 1);
-    assert.equal(isCustomTokenTracked(19480, TOKEN_A.toUpperCase()), true);
+    addCustomToken(84532, { address: TOKEN_A, symbol: 'USDC', decimals: 6 }, ACCOUNT_A);
+    assert.equal(listCustomTokens(19480, ACCOUNT_A).length, 1);
+    assert.equal(listCustomTokens(84532, ACCOUNT_A).length, 1);
+    assert.equal(isCustomTokenTracked(19480, TOKEN_A.toUpperCase(), ACCOUNT_A), true);
     assert.throws(
-      () => addCustomToken(19480, { address: TOKEN_A, symbol: 'USDC', decimals: 6 }),
+      () => addCustomToken(19480, { address: TOKEN_A, symbol: 'USDC', decimals: 6 }, ACCOUNT_A),
       /already in your token list/
     );
-    addCustomToken(19480, { address: TOKEN_B, symbol: 'DAI', decimals: 18 });
-    assert.equal(listCustomTokens(19480).length, 2);
-    removeCustomToken(19480, TOKEN_A);
-    assert.equal(listCustomTokens(19480).length, 1);
-    assert.equal(findCustomToken(19480, TOKEN_B).symbol, 'DAI');
-    assert.equal(listCustomTokens(84532).length, 1);
+    addCustomToken(19480, { address: TOKEN_B, symbol: 'DAI', decimals: 18 }, ACCOUNT_A);
+    assert.equal(listCustomTokens(19480, ACCOUNT_A).length, 2);
+    removeCustomToken(19480, TOKEN_A, ACCOUNT_A);
+    assert.equal(listCustomTokens(19480, ACCOUNT_A).length, 1);
+    assert.equal(findCustomToken(19480, TOKEN_B, ACCOUNT_A).symbol, 'DAI');
+    assert.equal(listCustomTokens(84532, ACCOUNT_A).length, 1);
   });
 
   it('rejects a bad token address', () => {
-    assert.throws(() => addCustomToken(19480, { address: 'not-an-address', symbol: 'X', decimals: 18 }), /not a valid/);
+    assert.throws(() => addCustomToken(19480, { address: 'not-an-address', symbol: 'X', decimals: 18 }, ACCOUNT_A), /not a valid/);
   });
 
   it('requires token balance and a native gas reserve for unsponsored ERC-20 sends', () => {
@@ -160,5 +176,125 @@ describe('ERC-20 token helpers', () => {
       sponsored: false,
     });
     assert.equal(ok.ok, true);
+  });
+
+  it('strips control and bidi characters and caps token metadata', () => {
+    const dirty = addCustomToken(
+      19480,
+      {
+        address: TOKEN_A,
+        symbol: '\u202eUSDC\u0000 extra-long-symbol-name-here',
+        name: '\u200bFake USD Coin name that is definitely longer than forty eight characters total',
+        decimals: 6,
+      },
+      ACCOUNT_A
+    );
+    assert.ok(dirty.symbol.startsWith('USDC'));
+    assert.ok(dirty.symbol.length <= 24);
+    assert.ok(dirty.name.length <= 48);
+    assert.equal(dirty.symbol.includes('\u202e'), false);
+    assert.equal(dirty.symbol.includes('\u0000'), false);
+    assert.equal(asMetaString('  \u0007DAI\u202a  ', 24), 'DAI');
+    assert.throws(
+      () => addCustomToken(84532, { address: TOKEN_B, symbol: '\u200b\u200e', decimals: 18 }, ACCOUNT_A),
+      /usable token symbol/
+    );
+  });
+
+  it('rejects ABI-encoded false and allows empty USDT-style transfer returns', async () => {
+    const empty = interpretErc20TransferResult('0x');
+    assert.equal(empty.ok, true);
+    assert.equal(empty.empty, true);
+    const falsy = interpretErc20TransferResult(`0x${'0'.repeat(64)}`);
+    assert.equal(falsy.ok, false);
+    assert.equal(falsy.code, 'TOKEN_TRANSFER_FALSE');
+    const truthy = interpretErc20TransferResult(`0x${'0'.repeat(63)}1`);
+    assert.equal(truthy.ok, true);
+
+    await assert.rejects(
+      () =>
+        simulateErc20Transfer({
+          client: {
+            call: async () => ({ data: `0x${'0'.repeat(64)}` }),
+          },
+          tokenAddress: TOKEN_A,
+          from: RECIPIENT,
+          to: TOKEN_B,
+          amountWei: 1n,
+        }),
+      (err) => err.code === 'TOKEN_TRANSFER_FALSE'
+    );
+    await assert.rejects(
+      () =>
+        simulateErc20Transfer({
+          client: {
+            call: async () => {
+              throw new Error('execution reverted');
+            },
+          },
+          tokenAddress: TOKEN_A,
+          from: RECIPIENT,
+          to: TOKEN_B,
+          amountWei: 1n,
+        }),
+      (err) => err.code === 'TOKEN_TRANSFER_REVERT'
+    );
+    const usdt = await simulateErc20Transfer({
+      client: { call: async () => ({ data: '0x' }) },
+      tokenAddress: TOKEN_A,
+      from: RECIPIENT,
+      to: TOKEN_B,
+      amountWei: 1n,
+    });
+    assert.equal(usdt.ok, true);
+    assert.equal(usdt.empty, true);
+  });
+
+  it('merges custom tokens from a backup without overwriting local entries', () => {
+    addCustomToken(19480, { address: TOKEN_A, symbol: 'USDC', decimals: 6, name: 'USD Coin' }, ACCOUNT_A);
+    const stats = mergeCustomTokensFromBackup(
+      {
+        19480: [
+          { address: TOKEN_A, symbol: 'FAKE', decimals: 6, name: 'Should skip' },
+          { address: TOKEN_B, symbol: 'DAI', decimals: 18, name: 'Dai' },
+        ],
+        84532: [{ address: TOKEN_A, symbol: 'USDC', decimals: 6 }],
+      },
+      ACCOUNT_A
+    );
+    assert.equal(stats.added, 2);
+    assert.equal(stats.skipped, 1);
+    assert.equal(findCustomToken(19480, TOKEN_A, ACCOUNT_A).symbol, 'USDC');
+    assert.equal(findCustomToken(19480, TOKEN_B, ACCOUNT_A).symbol, 'DAI');
+    assert.equal(listCustomTokens(84532, ACCOUNT_A).length, 1);
+    const exported = exportCustomTokenRegistry(ACCOUNT_A);
+    assert.equal(exported['19480'].length, 2);
+  });
+
+  it('scopes custom tokens strictly by chainId and smart account', () => {
+    assert.deepEqual(listCustomTokens(19480), []);
+    assert.equal(findCustomToken(19480, TOKEN_A), null);
+    assert.equal(isCustomTokenTracked(19480, TOKEN_A), false);
+    assert.deepEqual(exportCustomTokenRegistry(), {});
+    assert.throws(
+      () => addCustomToken(19480, { address: TOKEN_A, symbol: 'USDC', decimals: 6 }),
+      /smart account/i
+    );
+
+    addCustomToken(19480, { address: TOKEN_A, symbol: 'USDC', decimals: 6 }, ACCOUNT_A);
+    assert.equal(listCustomTokens(19480, ACCOUNT_A).length, 1);
+    assert.deepEqual(listCustomTokens(19480, ACCOUNT_B), []);
+    assert.equal(isCustomTokenTracked(19480, TOKEN_A, ACCOUNT_B), false);
+    assert.deepEqual(exportCustomTokenRegistry(ACCOUNT_B), {});
+
+    addCustomToken(19480, { address: TOKEN_B, symbol: 'DAI', decimals: 18 }, ACCOUNT_B);
+    assert.equal(exportCustomTokenRegistry(ACCOUNT_A)['19480'].length, 1);
+    assert.equal(exportCustomTokenRegistry(ACCOUNT_A)['19480'][0].symbol, 'USDC');
+    assert.equal(exportCustomTokenRegistry(ACCOUNT_B)['19480'].length, 1);
+    assert.equal(exportCustomTokenRegistry(ACCOUNT_B)['19480'][0].symbol, 'DAI');
+
+    removeCustomToken(19480, TOKEN_A, ACCOUNT_A);
+    assert.equal(listCustomTokens(19480, ACCOUNT_A).length, 0);
+    assert.equal(listCustomTokens(19480, ACCOUNT_B).length, 1);
   });
 });

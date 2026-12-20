@@ -7,6 +7,8 @@ import { getExplorerTxUrl } from '../contracts/addresses';
 import { Alert, Badge, Button, CopyButton, Icon, SetupStepper, FaucetLink, shortHash, ActionReadyBanner, AddressCopy, ErrorDetails, actionBusyLabel, formatBalance, MigrateAccountBanner, FundsWaitingBanner, WotsBurnNote, WotsRotationPrompt } from '../components/ui';
 import { humanizeUserError, isCanceledByUser } from '../utils/userErrors';
 import TxModal from '../components/TxModal';
+import PendingUserOpBanner from '../components/PendingUserOpBanner';
+import { useReseedFlow } from '../components/ReseedFlow';
 import { AnimatedNumber, Stagger, StaggerItem, useTxStages } from '../motion';
 import { PageAura } from '../components/Atmosphere';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -18,7 +20,7 @@ import {
   formatTokenAmount,
   parseTokenAmount,
 } from '../utils/tokens';
-import { addContact, findContactByAddress, listContacts } from '../utils/addressBook';
+import { addContact, findContactByAddress, findLookalikeContact, listContacts } from '../utils/addressBook';
 
 export default function SendTransferPage() {
   const navigate = useNavigate();
@@ -63,13 +65,19 @@ export default function SendTransferPage() {
   const [customDeposit, setCustomDeposit] = useState('');
   const [depositMsg, setDepositMsg] = useState(null);
   const [modalError, setModalError] = useState(null); // same error, shown in the tx modal until dismissed
-  const [reseeding, setReseeding] = useState(false);
   const [assetId, setAssetId] = useState(NATIVE_ASSET_ID);
   const [tokenRows, setTokenRows] = useState([]);
   const [tokensReady, setTokensReady] = useState(false);
-  const [contacts, setContacts] = useState(() => listContacts());
+  const [contacts, setContacts] = useState(() => listContacts(wallet.smartAccountAddress));
   const [saveName, setSaveName] = useState('');
   const [saveMsg, setSaveMsg] = useState(null);
+
+  useEffect(() => {
+    setContacts(listContacts(wallet.smartAccountAddress));
+    setSaveMsg(null);
+    setSaveName('');
+    setAssetId(NATIVE_ASSET_ID);
+  }, [wallet.smartAccountAddress, activeChainId]);
 
   const isPq = activeValidator === 'pq';
   const currentGasInfo = isPq ? gasEstimates.pq : gasEstimates.ecdsa;
@@ -166,7 +174,8 @@ export default function SendTransferPage() {
 
   const recTrim = recipient.trim();
   const recValid = recTrim ? isAddress(recTrim, { strict: false }) : null;
-  const savedContact = recValid ? findContactByAddress(recTrim) : null;
+  const savedContact = recValid ? findContactByAddress(recTrim, wallet.smartAccountAddress) : null;
+  const lookalikeContact = recValid && !savedContact ? findLookalikeContact(recTrim, contacts, wallet.smartAccountAddress) : null;
   const amtNum = parseFloat(amount);
   const gasReserve = isPq ? 0.001 : 0.0004;
   let amountWei = 0n;
@@ -430,10 +439,16 @@ export default function SendTransferPage() {
         recipient: normalizedRecipient,
         ticker,
         isErc20,
+        unconfirmed: !!result.tokenBalanceUnchanged,
         expended: isPq
           ? 'Leaf consumed — ' + Math.max(0, sigsBefore - 1) + ' signatures remaining in Batch #' + keyBatch
           : 'Classical secp256k1 signature — unlimited remaining',
-        note: result.previousKeyUsed ? 'The earlier attempt already used a one-time key.' : '',
+        note: result.tokenBalanceUnchanged
+          ? result.tokenBalanceNote ||
+            'The UserOp mined, but the token balance did not decrease. Treat this send as unconfirmed.'
+          : result.previousKeyUsed
+          ? 'The earlier attempt already used a one-time key.'
+          : '',
       });
     } catch (err) {
       console.error('Transfer execution error:', err);
@@ -465,30 +480,19 @@ export default function SendTransferPage() {
     navigate('/dashboard');
   };
 
-  const handleReseed = async () => {
-    if (!isConnected) {
-      openModal();
-      return;
-    }
-    if (mustCreate) {
-      navigate('/create-account');
-      return;
-    }
-    setReseeding(true);
-    setError(null);
-    try {
-      const res = await reseedKeyAction();
+  const { startReseed, reseedBusy, ReseedModals } = useReseedFlow({
+    onSuccess: (res) => {
       setError(null);
       setReceipt(null);
       return res;
-    } catch (err) {
-      if (isCanceledByUser(err)) return;
+    },
+    onError: (err) => {
       const info = humanizeUserError(err);
       setError({ title: info.title, msg: info.message, next: info.next, raw: info.raw, code: err?.code });
-    } finally {
-      setReseeding(false);
-    }
-  };
+    },
+  });
+
+  const handleReseed = () => startReseed();
 
   return (
     <Layout>
@@ -500,7 +504,8 @@ export default function SendTransferPage() {
           <FundsWaitingBanner />
           <MigrateAccountBanner hideIfNothingToMove />
           <WotsBurnNote />
-          <WotsRotationPrompt loading={reseeding} onReseed={handleReseed} />
+          <WotsRotationPrompt loading={reseedBusy} onReseed={handleReseed} />
+          <PendingUserOpBanner />
           <div className="page-head row between" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <div>
               <div className="eyebrow">Step 4 of 4 · Send</div>
@@ -679,18 +684,27 @@ export default function SendTransferPage() {
                   />
                   <span className="field-help" id="resolved-badge">
                     {recValid === null && 'Paste a 0x wallet address (42 characters), or pick a contact.'}
-                    {recValid === true && savedContact && <span className="text-green">✓ {savedContact.name}</span>}
+                    {recValid === true && savedContact && (
+                      <Badge tone="green">Saved contact: {savedContact.name}</Badge>
+                    )}
                     {recValid === true && !savedContact && <span className="text-green">✓ Valid address</span>}
                     {recValid === false && <span className="text-red">This doesn't look like a valid 0x address yet.</span>}
                   </span>
+                  {lookalikeContact ? (
+                    <Alert tone="warn" title="This address looks like a saved contact">
+                      It matches the first and last four characters of <strong>{lookalikeContact.name}</strong> (
+                      <AddressCopy value={lookalikeContact.address} />) but is a different address. Check the middle
+                      characters before you send.
+                    </Alert>
+                  ) : null}
                   {recValid === true && !savedContact && (
                     <form
                       className="contact-save"
                       onSubmit={(e) => {
                         e.preventDefault();
                         try {
-                          addContact({ name: saveName, address: recTrim });
-                          setContacts(listContacts());
+                          addContact({ name: saveName, address: recTrim }, wallet.smartAccountAddress);
+                          setContacts(listContacts(wallet.smartAccountAddress));
                           setSaveName('');
                           setSaveMsg({ tone: 'success', text: 'Saved to contacts.' });
                         } catch (err) {
@@ -790,10 +804,24 @@ export default function SendTransferPage() {
                 <h3>3. Review & send</h3>
                 <div className="kv">
                   <div className="kv-row"><span>You send</span><span><strong id="summary-amount">{isErc20 ? (amountParsed ? formatTokenAmount(amountWei, tokenDecimals) : amount || '0') : amount !== '' && Number.isFinite(amtNum) ? formatBalance(amtNum) : '0.0000'}</strong> <span id="summary-ticker">{ticker}</span></span></div>
+                  {isErc20 ? (
+                    <div className="kv-row">
+                      <span>Token</span>
+                      <span className="stack-sm" style={{ alignItems: 'flex-end', textAlign: 'right' }}>
+                        <Badge tone="amber">Custom token</Badge>
+                        <AddressCopy value={selectedToken.address} />
+                      </span>
+                    </div>
+                  ) : null}
                   <div className="kv-row">
                     <span>To</span>
                     <span id="summary-recipient">
                       {recTrim ? <AddressCopy value={recTrim} /> : <span className="text-muted">Not set</span>}
+                      {savedContact ? (
+                        <span className="mt-8" style={{ display: 'block' }}>
+                          <Badge tone="green">Saved contact: {savedContact.name}</Badge>
+                        </span>
+                      ) : null}
                     </span>
                   </div>
                   <div className="kv-row"><span>Signed with</span><span id="summary-validator">{isPq ? 'Winternitz OTS (post-quantum)' : 'ECDSA (classic)'}</span></div>
@@ -836,12 +864,12 @@ export default function SendTransferPage() {
                     <Button
                       size="lg"
                       block
-                      arrow={!reseeding}
+                      arrow={!reseedBusy}
                       id="broadcast-cta-button"
-                      loading={reseeding}
-                      disabled={reseeding || mustCreate}
+                      loading={reseedBusy}
+                      disabled={reseedBusy || mustCreate}
                       onClick={() => {
-                        if (reseeding) return;
+                        if (reseedBusy) return;
                         if (!isConnected) {
                           openModal();
                           return;
@@ -853,7 +881,7 @@ export default function SendTransferPage() {
                         handleReseed();
                       }}
                     >
-                      {reseeding ? 'Signing…' : 'Start new key batch'}
+                      {reseedBusy ? 'Rotating…' : 'Start new key batch'}
                     </Button>
                   ) : (
                   <Button
@@ -887,7 +915,19 @@ export default function SendTransferPage() {
                   </Button>
                   )}
                   <p className="text-muted text-xs center mt-8 mb-0">
-                    {isPq ? 'Your post-quantum signature is generated locally on this device.' : 'You will confirm the UserOp in your wallet.'}
+                    {isConnected && !mustCreate && !canSend && !lastKeyBlocked && !noCleanKeys
+                      ? recValid !== true
+                        ? 'Enter a valid 0x recipient address to continue.'
+                        : tokenPending
+                        ? 'Choose a token or wait for token details to finish loading.'
+                        : !amountOk
+                        ? 'Enter a valid amount within your available balance.'
+                        : isPq
+                        ? 'Your post-quantum signature is generated locally on this device.'
+                        : 'You will confirm the UserOp in your wallet.'
+                      : isPq
+                      ? 'Your post-quantum signature is generated locally on this device.'
+                      : 'You will confirm the UserOp in your wallet.'}
                   </p>
                 </div>
                 <p className="text-muted text-xs mt-16 mb-0">
@@ -917,13 +957,16 @@ export default function SendTransferPage() {
         stage={txStage}
         pendingTitle={actionBusyLabel(txStage)}
         pendingNote={'Sending ' + (isErc20 ? `${amount || '0'} ${ticker}` : formatBalance(amount || 0, ticker)) + (recTrim ? ' to ' + shortHash(recTrim, 6, 4) : '')}
+        walletCue="Check your wallet popup to approve the transaction (it may take a few seconds to appear)."
         error={modalError}
         onClose={receipt ? closeReceipt : () => setModalError(null)}
       >
         {receipt && (
           <>
               <div className="center">
-                <h2 id="receipt-title" style={{ fontSize: 28, margin: 0 }}>Sent!</h2>
+                <h2 id="receipt-title" style={{ fontSize: 28, margin: 0 }}>
+                  {receipt.unconfirmed ? 'Unconfirmed token send' : 'Sent!'}
+                </h2>
                 <div className="stat-value mt-8" style={{ fontSize: 44 }} id="modal-receipt-amount">
                   {receipt.isErc20 ? (
                     <>{formatExactAmount(receipt.amount)}<span className="stat-unit">{receipt.ticker || ticker}</span></>
@@ -932,6 +975,14 @@ export default function SendTransferPage() {
                   )}
                 </div>
                 <p className="text-muted mt-8">Mined on {chainConfig.name}{isPq ? ', signed with your quantum-safe key' : ''}.</p>
+                {receipt.unconfirmed ? (
+                  <div className="mt-12">
+                    <Alert tone="warn" title="Token balance did not decrease">
+                      {receipt.note ||
+                        'The UserOp mined, but the token balance did not decrease. Treat this send as unconfirmed.'}
+                    </Alert>
+                  </div>
+                ) : null}
               </div>
               <div className="card-soft kv mt-16" style={{ padding: '6px 18px' }}>
                 <div className="kv-row"><span>To</span><span id="modal-receipt-recipient"><AddressCopy value={receipt.recipient} /></span></div>
@@ -979,6 +1030,7 @@ export default function SendTransferPage() {
           </>
         )}
       </TxModal>
+      {ReseedModals}
     </Layout>
   );
 }

@@ -78,7 +78,8 @@ button { font: inherit; }
 img, svg { display: block; }
 svg.inline { display: inline-block; vertical-align: -2px; }
 .mono { font-family: var(--font-mono); letter-spacing: 0; }
-.break { word-break: break-all; }
+.break { word-break: normal; overflow-wrap: break-word; }
+.mono.break { word-break: break-all; overflow-wrap: anywhere; }
 
 /* ---------- layout ---------- */
 .qs-app { min-height: 100vh; display: flex; flex-direction: column; position: relative; isolation: isolate; max-width: 100%; overflow-x: hidden; }
@@ -177,6 +178,8 @@ strong { font-weight: 600; }
 .net-pill { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 100px; background: var(--surface-2); font-size: 14.5px; font-weight: 600; color: var(--body); white-space: nowrap; border: 0; cursor: pointer; font-family: inherit; }
 .net-pill.live { background: var(--green-50); color: #0d7a3d; }
 .net-pill.warn { background: var(--red-50); color: var(--red); cursor: pointer; border: 0; }
+.wots-leaf-pill { font-variant-numeric: tabular-nums; }
+.wots-leaf-pill.warn-leaf { background: var(--amber-50); color: var(--amber); }
 .net-pill .live-tag { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); }
 .net-switcher { position: relative; }
 .net-menu {
@@ -333,7 +336,7 @@ strong { font-weight: 600; }
 .alert-success { background: var(--green-50); color: #0b5d2f; border-color: #c6ead5; }
 .alert-error { background: var(--red-50); color: #8f1d14; border-color: #f6cdca; }
 .alert-warn { background: var(--amber-50); color: #7a3a06; border-color: #fbe0b5; }
-.alert .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.alert .grow { flex: 1; min-width: 0; word-break: normal; overflow-wrap: break-word; }
 .migrate-dest { margin-top: 12px; }
 .migrate-dest .input { font-size: 13.5px; }
 .migrate-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
@@ -559,6 +562,46 @@ strong { font-weight: 600; }
 
 /* modal */
 .modal-backdrop { position: fixed; inset: 0; z-index: 300; background: rgba(11, 16, 27, 0.45); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.modal-backdrop.modal-confirm { z-index: 340; }
+.modal-backdrop.modal-top { z-index: 360; }
+.confirm-steps-wrap {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-soft);
+}
+.confirm-steps-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.confirm-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--body);
+}
+.tx-wallet-cue {
+  margin: 12px auto 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--pink-50);
+  border: 1px solid var(--pink-100);
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.45;
+  font-weight: 500;
+  max-width: 440px;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
 .modal { width: 100%; max-width: 460px; max-height: calc(100vh - 32px); overflow-y: auto; background: #fff; border-radius: 28px; box-shadow: var(--shadow-lg); padding: 26px; }
 .modal-lg { max-width: 560px; }
 .sign-explain-backdrop { z-index: 320; }
@@ -1423,7 +1466,7 @@ html.tab-hidden .scroll-cue .mouse::after {
   h1, h2, h3, p, .lead, .text-body, .lead-end, .page-head p {
     white-space: normal;
     overflow-wrap: break-word;
-    word-break: break-word;
+    word-break: normal;
     max-width: 100%;
   }
   .live-pill { font-size: 12.5px; padding: 7px 12px; max-width: 100%; }
@@ -1702,6 +1745,7 @@ html.tab-hidden .scroll-cue .mouse::after {
 
 .addr-copy { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .addr-copy .mono { overflow-wrap: anywhere; }
+.modal p, .error-human, .error-human p { word-break: normal; overflow-wrap: break-word; }
 .error-human p:last-child { margin-bottom: 0; }
 .error-details { margin-top: 10px; font-size: 13px; color: var(--muted); }
 .error-details summary { cursor: pointer; font-weight: 600; color: var(--ink); }
@@ -1711,7 +1755,8 @@ html.tab-hidden .scroll-cue .mouse::after {
   background: var(--surface-2);
   border-radius: 10px;
   white-space: pre-wrap;
-  word-break: break-word;
+  word-break: normal;
+  overflow-wrap: anywhere;
   font-size: 12px;
   line-height: 1.45;
   font-family: var(--font-mono);
@@ -1733,9 +1778,14 @@ html.tab-hidden .scroll-cue .mouse::after {
 .token-row-copy strong, .contact-row-copy strong { font-size: 16px; letter-spacing: -0.02em; }
 .token-row-meta, .contact-row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .token-bal { font-weight: 600; font-variant-numeric: tabular-nums; }
-.token-add, .contact-add, .contact-save, .contact-rename { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
-.token-add .input, .contact-add .input, .contact-save .input, .contact-rename .input { flex: 1 1 180px; min-width: 0; }
-.contact-add { margin-top: 12px; }
+.token-add-form { display: flex; flex-direction: column; gap: 6px; }
+.token-add-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.token-add-row .input { flex: 1 1 220px; min-width: 220px; }
+.contact-add { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 12px; }
+.contact-add .field { flex: 1 1 200px; min-width: 180px; }
+.contact-add .input { width: 100%; }
+.contact-save, .contact-rename { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.contact-save .input, .contact-rename .input { flex: 1 1 180px; min-width: 0; }
 .contact-chips { margin-bottom: 4px; }
 .receive-qr {
   display: flex;
@@ -1748,6 +1798,7 @@ html.tab-hidden .scroll-cue .mouse::after {
   background: #fff;
 }
 .receive-qr-svg svg { width: 220px; height: 220px; display: block; }
+.receive-qr-img { width: 220px; height: 220px; display: block; image-rendering: pixelated; }
 .receive-qr-placeholder { color: var(--muted); }
 .receive-modal .addr-copy { width: 100%; }
 @media (max-width: 640px) {

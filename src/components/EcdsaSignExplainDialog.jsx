@@ -17,7 +17,7 @@ export default function EcdsaSignExplainDialog({ open, actionName = 'action', on
     <AnimatePresence>
       {open && (
         <motion.div
-          className="modal-backdrop sign-explain-backdrop"
+          className="modal-backdrop sign-explain-backdrop modal-top"
           onMouseDown={(e) => e.target === e.currentTarget && onCancel()}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}

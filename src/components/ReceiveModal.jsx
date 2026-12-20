@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import QRCode from 'qrcode';
+import { getAddress, isAddress } from 'viem';
 import { Alert, AddressCopy, Badge, Button, Icon } from './ui';
 import { EASE } from '../motion';
 
 export default function ReceiveModal({ open, onClose, address, chainConfig }) {
-  const [svg, setSvg] = useState('');
+  const [qrUrl, setQrUrl] = useState('');
   const [qrError, setQrError] = useState('');
   const network = chainConfig?.name || 'this network';
+  const addressOk = !!(address && isAddress(address, { strict: false }));
 
   useEffect(() => {
     if (!open) return undefined;
@@ -18,37 +19,45 @@ export default function ReceiveModal({ open, onClose, address, chainConfig }) {
   }, [open, onClose]);
 
   useEffect(() => {
-    if (!open || !address) {
-      setSvg('');
+    if (!open) {
+      setQrUrl('');
+      setQrError('');
+      return undefined;
+    }
+    if (!addressOk) {
+      setQrUrl('');
+      setQrError(address ? 'This account address is not valid, so a QR code was not created.' : '');
       return undefined;
     }
     let alive = true;
     setQrError('');
-    const toString = QRCode?.toString || QRCode?.default?.toString;
-    if (typeof toString !== 'function') {
-      setQrError('Could not draw the QR code. Copy the address instead.');
-      return undefined;
-    }
-    toString(address, {
-      type: 'svg',
-      margin: 1,
-      width: 240,
-      errorCorrectionLevel: 'M',
-      color: { dark: '#0b101b', light: '#ffffff' },
-    })
-      .then((markup) => {
-        if (alive) setSvg(markup);
+    const payload = getAddress(address);
+    import('qrcode')
+      .then((mod) => {
+        const QR = mod?.default && typeof mod.default.toDataURL === 'function' ? mod.default : mod;
+        if (typeof QR?.toDataURL !== 'function') {
+          throw new Error('qrcode missing');
+        }
+        return QR.toDataURL(payload, {
+          margin: 1,
+          width: 240,
+          errorCorrectionLevel: 'M',
+          color: { dark: '#0b101b', light: '#ffffff' },
+        });
+      })
+      .then((url) => {
+        if (alive) setQrUrl(url);
       })
       .catch(() => {
         if (alive) {
-          setSvg('');
+          setQrUrl('');
           setQrError('Could not draw the QR code. Copy the address instead.');
         }
       });
     return () => {
       alive = false;
     };
-  }, [open, address]);
+  }, [open, address, addressOk]);
 
   return createPortal(
     <AnimatePresence>
@@ -78,11 +87,17 @@ export default function ReceiveModal({ open, onClose, address, chainConfig }) {
               </button>
             </div>
             <p className="text-muted mt-0">Scan or copy your smart account address.</p>
-            <div className="receive-qr" aria-hidden={!svg}>
-              {svg ? (
-                <div className="receive-qr-svg" dangerouslySetInnerHTML={{ __html: svg }} />
+            <div className="receive-qr">
+              {qrUrl ? (
+                <img
+                  className="receive-qr-img"
+                  src={qrUrl}
+                  width={220}
+                  height={220}
+                  alt={`QR code for smart account ${address}`}
+                />
               ) : (
-                <div className="receive-qr-placeholder">
+                <div className="receive-qr-placeholder" aria-hidden="true">
                   <Icon name="qr" size={36} />
                 </div>
               )}

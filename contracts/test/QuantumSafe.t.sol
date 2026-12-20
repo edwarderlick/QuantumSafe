@@ -396,8 +396,8 @@ contract QuantumSafeTest is Test {
         bytes32 newPqRoot = hashValidator.computePublicKeyRoot(seeds);
         bytes memory pqInit = abi.encode(newPqRoot);
 
-        bytes memory switchCallData = abi.encodeWithSelector(
-            QuantumSafeAccount.setValidator.selector,
+        bytes memory proposeCallData = abi.encodeWithSelector(
+            QuantumSafeAccount.proposeValidatorSwitch.selector,
             address(hashValidator),
             pqInit
         );
@@ -406,7 +406,7 @@ contract QuantumSafeTest is Test {
         userOp.sender = address(account);
         userOp.nonce = entryPoint.getNonce(address(account), 0);
         userOp.initCode = "";
-        userOp.callData = switchCallData;
+        userOp.callData = proposeCallData;
         userOp.callGasLimit = 150000;
         userOp.verificationGasLimit = 150000;
         userOp.preVerificationGas = 50000;
@@ -414,17 +414,45 @@ contract QuantumSafeTest is Test {
         userOp.maxPriorityFeePerGas = 1 gwei;
         userOp.paymasterAndData = abi.encodePacked(address(paymaster));
 
-        bytes32 opHash = entryPoint.getUserOpHash(userOp);
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(ownerPrivateKey, opHash);
-        userOp.signature = abi.encodePacked(r, s, v);
+        _signEcdsaOp(userOp);
 
         UserOperation[] memory ops = new UserOperation[](1);
         ops[0] = userOp;
+        entryPoint.handleOps(ops, beneficiary);
 
+        (address pendingVal, bytes32 pendingHash, uint64 executeAfter) = account.pendingValidatorSwitch();
+        assertEq(pendingVal, address(hashValidator));
+        assertEq(pendingHash, keccak256(pqInit));
+        assertEq(executeAfter, uint64(block.timestamp + 24 hours));
+        assertEq(account.activeValidator(), address(ecdsaValidator), "validator must not switch before 24h");
+
+        vm.warp(block.timestamp + 24 hours);
+
+        bytes memory executeCallData = abi.encodeWithSelector(
+            QuantumSafeAccount.executeValidatorSwitch.selector,
+            address(hashValidator),
+            pqInit
+        );
+        UserOperation memory execOp;
+        execOp.sender = address(account);
+        execOp.nonce = entryPoint.getNonce(address(account), 0);
+        execOp.initCode = "";
+        execOp.callData = executeCallData;
+        execOp.callGasLimit = 200000;
+        execOp.verificationGasLimit = 150000;
+        execOp.preVerificationGas = 50000;
+        execOp.maxFeePerGas = 1 gwei;
+        execOp.maxPriorityFeePerGas = 1 gwei;
+        execOp.paymasterAndData = abi.encodePacked(address(paymaster));
+        _signEcdsaOp(execOp);
+
+        ops[0] = execOp;
         entryPoint.handleOps(ops, beneficiary);
 
         assertEq(account.activeValidator(), address(hashValidator));
         assertEq(hashValidator.pqPublicKeys(address(account)), newPqRoot);
+        (address clearedVal, , ) = account.pendingValidatorSwitch();
+        assertEq(clearedVal, address(0), "pending switch should be cleared after execution");
     }
 
     function test_Attack_DirectCallGriefingFails() public {
@@ -588,7 +616,7 @@ contract QuantumSafeTest is Test {
         assertEq(mallory.balance, 0, "attacker must not receive funds");
     }
 
-    /// Finding 1 variant: initCode must not let the EntryPoint call setValidator.
+    /// Finding 1 variant: initCode must not let the EntryPoint call proposeValidatorSwitch.
     function test_Finding1_InitCodeCannotTakeOverAccount() public {
         QuantumSafeAccount victim = factory.createAccount(
             address(ecdsaValidator),
@@ -602,7 +630,7 @@ contract QuantumSafeTest is Test {
 
         address evilValidator = makeAddr("evilValidator");
         bytes memory takeover = abi.encodeWithSelector(
-            QuantumSafeAccount.setValidator.selector,
+            QuantumSafeAccount.proposeValidatorSwitch.selector,
             evilValidator,
             bytes("")
         );
@@ -623,6 +651,8 @@ contract QuantumSafeTest is Test {
         entryPoint.handleOps(ops, payable(makeAddr("ben")));
 
         assertEq(victim.activeValidator(), originalValidator, "validator must not change");
+        (address pendingVal, , ) = victim.pendingValidatorSwitch();
+        assertEq(pendingVal, address(0), "pending switch must remain empty");
     }
 
     /// Finding 4: a random sender with a huge maxFeePerGas cannot empty the paymaster deposit.
@@ -998,22 +1028,38 @@ contract QuantumSafeTest is Test {
         assertTrue(oldRoot != nextRoot);
     }
 
-    /// Finding 5: with 2 leaves left, switching to ECDSA still works (uses one leaf, not the last).
+    /// Finding 5: with 2 leaves left, proposing and executing switch to ECDSA completes via nextCommitment on last leaf.
     function test_Finding5_SwitchToEcdsaWithTwoLeavesLeft() public {
         (QuantumSafeAccount account, bytes32[16] memory otsRoots) = _deployMerkleAccount(5004);
         _burnMerkleLeaves(address(account), otsRoots, 14);
         assertEq(hashValidator.getRemainingSignatures(address(account)), 2);
 
-        bytes memory switchCall = abi.encodeWithSelector(
-            QuantumSafeAccount.setValidator.selector,
+        bytes memory ecdsaInit = abi.encode(ownerAddress);
+        bytes memory proposeCall = abi.encodeWithSelector(
+            QuantumSafeAccount.proposeValidatorSwitch.selector,
             address(ecdsaValidator),
-            abi.encode(ownerAddress)
+            ecdsaInit
         );
-        UserOperation memory userOp = _pqUserOp(address(account), switchCall);
+        UserOperation memory userOp = _pqUserOp(address(account), proposeCall);
         userOp.callGasLimit = 200000;
         _signMerkleOp(userOp, 14, otsRoots, bytes32(0));
         UserOperation[] memory ops = new UserOperation[](1);
         ops[0] = userOp;
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 1);
+
+        vm.warp(block.timestamp + 24 hours);
+
+        bytes32 freshRoot = keccak256("finding5_switch_next_batch");
+        bytes memory execCall = abi.encodeWithSelector(
+            QuantumSafeAccount.executeValidatorSwitch.selector,
+            address(ecdsaValidator),
+            ecdsaInit
+        );
+        UserOperation memory execOp = _pqUserOp(address(account), execCall);
+        execOp.callGasLimit = 200000;
+        _signMerkleOp(execOp, 15, otsRoots, freshRoot);
+        ops[0] = execOp;
         entryPoint.handleOps(ops, beneficiary);
 
         assertEq(account.activeValidator(), address(ecdsaValidator));
@@ -1138,31 +1184,60 @@ contract QuantumSafeTest is Test {
         assertEq(hashValidator.currentEpoch(address(account)), 2);
         assertEq(hashValidator.getRemainingSignatures(address(account)), 16);
 
-        bytes memory toEcdsa = abi.encodeWithSelector(
-            QuantumSafeAccount.setValidator.selector,
+        bytes memory ecdsaInit = abi.encode(ownerAddress);
+        bytes memory proposeEcdsa = abi.encodeWithSelector(
+            QuantumSafeAccount.proposeValidatorSwitch.selector,
             address(ecdsaValidator),
-            abi.encode(ownerAddress)
+            ecdsaInit
         );
-        UserOperation memory ecdsaOp = _pqUserOp(address(account), toEcdsa);
+        UserOperation memory ecdsaOp = _pqUserOp(address(account), proposeEcdsa);
         ecdsaOp.callGasLimit = 200000;
         _signMerkleOpTagged(ecdsaOp, 0, otsRoots2, bytes32(0), tag2);
         ops[0] = ecdsaOp;
+        entryPoint.handleOps(ops, beneficiary);
+
+        vm.warp(block.timestamp + 24 hours);
+
+        bytes memory execEcdsa = abi.encodeWithSelector(
+            QuantumSafeAccount.executeValidatorSwitch.selector,
+            address(ecdsaValidator),
+            ecdsaInit
+        );
+        UserOperation memory execEcdsaOp = _pqUserOp(address(account), execEcdsa);
+        execEcdsaOp.callGasLimit = 200000;
+        _signMerkleOpTagged(execEcdsaOp, 1, otsRoots2, bytes32(0), tag2);
+        ops[0] = execEcdsaOp;
         entryPoint.handleOps(ops, beneficiary);
         assertEq(account.activeValidator(), address(ecdsaValidator));
 
         bytes32 tag3 = keccak256("finding5_tree3");
         bytes32[16] memory otsRoots3 = _merkleOtsRootsTagged(tag3);
         bytes32 merkle3 = hashValidator.computeMerkleRoot(otsRoots3);
-        bytes memory toWots = abi.encodeWithSelector(
-            QuantumSafeAccount.setValidator.selector,
+        bytes memory wotsInit = abi.encode(merkle3);
+        bytes memory proposeWots = abi.encodeWithSelector(
+            QuantumSafeAccount.proposeValidatorSwitch.selector,
             address(hashValidator),
-            abi.encode(merkle3)
+            wotsInit
         );
-        UserOperation memory wotsOp = _pqUserOp(address(account), toWots);
+        UserOperation memory wotsOp = _pqUserOp(address(account), proposeWots);
         wotsOp.callGasLimit = 200000;
         wotsOp.verificationGasLimit = 200000;
         _signEcdsaOp(wotsOp);
         ops[0] = wotsOp;
+        entryPoint.handleOps(ops, beneficiary);
+
+        vm.warp(block.timestamp + 24 hours);
+
+        bytes memory execWots = abi.encodeWithSelector(
+            QuantumSafeAccount.executeValidatorSwitch.selector,
+            address(hashValidator),
+            wotsInit
+        );
+        UserOperation memory execWotsOp = _pqUserOp(address(account), execWots);
+        execWotsOp.callGasLimit = 200000;
+        execWotsOp.verificationGasLimit = 200000;
+        _signEcdsaOp(execWotsOp);
+        ops[0] = execWotsOp;
         entryPoint.handleOps(ops, beneficiary);
 
         assertEq(account.activeValidator(), address(hashValidator));
@@ -1366,5 +1441,340 @@ contract QuantumSafeTest is Test {
         ops[0] = op;
         vm.expectRevert("EntryPoint: reentrant");
         entryPoint.handleOps(ops, beneficiary);
+    }
+
+    function _recoveryDigest(
+        address account,
+        uint256 recoveryEpoch,
+        uint256 curEpoch,
+        bytes32 newMerkleRoot
+    ) internal view returns (bytes32) {
+        return keccak256(
+            abi.encode(
+                "QUANTUMSAFE_RECOVERY_V2",
+                block.chainid,
+                address(hashValidator),
+                account,
+                recoveryEpoch,
+                curEpoch,
+                newMerkleRoot
+            )
+        );
+    }
+
+    function _signRecoveryLeaf(
+        bytes32 tag,
+        bytes32[16] memory recOtsRoots,
+        uint256 leafIndex,
+        bytes32 digest
+    ) internal view returns (bytes memory) {
+        bytes32[67] memory sigLeaves = _signOtsLeafTagged(tag, leafIndex, digest);
+        bytes32[4] memory proof = hashValidator.getMerkleProof(recOtsRoots, leafIndex);
+        return abi.encodePacked(uint256(leafIndex), sigLeaves, proof);
+    }
+
+    function test_V2_VersionAndLegacySetValidatorReverts() public {
+        QuantumSafeAccount account = factory.createAccount(
+            address(ecdsaValidator),
+            abi.encode(ownerAddress),
+            20001
+        );
+        assertEq(account.VERSION(), "2.0.0-quantum-safe");
+        assertEq(account.VALIDATOR_SWITCH_DELAY(), 24 hours);
+
+        vm.prank(address(entryPoint));
+        vm.expectRevert("QuantumSafeAccount: use 24h timelocked proposeValidatorSwitch and executeValidatorSwitch");
+        account.setValidator(address(hashValidator), abi.encode(keccak256("unused")));
+    }
+
+    function test_V2_TimelockedValidatorSwitch_FullFlowAndGuards() public {
+        QuantumSafeAccount account = factory.createAccount(
+            address(ecdsaValidator),
+            abi.encode(ownerAddress),
+            20002
+        );
+        bytes32 newRoot = keccak256("v2_timelock_pq_root");
+        bytes memory pqInit = abi.encode(newRoot);
+
+        // Propose switch
+        UserOperation memory proposeOp = _ecdsaSponsoredOp(
+            address(account),
+            abi.encodeWithSelector(
+                QuantumSafeAccount.proposeValidatorSwitch.selector,
+                address(hashValidator),
+                pqInit
+            )
+        );
+        proposeOp.callGasLimit = 200000;
+        _signEcdsaOp(proposeOp);
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = proposeOp;
+        entryPoint.handleOps(ops, beneficiary);
+
+        (address pendingVal, bytes32 pendingHash, uint64 executeAfter) = account.pendingValidatorSwitch();
+        assertEq(pendingVal, address(hashValidator));
+        assertEq(pendingHash, keccak256(pqInit));
+        assertEq(executeAfter, uint64(block.timestamp + 24 hours));
+
+        // Execute immediately reverts
+        vm.prank(address(entryPoint));
+        vm.expectRevert("QuantumSafeAccount: validator switch timelocked");
+        account.executeValidatorSwitch(address(hashValidator), pqInit);
+
+        // Execute 1 second before delay expires reverts
+        vm.warp(executeAfter - 1);
+        vm.prank(address(entryPoint));
+        vm.expectRevert("QuantumSafeAccount: validator switch timelocked");
+        account.executeValidatorSwitch(address(hashValidator), pqInit);
+
+        // Warp to exact ready time
+        vm.warp(executeAfter);
+
+        // Wrong _initData reverts
+        vm.prank(address(entryPoint));
+        vm.expectRevert("QuantumSafeAccount: initData mismatch");
+        account.executeValidatorSwitch(address(hashValidator), abi.encode(keccak256("wrong_root")));
+
+        // Wrong _newValidator reverts
+        vm.prank(address(entryPoint));
+        vm.expectRevert("QuantumSafeAccount: validator mismatch");
+        account.executeValidatorSwitch(makeAddr("otherValidator"), pqInit);
+
+        // Matching args succeed
+        UserOperation memory execOp = _ecdsaSponsoredOp(
+            address(account),
+            abi.encodeWithSelector(
+                QuantumSafeAccount.executeValidatorSwitch.selector,
+                address(hashValidator),
+                pqInit
+            )
+        );
+        execOp.callGasLimit = 200000;
+        _signEcdsaOp(execOp);
+        ops[0] = execOp;
+        entryPoint.handleOps(ops, beneficiary);
+
+        assertEq(account.activeValidator(), address(hashValidator));
+        assertEq(hashValidator.pqPublicKeys(address(account)), newRoot);
+        (address clearedVal, , ) = account.pendingValidatorSwitch();
+        assertEq(clearedVal, address(0));
+
+        // Re-executing reverts because pending switch was cleared
+        vm.prank(address(entryPoint));
+        vm.expectRevert("QuantumSafeAccount: no pending validator switch");
+        account.executeValidatorSwitch(address(hashValidator), pqInit);
+    }
+
+    function test_V2_CancelValidatorSwitch() public {
+        QuantumSafeAccount account = factory.createAccount(
+            address(ecdsaValidator),
+            abi.encode(ownerAddress),
+            20003
+        );
+        bytes memory pqInit = abi.encode(keccak256("v2_cancel_root"));
+
+        UserOperation memory proposeOp = _ecdsaSponsoredOp(
+            address(account),
+            abi.encodeWithSelector(
+                QuantumSafeAccount.proposeValidatorSwitch.selector,
+                address(hashValidator),
+                pqInit
+            )
+        );
+        proposeOp.callGasLimit = 200000;
+        _signEcdsaOp(proposeOp);
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = proposeOp;
+        entryPoint.handleOps(ops, beneficiary);
+
+        (address pendingVal, , uint64 executeAfter) = account.pendingValidatorSwitch();
+        assertEq(pendingVal, address(hashValidator));
+
+        UserOperation memory cancelOp = _ecdsaSponsoredOp(
+            address(account),
+            abi.encodeWithSelector(QuantumSafeAccount.cancelValidatorSwitch.selector)
+        );
+        cancelOp.callGasLimit = 150000;
+        _signEcdsaOp(cancelOp);
+        ops[0] = cancelOp;
+        entryPoint.handleOps(ops, beneficiary);
+
+        (address afterCancelVal, bytes32 afterCancelHash, uint64 afterCancelTime) = account.pendingValidatorSwitch();
+        assertEq(afterCancelVal, address(0));
+        assertEq(afterCancelHash, bytes32(0));
+        assertEq(afterCancelTime, 0);
+
+        // Executing after 24h must revert
+        vm.warp(executeAfter);
+        vm.prank(address(entryPoint));
+        vm.expectRevert("QuantumSafeAccount: no pending validator switch");
+        account.executeValidatorSwitch(address(hashValidator), pqInit);
+
+        // Canceling again must revert
+        vm.prank(address(entryPoint));
+        vm.expectRevert("QuantumSafeAccount: no pending validator switch");
+        account.cancelValidatorSwitch();
+    }
+
+    function test_V2_ValidatorSwitch_UnauthorizedCallersRevert() public {
+        QuantumSafeAccount account = factory.createAccount(
+            address(ecdsaValidator),
+            abi.encode(ownerAddress),
+            20004
+        );
+        address attacker = makeAddr("attackerV2");
+        bytes memory data = abi.encode(keccak256("evil"));
+
+        vm.startPrank(attacker);
+        vm.expectRevert("QuantumSafeAccount: unauthorized execution");
+        account.proposeValidatorSwitch(address(hashValidator), data);
+
+        vm.expectRevert("QuantumSafeAccount: unauthorized execution");
+        account.executeValidatorSwitch(address(hashValidator), data);
+
+        vm.expectRevert("QuantumSafeAccount: unauthorized execution");
+        account.cancelValidatorSwitch();
+
+        vm.expectRevert("QuantumSafeAccount: unauthorized execution");
+        account.setValidator(address(hashValidator), data);
+        vm.stopPrank();
+    }
+
+    function test_V2_RecoveryLeaves_SetAndRecoverMerkleRoot() public {
+        (QuantumSafeAccount account, bytes32[16] memory otsRoots1) = _deployMerkleAccount(20005);
+
+        bytes32 recTag = keccak256("v2_recovery_tree_1");
+        bytes32[16] memory recOtsRoots = _merkleOtsRootsTagged(recTag);
+        bytes32 recRoot = hashValidator.computeMerkleRoot(recOtsRoots);
+
+        // Account sets its offline recovery root via execute()
+        bytes memory setRecCall = abi.encodeWithSelector(
+            QuantumSafeAccount.execute.selector,
+            address(hashValidator),
+            0,
+            abi.encodeWithSelector(HashBasedValidator.setRecoveryRoot.selector, recRoot)
+        );
+        UserOperation memory setRecOp = _pqUserOp(address(account), setRecCall);
+        setRecOp.callGasLimit = 200000;
+        _signMerkleOp(setRecOp, 0, otsRoots1, bytes32(0));
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = setRecOp;
+        entryPoint.handleOps(ops, beneficiary);
+
+        (bytes32 storedRoot, uint256 storedEpoch, uint256 usedCount) = hashValidator.getRecoveryState(address(account));
+        assertEq(storedRoot, recRoot);
+        assertEq(storedEpoch, 1);
+        assertEq(usedCount, 0);
+
+        // Build fresh daily PQ batch #2
+        bytes32 tag2 = keccak256("v2_daily_tree_2");
+        bytes32[16] memory otsRoots2 = _merkleOtsRootsTagged(tag2);
+        bytes32 merkle2 = hashValidator.computeMerkleRoot(otsRoots2);
+
+        bytes32 digest = _recoveryDigest(address(account), 1, 1, merkle2);
+        bytes memory recSig = _signRecoveryLeaf(recTag, recOtsRoots, 0, digest);
+
+        // Anyone (e.g., an unprivileged relayer) can submit a valid recovery signature
+        address relayer = makeAddr("recoveryRelayer");
+        vm.prank(relayer);
+        hashValidator.recoverMerkleRoot(address(account), merkle2, recSig);
+
+        assertEq(hashValidator.pqPublicKeys(address(account)), merkle2);
+        assertEq(hashValidator.currentEpoch(address(account)), 2);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 16);
+        assertTrue(hashValidator.usedRoots(address(account), merkle2));
+
+        (storedRoot, storedEpoch, usedCount) = hashValidator.getRecoveryState(address(account));
+        assertEq(storedRoot, recRoot);
+        assertEq(storedEpoch, 1);
+        assertEq(usedCount, 1);
+        assertTrue(hashValidator.usedRecoveryLeaves(address(account), 1, 0));
+
+        // Sign and execute a normal UserOp with the newly recovered daily batch #2
+        UserOperation memory xfer = _pqUserOp(address(account), _incrementCallData());
+        _signMerkleOpTagged(xfer, 0, otsRoots2, bytes32(0), tag2);
+        ops[0] = xfer;
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(target.count(), 1);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 15);
+    }
+
+    function test_V2_RecoveryLeaves_ReplayReuseAndInvalidSigRevert() public {
+        (QuantumSafeAccount account, ) = _deployMerkleAccount(20006);
+        bytes32 merkle1 = hashValidator.pqPublicKeys(address(account));
+
+        bytes32 recTag = keccak256("v2_recovery_tree_guards");
+        bytes32[16] memory recOtsRoots = _merkleOtsRootsTagged(recTag);
+        bytes32 recRoot = hashValidator.computeMerkleRoot(recOtsRoots);
+
+        vm.prank(address(account));
+        hashValidator.setRecoveryRoot(recRoot);
+
+        bytes32 merkle2 = keccak256("v2_fresh_daily_2");
+        bytes32 digest1 = _recoveryDigest(address(account), 1, 1, merkle2);
+        bytes memory recSig0 = _signRecoveryLeaf(recTag, recOtsRoots, 0, digest1);
+        hashValidator.recoverMerkleRoot(address(account), merkle2, recSig0);
+        assertEq(hashValidator.currentEpoch(address(account)), 2);
+
+        // Replaying recovery leaf 0 reverts
+        bytes32 merkle3 = keccak256("v2_fresh_daily_3");
+        bytes32 digestReplay = _recoveryDigest(address(account), 1, 2, merkle3);
+        bytes memory replaySig = _signRecoveryLeaf(recTag, recOtsRoots, 0, digestReplay);
+        vm.expectRevert("HashBasedValidator: recovery leaf already used");
+        hashValidator.recoverMerkleRoot(address(account), merkle3, replaySig);
+
+        // Reusing old daily root (merkle1) with unused leaf 1 reverts
+        bytes32 digestReuse = _recoveryDigest(address(account), 1, 2, merkle1);
+        bytes memory reuseSig = _signRecoveryLeaf(recTag, recOtsRoots, 1, digestReuse);
+        vm.expectRevert("HashBasedValidator: root already used");
+        hashValidator.recoverMerkleRoot(address(account), merkle1, reuseSig);
+
+        // Invalid signature length reverts
+        vm.expectRevert("HashBasedValidator: invalid recovery signature length");
+        hashValidator.recoverMerkleRoot(address(account), merkle3, hex"1234");
+
+        // Invalid signature (wrong digest) reverts
+        bytes32 wrongDigest = keccak256("wrong_recovery_digest");
+        bytes memory badSig = _signRecoveryLeaf(recTag, recOtsRoots, 1, wrongDigest);
+        vm.expectRevert("HashBasedValidator: invalid recovery signature");
+        hashValidator.recoverMerkleRoot(address(account), merkle3, badSig);
+
+        // Valid unused leaf 1 with fresh root succeeds
+        bytes32 digest2 = _recoveryDigest(address(account), 1, 2, merkle3);
+        bytes memory validSig1 = _signRecoveryLeaf(recTag, recOtsRoots, 1, digest2);
+        hashValidator.recoverMerkleRoot(address(account), merkle3, validSig1);
+        assertEq(hashValidator.pqPublicKeys(address(account)), merkle3);
+        assertEq(hashValidator.currentEpoch(address(account)), 3);
+        (, , uint256 usedCount) = hashValidator.getRecoveryState(address(account));
+        assertEq(usedCount, 2);
+    }
+
+    function test_V2_RecoveryLeaves_UnauthorizedSetRecoveryRootCannotOverwrite() public {
+        (QuantumSafeAccount account, ) = _deployMerkleAccount(20007);
+        bytes32 activeRoot = hashValidator.pqPublicKeys(address(account));
+        bytes32 recRootA = keccak256("account_recovery_root_A");
+        bytes32 evilRoot = keccak256("attacker_recovery_root");
+
+        // Zero root and active root are rejected
+        vm.prank(address(account));
+        vm.expectRevert("HashBasedValidator: invalid recovery root");
+        hashValidator.setRecoveryRoot(bytes32(0));
+
+        vm.prank(address(account));
+        vm.expectRevert("HashBasedValidator: recovery root matches active root");
+        hashValidator.setRecoveryRoot(activeRoot);
+
+        vm.prank(address(account));
+        hashValidator.setRecoveryRoot(recRootA);
+
+        // Attacker calling setRecoveryRoot only affects attacker's own slot
+        address attacker = makeAddr("recoveryAttacker");
+        vm.prank(attacker);
+        hashValidator.setRecoveryRoot(evilRoot);
+
+        assertEq(hashValidator.recoveryRoots(address(account)), recRootA);
+        assertEq(hashValidator.recoveryEpochs(address(account)), 1);
+        assertEq(hashValidator.recoveryRoots(attacker), evilRoot);
+        assertEq(hashValidator.recoveryEpochs(attacker), 1);
     }
 }

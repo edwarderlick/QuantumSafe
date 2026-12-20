@@ -1,11 +1,15 @@
 /** In-memory unlocked Winternitz OTS seeds. Cleared on lock, disconnect, idle, and tab close. */
 
 import {
+  assertPassphrase,
+  decryptBytes,
   decryptSeedHex,
+  encryptBytes,
   encryptSeedHex,
   makeBackupDocument,
   parseBackupDocument,
   randomSeedHex,
+  sanitizePassphraseHint,
   DEFAULT_PBKDF2_ITERATIONS,
 } from './seedVault.js';
 import {
@@ -30,11 +34,14 @@ import {
   collectSpentLeaves,
   setIncompleteSpentLedger,
 } from '../utils/spentLeaves.js';
+import { listContacts, mergeContactsFromBackup } from '../utils/addressBook.js';
+import { exportCustomTokenRegistry, mergeCustomTokensFromBackup } from '../utils/tokens.js';
 
 export const WOTS_IDLE_MS = 10 * 60 * 1000;
 
 const seeds = new Map();
 let passphrase = null;
+let sessionHint = '';
 let idleTimer = null;
 let backupConfirmedKey = '';
 const listeners = new Set();
@@ -96,15 +103,42 @@ export function getSessionPassphrase() {
   return passphrase;
 }
 
-export function setSessionPassphrase(pass) {
+export function getSessionPassphraseHint() {
+  return sessionHint;
+}
+
+export function setSessionPassphrase(pass, { passphraseHint } = {}) {
   if (!pass) {
     const err = new Error('Unlock your quantum key with your passphrase.');
     err.code = 'SEED_LOCKED';
     throw err;
   }
   passphrase = pass;
+  if (passphraseHint !== undefined) {
+    sessionHint = sanitizePassphraseHint(passphraseHint);
+  }
   touchWotsIdle();
   notify();
+}
+
+export function readVaultPassphraseHint({ candidateIds, chainId, maxBatch = MAX_WOTS_BATCH } = {}) {
+  const ids = candidateIds || [];
+  if (!ids.length) return '';
+  const listed = listWotsBatches(ids, maxBatch, chainId);
+  for (const item of listed) {
+    const blob = readEncryptedBlob(item.seedId, item.batchNumber, chainId);
+    const hint = sanitizePassphraseHint(blob?.passphraseHint || '');
+    if (hint) return hint;
+  }
+  for (const item of listed) {
+    const c1 = readConflictEncryptedBlob(item.seedId, item.batchNumber, chainId);
+    const h1 = sanitizePassphraseHint(c1?.passphraseHint || '');
+    if (h1) return h1;
+    const c2 = readConflict2EncryptedBlob(item.seedId, item.batchNumber, chainId);
+    const h2 = sanitizePassphraseHint(c2?.passphraseHint || '');
+    if (h2) return h2;
+  }
+  return '';
 }
 
 export function getSessionSeed(accountAddress, batchNumber, chainId) {
@@ -135,6 +169,7 @@ export function touchWotsIdle() {
 
 export function lockWotsSession() {
   passphrase = null;
+  sessionHint = '';
   seeds.clear();
   backupConfirmedKey = '';
   clearIdle();
@@ -188,9 +223,10 @@ export async function unlockWotsSession({
     throw err;
   }
   passphrase = pass;
+  sessionHint = readVaultPassphraseHint({ candidateIds: ids, chainId, maxBatch });
   touchWotsIdle();
   notify();
-  return { unlocked: ok, failed: wrong };
+  return { unlocked: ok, failed: wrong, passphraseHint: sessionHint };
 }
 
 export async function encryptAndStoreSeed({
@@ -199,6 +235,7 @@ export async function encryptAndStoreSeed({
   chainId,
   seedHex,
   passphrase: pass,
+  passphraseHint,
   iterations = DEFAULT_PBKDF2_ITERATIONS,
 }) {
   const usePass = pass || passphrase;
@@ -207,10 +244,13 @@ export async function encryptAndStoreSeed({
     err.code = 'SEED_LOCKED';
     throw err;
   }
+  const hint = sanitizePassphraseHint(passphraseHint !== undefined ? passphraseHint : sessionHint);
   const blob = await encryptSeedHex(seedHex, usePass, { iterations });
+  if (hint) blob.passphraseHint = hint;
   writeEncryptedBlob(accountAddress, batchNumber, chainId, blob);
   wipePlaintextSeed(accountAddress, batchNumber, chainId);
   passphrase = usePass;
+  sessionHint = hint;
   setSessionSeed(accountAddress, batchNumber, chainId, seedHex);
   return blob;
 }
@@ -220,6 +260,7 @@ export async function createRandomEncryptedSeed({
   batchNumber,
   chainId,
   passphrase: pass,
+  passphraseHint,
   iterations = DEFAULT_PBKDF2_ITERATIONS,
 }) {
   const seedHex = randomSeedHex();
@@ -229,6 +270,7 @@ export async function createRandomEncryptedSeed({
     chainId,
     seedHex,
     passphrase: pass,
+    passphraseHint,
     iterations,
   });
   return seedHex;
@@ -238,12 +280,14 @@ export async function migratePlaintextSeeds({
   candidateIds,
   chainId,
   passphrase: pass,
+  passphraseHint,
   maxBatch = MAX_WOTS_BATCH,
   iterations = DEFAULT_PBKDF2_ITERATIONS,
 } = {}) {
   const listed = listWotsBatches(candidateIds, maxBatch, chainId).filter((b) => b.plaintext);
   if (listed.length === 0) return { migrated: 0, conflicts: [] };
   const usePass = pass || passphrase;
+  const hint = sanitizePassphraseHint(passphraseHint !== undefined ? passphraseHint : sessionHint);
   let migrated = 0;
   const conflicts = [];
   for (const item of listed) {
@@ -304,6 +348,7 @@ export async function migratePlaintextSeeds({
           continue;
         }
         const extra2 = await encryptSeedHex(seed, usePass, { iterations });
+        if (hint) extra2.passphraseHint = hint;
         writeConflict2EncryptedBlob(item.seedId, item.batchNumber, chainId, extra2);
         wipePlaintextSeed(item.seedId, item.batchNumber, chainId);
         conflicts.push({
@@ -314,6 +359,7 @@ export async function migratePlaintextSeeds({
         continue;
       }
       const extra = await encryptSeedHex(seed, usePass, { iterations });
+      if (hint) extra.passphraseHint = hint;
       writeConflictEncryptedBlob(item.seedId, item.batchNumber, chainId, extra);
       wipePlaintextSeed(item.seedId, item.batchNumber, chainId);
       conflicts.push({
@@ -329,11 +375,13 @@ export async function migratePlaintextSeeds({
       chainId,
       seedHex: seed,
       passphrase: usePass,
+      passphraseHint: hint,
       iterations,
     });
     migrated += 1;
   }
   if (usePass) passphrase = usePass;
+  if (passphraseHint !== undefined) sessionHint = hint;
   touchWotsIdle();
   notify();
   return { migrated, conflicts };
@@ -381,7 +429,50 @@ export function buildWotsBackup({ account, candidateIds, chainId, maxBatch = MAX
     throw err;
   }
   const spentLeaves = collectSpentLeaves({ chainId, ids });
-  return makeBackupDocument({ account, chainId, batches, spentLeaves });
+  const passphraseHint = readVaultPassphraseHint({ candidateIds: ids, chainId, maxBatch }) || sessionHint;
+  return makeBackupDocument({
+    account,
+    chainId,
+    batches,
+    spentLeaves,
+    addressBook: listContacts(account),
+    customTokens: exportCustomTokenRegistry(account),
+    passphraseHint,
+  });
+}
+
+export async function sealBackupWalletExtras(doc, pass = getSessionPassphrase()) {
+  if (!doc || typeof doc !== 'object') return doc;
+  const extras = {
+    addressBook: Array.isArray(doc.addressBook) ? doc.addressBook : listContacts(doc.account),
+    customTokens:
+      doc.customTokens && typeof doc.customTokens === 'object'
+        ? doc.customTokens
+        : exportCustomTokenRegistry(doc.account),
+  };
+  if (!pass) return { ...doc, addressBook: extras.addressBook, customTokens: extras.customTokens };
+  const bytes = new TextEncoder().encode(JSON.stringify(extras));
+  const walletExtrasEnc = await encryptBytes(bytes, pass);
+  const next = { ...doc, walletExtrasEnc };
+  delete next.addressBook;
+  delete next.customTokens;
+  return next;
+}
+
+async function extrasFromBackup(doc, pass) {
+  if (doc?.walletExtrasEnc && pass) {
+    try {
+      const bytes = await decryptBytes(doc.walletExtrasEnc, pass);
+      const parsed = JSON.parse(new TextDecoder().decode(bytes));
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch {
+      /* older or mismatched extras blob */
+    }
+  }
+  return {
+    addressBook: doc?.addressBook,
+    customTokens: doc?.customTokens,
+  };
 }
 
 export function downloadWotsBackup(doc, filename) {
@@ -508,7 +599,9 @@ export async function restoreWotsBackup({
       if (conflict) throw conflict;
     }
   }
+  const backupHint = sanitizePassphraseHint(doc.passphraseHint || '');
   for (const item of pending) {
+    const encToWrite = backupHint ? { ...item.enc, passphraseHint: backupHint } : item.enc;
     if (item.conflict) {
       const level = item.conflict === 2 || item.conflict === 'conflict2' ? 2 : 1;
       const existing =
@@ -523,13 +616,13 @@ export async function restoreWotsBackup({
         }
       }
       if (level === 2) {
-        writeConflict2EncryptedBlob(item.seedId, item.batchNumber, doc.chainId, item.enc);
+        writeConflict2EncryptedBlob(item.seedId, item.batchNumber, doc.chainId, encToWrite);
       } else {
-        writeConflictEncryptedBlob(item.seedId, item.batchNumber, doc.chainId, item.enc);
+        writeConflictEncryptedBlob(item.seedId, item.batchNumber, doc.chainId, encToWrite);
       }
       continue;
     }
-    writeEncryptedBlob(item.seedId, item.batchNumber, doc.chainId, item.enc);
+    writeEncryptedBlob(item.seedId, item.batchNumber, doc.chainId, encToWrite);
     if (item.merkleRoot) {
       const meta = readBatchMeta(item.seedId, item.batchNumber, doc.chainId) || {};
       writeBatchMeta(item.seedId, item.batchNumber, doc.chainId, {
@@ -551,6 +644,12 @@ export async function restoreWotsBackup({
     candidateIds: [accountAddress, doc.account, ...relatedAddresses, ...pending.map((p) => p.seedId)],
     chainId: doc.chainId,
   });
+  sessionHint =
+    backupHint ||
+    readVaultPassphraseHint({
+      candidateIds: [accountAddress, doc.account, ...relatedAddresses, ...pending.map((p) => p.seedId)],
+      chainId: doc.chainId,
+    });
   const spentIncluded = Array.isArray(doc.spentLeaves);
   let spentLeavesMerged = 0;
   let spentLeavesBlocked = 0;
@@ -567,6 +666,9 @@ export async function restoreWotsBackup({
   if (doc.account && acc && String(doc.account).toLowerCase() !== String(acc).toLowerCase()) {
     setIncompleteSpentLedger(doc.chainId, doc.account, spentLedgerMissing);
   }
+  const extras = await extrasFromBackup(doc, pass);
+  const contactsMerged = mergeContactsFromBackup(extras.addressBook, acc);
+  const tokensMerged = mergeCustomTokensFromBackup(extras.customTokens, acc);
   return {
     chainId: doc.chainId,
     account: doc.account,
@@ -575,8 +677,113 @@ export async function restoreWotsBackup({
     spentLedgerIncluded: spentIncluded,
     spentLeavesMerged,
     spentLeavesBlocked,
+    contactsAdded: contactsMerged.added,
+    tokensAdded: tokensMerged.added,
     replaced: !!replace,
+    passphraseHint: backupHint,
   };
+}
+
+/**
+ * Atomically re-encrypts local WOTS seeds under a new passphrase.
+ * Decrypts and re-encrypts everything in memory before writing anything to storage.
+ * Leaves spent-leaf records and batch metadata completely untouched.
+ */
+export async function changeWotsPassphrase({
+  candidateIds,
+  chainId,
+  currentPassphrase,
+  newPassphrase,
+  passphraseHint,
+  maxBatch = MAX_WOTS_BATCH,
+  iterations = DEFAULT_PBKDF2_ITERATIONS,
+} = {}) {
+  assertPassphrase(newPassphrase);
+  const hint = sanitizePassphraseHint(passphraseHint);
+  const ids = candidateIds || [];
+  const listed = listWotsBatches(ids, maxBatch, chainId);
+  const mainSlots = listed.filter((b) => b.encrypted);
+  const conflictSlots = listed.filter((b) => b.conflict);
+  const conflict2Slots = listed.filter((b) => b.conflict2);
+  if (mainSlots.length === 0 && conflictSlots.length === 0 && conflict2Slots.length === 0) {
+    const err = new Error('This browser does not have any encrypted quantum keys to re-encrypt.');
+    err.code = 'WOTS_SEED_MISSING';
+    throw err;
+  }
+
+  const curPass = currentPassphrase || passphrase;
+  if (!curPass) {
+    const err = new Error('Enter your current passphrase to change it.');
+    err.code = 'SEED_LOCKED';
+    throw err;
+  }
+
+  // Phase 1: verify & decrypt all main blobs (and matching conflict blobs) before writing anything.
+  const decrypted = [];
+  for (const item of mainSlots) {
+    const blob = readEncryptedBlob(item.seedId, item.batchNumber, chainId);
+    try {
+      const seed = await decryptSeedHex(blob, curPass);
+      decrypted.push({ kind: 'main', seedId: item.seedId, batchNumber: item.batchNumber, seed });
+    } catch (e) {
+      if (e?.code === 'WRONG_PASSPHRASE') {
+        const err = new Error("That current passphrase does not match this browser's quantum key.");
+        err.code = 'WRONG_PASSPHRASE';
+        throw err;
+      }
+      throw e;
+    }
+  }
+  for (const item of conflictSlots) {
+    const blob = readConflictEncryptedBlob(item.seedId, item.batchNumber, chainId);
+    const checked = await tryDecryptSeed(blob, curPass);
+    if (!checked.failed && checked.seed) {
+      decrypted.push({ kind: 'conflict', seedId: item.seedId, batchNumber: item.batchNumber, seed: checked.seed });
+    }
+  }
+  for (const item of conflict2Slots) {
+    const blob = readConflict2EncryptedBlob(item.seedId, item.batchNumber, chainId);
+    const checked = await tryDecryptSeed(blob, curPass);
+    if (!checked.failed && checked.seed) {
+      decrypted.push({ kind: 'conflict2', seedId: item.seedId, batchNumber: item.batchNumber, seed: checked.seed });
+    }
+  }
+  if (decrypted.length === 0) {
+    const err = new Error("That current passphrase does not match this browser's quantum key.");
+    err.code = 'WRONG_PASSPHRASE';
+    throw err;
+  }
+
+  // Phase 2: re-encrypt all decrypted seeds in memory.
+  const reEncrypted = [];
+  for (const entry of decrypted) {
+    const blob = await encryptSeedHex(entry.seed, newPassphrase, { iterations });
+    if (hint) blob.passphraseHint = hint;
+    reEncrypted.push({ ...entry, blob });
+  }
+
+  // Phase 3: commit all re-encrypted blobs and update in-memory session.
+  for (const entry of reEncrypted) {
+    if (entry.kind === 'main') {
+      writeEncryptedBlob(entry.seedId, entry.batchNumber, chainId, entry.blob);
+    } else if (entry.kind === 'conflict') {
+      writeConflictEncryptedBlob(entry.seedId, entry.batchNumber, chainId, entry.blob);
+    } else {
+      writeConflict2EncryptedBlob(entry.seedId, entry.batchNumber, chainId, entry.blob);
+    }
+  }
+
+  passphrase = newPassphrase;
+  sessionHint = hint;
+  for (const entry of reEncrypted) {
+    if (entry.kind === 'main') {
+      seeds.set(cacheKey(entry.seedId, entry.batchNumber, chainId), entry.seed);
+    }
+  }
+  touchWotsIdle();
+  notify();
+
+  return { reencrypted: reEncrypted.length, passphraseHint: hint };
 }
 
 export function installWotsLockListeners() {

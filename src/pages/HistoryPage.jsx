@@ -71,9 +71,10 @@ export function ActivityRow({ item, symbol, chainId, explorerName }) {
   const meta = typeMeta(item.type);
   const typeLabel = ACTIVITY_TYPES[item.type]?.label || 'UserOp';
   const title = activityTitle(item, symbol);
-  const failed = item.success === false;
+  const unconfirmed = !!item.unconfirmed;
+  const failed = item.success === false && !unconfirmed;
   return (
-    <article className={'activity-item' + (failed ? ' is-fail' : '')}>
+    <article className={'activity-item' + (failed || unconfirmed ? ' is-fail' : '')}>
       <span className={'activity-mark mega-mark ' + meta.mark} aria-hidden="true">
         <Icon name={meta.icon} size={16} />
       </span>
@@ -81,8 +82,11 @@ export function ActivityRow({ item, symbol, chainId, explorerName }) {
         <div className="activity-top">
           <div className="activity-title-row">
             <h3>{title}</h3>
-            <Badge tone={failed ? 'red' : 'green'} dot={failed ? 'red' : 'pulse'}>
-              {failed ? 'Reverted' : 'Confirmed'}
+            <Badge
+              tone={failed ? 'red' : unconfirmed ? 'amber' : 'green'}
+              dot={failed ? 'red' : unconfirmed ? 'amber' : 'pulse'}
+            >
+              {failed ? 'Reverted' : unconfirmed ? 'Unconfirmed' : 'Confirmed'}
             </Badge>
           </div>
           <span className="activity-time">{relativeTime(item.ts)}</span>
@@ -108,6 +112,7 @@ export function ActivityRow({ item, symbol, chainId, explorerName }) {
             </span>
           ) : null}
           {item.nonce != null ? <span className="text-muted">Nonce {item.nonce}</span> : null}
+          {item.note ? <span className="text-muted">{item.note}</span> : null}
         </div>
         <div className="activity-foot">
           {item.txHash ? (

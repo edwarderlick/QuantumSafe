@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Alert, Button, ErrorDetails, Icon } from './ui';
 import { humanizeUserError } from '../utils/userErrors';
-import { MIN_PASSPHRASE_LENGTH } from '../crypto/seedVault';
+import { MAX_PASSPHRASE_HINT_LENGTH, MIN_PASSPHRASE_LENGTH, peekBackupPassphraseHint } from '../crypto/seedVault';
 
 function PassphraseInput({ visible, onToggleVisible, disabled, ...inputProps }) {
   return (
@@ -78,14 +78,18 @@ export default function SeedVaultDialog({
   conflictBatch,
   messages,
   spentLedgerMissing,
+  passphraseHint = '',
 }) {
   const [passphrase, setPassphrase] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [hint, setHint] = useState('');
+  const [acknowledged, setAcknowledged] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [saved, setSaved] = useState(false);
   const [raw, setRaw] = useState('');
   const [fileName, setFileName] = useState('');
+  const [fileHint, setFileHint] = useState('');
 
   useEffect(() => {
     setShowPass(false);
@@ -93,9 +97,12 @@ export default function SeedVaultDialog({
     if (!open) return;
     setPassphrase('');
     setConfirm('');
+    setHint('');
+    setAcknowledged(false);
     setSaved(false);
     setRaw('');
     setFileName('');
+    setFileHint('');
   }, [open, mode]);
 
   useEffect(() => {
@@ -122,21 +129,33 @@ export default function SeedVaultDialog({
 
   const handleFile = async (e) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file) {
+      setFileName('');
+      setRaw('');
+      setFileHint('');
+      return;
+    }
+    const text = await file.text();
     setFileName(file.name);
-    setRaw(await file.text());
+    setRaw(text);
+    setFileHint(peekBackupPassphraseHint(text));
   };
+
+  const confirmMismatch = needsConfirm && confirm.length > 0 && passphrase !== confirm;
+  const submitDisabled =
+    busy ||
+    (needsConfirm && (!acknowledged || passphrase.length < MIN_PASSPHRASE_LENGTH || passphrase !== confirm));
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    onSubmit({ passphrase, confirm, saved, raw });
+    onSubmit({ passphrase, confirm, hint, acknowledged, saved, raw });
   };
 
   return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
-          className="modal-backdrop"
+          className="modal-backdrop modal-top"
           onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -170,6 +189,25 @@ export default function SeedVaultDialog({
             ) : null}
 
             <form className="stack-sm mt-16" onSubmit={handleSubmit}>
+              {needsConfirm ? (
+                <Alert tone="warn" title="Save this passphrase — it cannot be reset">
+                  QuantumSafe never sees or stores your passphrase. There is no &ldquo;Forgot passphrase&rdquo; reset.
+                  Losing both your passphrase and backup file locks this browser&rsquo;s Winternitz OTS keys.
+                </Alert>
+              ) : null}
+
+              {mode === 'unlock' && passphraseHint ? (
+                <Alert tone="info" title="Passphrase hint">
+                  {passphraseHint}
+                </Alert>
+              ) : null}
+
+              {mode === 'restore' && (fileHint || passphraseHint) ? (
+                <Alert tone="info" title="Passphrase hint from backup">
+                  {fileHint || passphraseHint}
+                </Alert>
+              ) : null}
+
               {needsPass ? (
                 <label className="field">
                   <span className="field-label">Passphrase</span>
@@ -207,23 +245,51 @@ export default function SeedVaultDialog({
               ) : null}
 
               {needsConfirm ? (
-                <label className="field">
-                  <span className="field-label">Confirm passphrase</span>
-                  <PassphraseInput
-                    visible={showConfirm}
-                    onToggleVisible={() => setShowConfirm((v) => !v)}
-                    autoComplete="new-password"
-                    value={confirm}
-                    onChange={(e) => setConfirm(e.target.value)}
-                    minLength={MIN_PASSPHRASE_LENGTH}
-                    required
-                    disabled={busy}
-                  />
-                  <span className="field-help pass-keep">
-                    Save this passphrase somewhere safe. It cannot be reset, and the backup file needs this same
-                    passphrase.
-                  </span>
-                </label>
+                <>
+                  <label className="field">
+                    <span className="field-label">Confirm passphrase</span>
+                    <PassphraseInput
+                      visible={showConfirm}
+                      onToggleVisible={() => setShowConfirm((v) => !v)}
+                      autoComplete="new-password"
+                      value={confirm}
+                      onChange={(e) => setConfirm(e.target.value)}
+                      minLength={MIN_PASSPHRASE_LENGTH}
+                      required
+                      disabled={busy}
+                    />
+                    {confirmMismatch ? (
+                      <span className="field-help text-red">Passphrases do not match yet.</span>
+                    ) : null}
+                  </label>
+
+                  <label className="field">
+                    <span className="field-label">Passphrase hint (optional)</span>
+                    <input
+                      className="input"
+                      type="text"
+                      autoComplete="off"
+                      maxLength={MAX_PASSPHRASE_HINT_LENGTH}
+                      placeholder="e.g. Childhood street + favorite color"
+                      value={hint}
+                      onChange={(e) => setHint(e.target.value)}
+                      disabled={busy}
+                    />
+                    <span className="field-help">
+                      Optional memory clue only. Never put your actual passphrase here.
+                    </span>
+                  </label>
+
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={acknowledged}
+                      onChange={(e) => setAcknowledged(e.target.checked)}
+                      disabled={busy}
+                    />
+                    <span>I saved my passphrase somewhere safe and understand it cannot be reset.</span>
+                  </label>
+                </>
               ) : null}
 
               {mode === 'restore' ? (
@@ -251,7 +317,7 @@ export default function SeedVaultDialog({
               ) : null}
 
               <div className="row-wrap mt-8">
-                <Button type="submit" variant="primary" loading={busy} disabled={busy}>
+                <Button type="submit" variant="primary" loading={busy} disabled={submitDisabled}>
                   {busy ? 'Working…' : copy.submit}
                 </Button>
                 <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>

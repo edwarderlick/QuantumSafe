@@ -8,6 +8,9 @@ import { loadActivity, activityTitle, relativeTime } from '../utils/activityLog'
 import { getExplorerTxUrl, getExplorerAddressUrl } from '../contracts/addresses';
 import { getPublicClient } from '../contracts/accountService';
 import ReceiveModal from '../components/ReceiveModal';
+import PendingUserOpBanner from '../components/PendingUserOpBanner';
+import ConfirmDialog from '../components/ConfirmDialog';
+import { useReseedFlow } from '../components/ReseedFlow';
 import {
   fetchCustomTokenBalances,
   formatTokenAmount,
@@ -49,7 +52,7 @@ export default function DashboardPage() {
   const symbol = nativeSymbol || chainConfig.symbol;
   const chainName = chainConfig.name;
 
-  const [reseeding, setReseeding] = useState(false);
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [notice, setNotice] = useState(null); // { tone, title, body, txHash }
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [tokenRows, setTokenRows] = useState([]);
@@ -65,36 +68,22 @@ export default function DashboardPage() {
   const sigPct = Math.max(0, Math.min(100, (Number(signaturesLeft) / 16) * 100));
   const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
 
-  const handleReseed = async () => {
-    if (!isConnected) {
-      openModal();
-      return;
-    }
-    if (mustCreate) {
-      navigate('/create-account');
-      return;
-    }
-    if (!isPq) {
-      navigate('/validator-switch');
-      return;
-    }
-    setReseeding(true);
-    setNotice(null);
-    try {
-      const res = await reseedKeyAction();
+  const { startReseed, reseedBusy, ReseedModals } = useReseedFlow({
+    onSuccess: (res) => {
       setNotice({
         tone: 'success',
         title: 'Key batch #' + res.nextBatch + ' is ready',
         body: `Your quantum-safe keys were reseeded on ${chainName}. Remaining signatures reset to 16.`,
         txHash: res.txHash,
       });
-    } catch (err) {
+    },
+    onError: (err) => {
       const info = humanizeUserError(err);
       setNotice({ tone: 'error', title: info.title, body: info.message, next: info.next, error: err });
-    } finally {
-      setReseeding(false);
-    }
-  };
+    },
+  });
+
+  const handleReseed = () => startReseed();
 
   const openReceive = () => {
     if (!isAccountDeployed || !smartAccountAddress) {
@@ -103,6 +92,13 @@ export default function DashboardPage() {
     }
     setReceiveOpen(true);
   };
+
+  useEffect(() => {
+    setAddOpen(false);
+    setAddAddress('');
+    setAddPreview(null);
+    setAddError(null);
+  }, [smartAccountAddress, chainConfig.chainId]);
 
   useEffect(() => {
     let alive = true;
@@ -127,9 +123,7 @@ export default function DashboardPage() {
   }, [isAccountDeployed, smartAccountAddress, chainConfig.chainId, tokenTick, lastTxHash]);
 
   const handleDisconnect = () => {
-    if (window.confirm('Disconnect active session (' + (address || '') + ')?')) {
-      disconnect();
-    }
+    setDisconnectOpen(true);
   };
 
   const balanceAmt = isConnected && smartAccountBalance ? smartAccountBalance.split(' ')[0] : '0.0000';
@@ -195,6 +189,7 @@ export default function DashboardPage() {
           </PageHead>
           <MigrateAccountBanner hideIfNothingToMove />
           <FundsWaitingBanner />
+          <PendingUserOpBanner />
 
           {stuckFallback && (
             <div className="mb-16" style={{ marginBottom: 20 }}>
@@ -291,7 +286,7 @@ export default function DashboardPage() {
                       setAddError(null);
                     }}
                   >
-                    + Add token
+                    Add token
                   </Button>
                 </div>
                 <ul className="token-list">
@@ -315,7 +310,8 @@ export default function DashboardPage() {
                   {tokenRows.map((t) => (
                     <li key={t.address} className="token-row">
                       <div className="token-row-copy">
-                        <strong>{t.symbol}</strong>
+                        <strong>{t.symbol}</strong>{' '}
+                        <Badge tone="amber">Custom token</Badge>
                         <span className="text-muted">{t.name || 'ERC-20'} · <AddressCopy value={t.address} /></span>
                       </div>
                       <div className="token-row-meta">
@@ -332,7 +328,7 @@ export default function DashboardPage() {
                           type="button"
                           className="link-btn text-sm"
                           onClick={() => {
-                            removeCustomToken(chainConfig.chainId, t.address);
+                            removeCustomToken(chainConfig.chainId, t.address, smartAccountAddress);
                             setTokenTick((n) => n + 1);
                           }}
                         >
@@ -348,7 +344,7 @@ export default function DashboardPage() {
                 ) : null}
                 {addOpen && (
                   <form
-                    className="token-add mt-16"
+                    className="token-add-form mt-16"
                     onSubmit={async (e) => {
                       e.preventDefault();
                       setAddBusy(true);
@@ -372,7 +368,7 @@ export default function DashboardPage() {
                     }}
                   >
                     <label className="field-label" htmlFor="add-token-address">ERC-20 contract</label>
-                    <div className="row-wrap" style={{ alignItems: 'flex-start' }}>
+                    <div className="token-add-row">
                       <input
                         id="add-token-address"
                         className="input mono"
@@ -578,7 +574,7 @@ export default function DashboardPage() {
                   </span>
                 </div>
                 {isPq && <div className="mt-16"><WotsBurnNote /></div>}
-                {isPq && <WotsRotationPrompt loading={reseeding} onReseed={handleReseed} />}
+                {isPq && <WotsRotationPrompt loading={reseedBusy} onReseed={handleReseed} />}
                 {isPq && (
                   <div className={'progress mt-8 ' + (isKeyLowWarning ? 'low' : '')}>
                     <motion.span initial={{ scaleX: 0 }} animate={{ scaleX: sigPct / 100 }} transition={{ duration: 1.2, ease: EASE, delay: 0.3 }} />
@@ -603,8 +599,8 @@ export default function DashboardPage() {
                     block
                     icon="refresh"
                     id="dash-quick-reseed-btn"
-                    loading={reseeding}
-                    disabled={reseeding}
+                    loading={reseedBusy}
+                    disabled={reseedBusy}
                     onClick={
                       mustCreate
                         ? () => navigate('/create-account')
@@ -613,7 +609,7 @@ export default function DashboardPage() {
                         : () => navigate('/validator-switch')
                     }
                   >
-                    {mustCreate ? 'Create account first' : isPq ? (reseeding ? 'Signing…' : 'Reseed keys') : 'Turn on Winternitz OTS'}
+                    {mustCreate ? 'Create account first' : isPq ? (reseedBusy ? 'Rotating…' : 'Reseed keys') : 'Turn on Winternitz OTS'}
                   </Button>
                 </div>
               </StaggerItem>
@@ -660,6 +656,26 @@ export default function DashboardPage() {
         address={smartAccountAddress}
         chainConfig={chainConfig}
       />
+      <ConfirmDialog
+        id="dashboard-disconnect-dialog"
+        open={disconnectOpen}
+        tone="warn"
+        title="Disconnect your wallet?"
+        summary={`This ends the active session for ${address ? `${address.slice(0, 6)}…${address.slice(-4)}` : 'your wallet'} in this tab.`}
+        steps={[
+          'Decrypted Winternitz OTS keys are locked in memory for safety.',
+          'Your on-chain smart account and funds are completely unaffected.',
+          'Reconnect anytime — you will only need your passphrase when sending again.',
+        ]}
+        confirmLabel="Disconnect"
+        cancelLabel="Stay connected"
+        onConfirm={() => {
+          setDisconnectOpen(false);
+          disconnect();
+        }}
+        onCancel={() => setDisconnectOpen(false)}
+      />
+      {ReseedModals}
     </Layout>
   );
 }

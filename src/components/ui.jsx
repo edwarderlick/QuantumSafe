@@ -10,6 +10,8 @@ import { formatBalance, parseBalanceNumber } from '../utils/format';
 import { isAddress } from 'viem';
 import { previousKeyUsedNote, shouldHideMigrateBanner, shouldResumeNextLegacySweep } from '../utils/pendingUserOp.js';
 import { goToCreateAccountForm } from '../utils/navigation.js';
+import ConfirmDialog from './ConfirmDialog';
+import ActionTxModal from './ActionTxModal';
 
 /* Small inline icon set (stroke icons) */
 const paths = {
@@ -609,6 +611,8 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
   const [lastMovedNote, setLastMovedNote] = useState('');
+  const [startOverConfirmOpen, setStartOverConfirmOpen] = useState(false);
+  const [rescueModal, setRescueModal] = useState({ open: false, status: 'pending', result: null, error: null, dest: '' });
   const moveStage = useTxStages(moving, 3, [1200, 2800]);
 
   useEffect(() => {
@@ -642,18 +646,71 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
   const explorerTx = success?.txHash || legacyMoved?.txHash;
   const movedAmt = success?.amountQms || legacyMoved?.amount;
 
-  if (
-    shouldHideMigrateBanner({
-      isAccountStateLoading,
-      phase,
-      newAccountCreated,
-      settled,
-      hideIfNothingToMove,
-      hasFundsToMove,
-      needsMigration,
-    })
-  ) {
-    return null;
+  const hidden = shouldHideMigrateBanner({
+    isAccountStateLoading,
+    phase,
+    newAccountCreated,
+    settled,
+    hideIfNothingToMove,
+    hasFundsToMove,
+    needsMigration,
+  });
+
+  const rescueModalEl = (
+    <>
+      <ConfirmDialog
+        id="migrate-start-over-dialog"
+        open={startOverConfirmOpen}
+        tone="danger"
+        title="Hide leftover old accounts?"
+        summary="This hides leftover old Quantum Safe accounts in this browser so you can continue with your new account."
+        steps={[
+          'The old account banner will stop appearing in this browser.',
+          'On-chain funds on the old address stay there untouched.',
+          'Nothing is deleted from MetaMask, and you can show hidden old accounts again in Settings.',
+        ]}
+        confirmLabel="Hide old accounts"
+        cancelLabel="Keep showing"
+        confirmVariant="danger"
+        onConfirm={() => {
+          setStartOverConfirmOpen(false);
+          setError(null);
+          startOverLocalAccountAction();
+          navigate('/dashboard');
+        }}
+        onCancel={() => setStartOverConfirmOpen(false)}
+      />
+      <ActionTxModal
+        id="rescue-legacy-tx-modal"
+        open={rescueModal.open}
+        status={rescueModal.status}
+        steps={[
+          { label: 'Preparing sweep from old account', sub: 'Building the legacy EntryPoint UserOp' },
+          { label: 'Confirm transaction in your wallet', sub: 'Approve moving funds out of the retired account' },
+          { label: `Confirming on ${chainConfig.shortName}`, sub: 'Waiting for the funds to arrive' },
+        ]}
+        stage={moveStage}
+        pendingTitle={moveStage === 0 ? 'Preparing sweep…' : moveStage === 1 ? 'Check your wallet to approve' : `Confirming on ${chainConfig.shortName}…`}
+        pendingNote={`Moving remaining ${symbol} from the retired account.`}
+        walletCue="Check your wallet popup to approve moving funds out of the retired account."
+        error={rescueModal.error}
+        onClose={() => setRescueModal({ open: false, status: 'pending', result: null, error: null, dest: '' })}
+        successTitle="Funds moved!"
+        successSubtitle={`Swept ${rescueModal.result?.amountQms ? formatBalance(rescueModal.result.amountQms, symbol) : symbol} from the retired account.`}
+        rows={[
+          ...(rescueModal.result?.amountQms ? [{ label: 'Amount moved', value: formatBalance(rescueModal.result.amountQms, symbol) }] : []),
+          ...(rescueModal.dest ? [{ label: 'Destination', address: rescueModal.dest }] : []),
+          { label: 'Network', value: chainConfig.name },
+        ]}
+        note={previousKeyUsedNote(rescueModal.result)}
+        txHash={rescueModal.result?.txHash || ''}
+        userOpHash={rescueModal.result?.userOpHash || ''}
+      />
+    </>
+  );
+
+  if (hidden) {
+    return rescueModal.open || startOverConfirmOpen ? rescueModalEl : null;
   }
 
   const busy = moving || isActionLoading;
@@ -666,9 +723,11 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
   const handleMove = async () => {
     setError(null);
     setMoving(true);
+    setRescueModal({ open: true, status: 'pending', result: null, error: null, dest: destTrim });
     try {
       const result = await rescueLegacyFundsAction(destTrim, { allowCustomDestination: isCustom });
       setSuccess(result);
+      setRescueModal({ open: true, status: 'success', result, error: null, dest: destTrim });
       if (shouldResumeNextLegacySweep({
         phase: 'success',
         remainingLegacyCount: Number(result?.remainingLegacyCount) || 0,
@@ -682,10 +741,12 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
       }
     } catch (err) {
       if (isCanceledByUser(err)) {
+        setRescueModal({ open: false, status: 'pending', result: null, error: null, dest: '' });
         setPhase('edit');
         return;
       }
       setError(err);
+      setRescueModal({ open: true, status: 'error', result: null, error: err, dest: destTrim });
       setPhase('edit');
     } finally {
       setMoving(false);
@@ -725,6 +786,7 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
             </div>
           ) : null}
         </Alert>
+        {rescueModalEl}
       </div>
     );
   }
@@ -768,6 +830,7 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
             </Button>
           </div>
         </Alert>
+        {rescueModalEl}
       </div>
     );
   }
@@ -838,15 +901,7 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
             <div className="migrate-actions">
               <Button
                 size="sm"
-                onClick={() => {
-                  const ok = window.confirm(
-                    'Hide leftover old accounts in this browser and continue with your new account?\n\nOn-chain funds on the old address stay there. This does not delete MetaMask or the on-chain contract.'
-                  );
-                  if (!ok) return;
-                  setError(null);
-                  startOverLocalAccountAction();
-                  navigate('/dashboard');
-                }}
+                onClick={() => setStartOverConfirmOpen(true)}
                 disabled={busy}
               >
                 Start over
@@ -892,6 +947,7 @@ export function MigrateAccountBanner({ hideIfNothingToMove = false }) {
           </>
         )}
       </Alert>
+      {rescueModalEl}
     </div>
   );
 }

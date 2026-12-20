@@ -63,11 +63,65 @@ export function humanizeUserError(err) {
       raw,
     };
   }
+  if (code === 'TOKEN_TRANSFER_FALSE' || code === 'TOKEN_TRANSFER_REVERT') {
+    return {
+      title: 'This token transfer would fail',
+      message:
+        err?.message ||
+        'A read-only simulation of the ERC-20 transfer failed, so a one-time key was not used.',
+      next: 'Check the token contract, amount, and recipient, then try again.',
+      raw,
+    };
+  }
   if (code === 'INVALID_ADDRESS') {
     return {
       title: 'That address looks wrong',
       message: err?.message || 'Enter a valid 42-character 0x address.',
       next: 'Paste the full address and try again.',
+      raw,
+    };
+  }
+  if (code === 'TIMELOCK_NOT_READY' || hit(/validator switch timelocked/i)) {
+    return {
+      title: '24-hour timelock is still active',
+      message: err?.message || 'This validator switch cannot be executed until the 24-hour waiting period finishes.',
+      next: 'Wait for the countdown to reach Ready now, or cancel the pending switch.',
+      raw,
+    };
+  }
+  if (code === 'PENDING_SWITCH_INITDATA_MISSING') {
+    return {
+      title: 'Missing switch initialization data',
+      message:
+        err?.message ||
+        'This browser does not have the exact initialization data matching the pending validator switch.',
+      next: 'Execute the switch from the browser where you proposed it, or cancel and propose a new switch.',
+      raw,
+    };
+  }
+  if (code === 'RECOVERY_BACKUP_MISMATCH') {
+    return {
+      title: 'Recovery backup does not match',
+      message:
+        err?.message ||
+        'The selected recovery backup file does not match the recovery root registered on-chain for this account.',
+      next: 'Pick the offline recovery backup JSON you committed for this account, then try again.',
+      raw,
+    };
+  }
+  if (code === 'RECOVERY_LEAVES_EXHAUSTED') {
+    return {
+      title: 'All recovery leaves are used',
+      message: 'Every one-time leaf (16 / 16) in the active recovery tree has already been spent.',
+      next: 'Generate a new offline recovery backup and commit its root on-chain.',
+      raw,
+    };
+  }
+  if (hit(/use 24h timelocked proposeValidatorSwitch/i)) {
+    return {
+      title: '24-hour timelock required on v2',
+      message: 'This v2 smart account disables instant setValidator switches.',
+      next: 'Use proposeValidatorSwitch, wait 24 hours, and then execute the switch.',
       raw,
     };
   }

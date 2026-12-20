@@ -4,10 +4,13 @@ import {
   BACKUP_TYPE,
   BACKUP_VERSION,
   DEFAULT_PBKDF2_ITERATIONS,
+  MAX_PASSPHRASE_HINT_LENGTH,
   decryptSeedHex,
   encryptSeedHex,
   parseBackupDocument,
+  peekBackupPassphraseHint,
   randomSeedHex,
+  sanitizePassphraseHint,
   seedBytesToHex,
   seedHexToBytes,
   verifyBackupPassphrase,
@@ -34,10 +37,14 @@ import {
 } from './seedStore.js';
 import {
   buildWotsBackup,
+  changeWotsPassphrase,
   createRandomEncryptedSeed,
+  getSessionPassphraseHint,
   lockWotsSession,
   migratePlaintextSeeds,
+  readVaultPassphraseHint,
   restoreWotsBackup,
+  sealBackupWalletExtras,
   unlockWotsSession,
   getSessionSeed,
 } from './seedSession.js';
@@ -61,6 +68,16 @@ import {
   setSpentLeafStorage,
   withWotsAccountLock,
 } from '../utils/spentLeaves.js';
+import {
+  addContact,
+  findContactByAddress,
+  setAddressBookStorage,
+} from '../utils/addressBook.js';
+import {
+  addCustomToken,
+  isCustomTokenTracked,
+  setTokenStorage,
+} from '../utils/tokens.js';
 
 class MemoryStorage {
   constructor() {
@@ -98,6 +115,8 @@ describe('encrypted Winternitz OTS seed vault', () => {
     const storage = new MemoryStorage();
     setSeedStorage(storage);
     setSpentLeafStorage(storage);
+    setAddressBookStorage(new MemoryStorage());
+    setTokenStorage(new MemoryStorage());
     lockWotsSession();
     setExplorerFetch(null);
     setPqHistoryRpcLookup(null);
@@ -1277,5 +1296,228 @@ describe('encrypted Winternitz OTS seed vault', () => {
     const check = await pqRootSeenOnChain(ACCOUNT, 19480, ROOT_A);
     assert.equal(check.ok, false);
     assert.equal(check.seen, false);
+  });
+
+  it('encrypts address book and custom tokens into the backup and merges on restore without leaking to other accounts', async () => {
+    const OTHER_ACCOUNT = '0x9999999999999999999999999999999999999999';
+    addContact({ name: 'Alice', address: '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }, ACCOUNT);
+    addCustomToken(
+      19480,
+      {
+        address: '0x3333333333333333333333333333333333333333',
+        symbol: 'USDC',
+        decimals: 6,
+      },
+      ACCOUNT
+    );
+    await createRandomEncryptedSeed({
+      accountAddress: ACCOUNT,
+      batchNumber: 1,
+      chainId: 19480,
+      passphrase: PASS,
+      iterations: ITER,
+    });
+    let doc = buildWotsBackup({ account: ACCOUNT, candidateIds: [ACCOUNT], chainId: 19480 });
+    assert.equal(doc.addressBook.length, 1);
+    assert.ok(doc.customTokens['19480']);
+    doc = await sealBackupWalletExtras(doc, PASS);
+    assert.ok(doc.walletExtrasEnc);
+    assert.equal(doc.addressBook, undefined);
+    assert.equal(doc.customTokens, undefined);
+
+    lockWotsSession();
+    const empty = new MemoryStorage();
+    setSeedStorage(empty);
+    setSpentLeafStorage(empty);
+    const extras = new MemoryStorage();
+    setAddressBookStorage(extras);
+    setTokenStorage(extras);
+    addContact({ name: 'Local', address: '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' }, ACCOUNT);
+
+    const result = await restoreWotsBackup({
+      raw: JSON.stringify(doc),
+      passphrase: PASS,
+      accountAddress: ACCOUNT,
+      chainId: 19480,
+    });
+    assert.equal(result.contactsAdded, 1);
+    assert.equal(result.tokensAdded, 1);
+    assert.equal(findContactByAddress('0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', ACCOUNT).name, 'Alice');
+    assert.equal(findContactByAddress('0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', ACCOUNT).name, 'Local');
+    assert.equal(isCustomTokenTracked(19480, '0x3333333333333333333333333333333333333333', ACCOUNT), true);
+
+    // Other smart account must NOT see Account A's contacts or custom tokens.
+    assert.equal(findContactByAddress('0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', OTHER_ACCOUNT), null);
+    assert.equal(isCustomTokenTracked(19480, '0x3333333333333333333333333333333333333333', OTHER_ACCOUNT), false);
+  });
+
+  it('restores older backups that omit address book and token fields', async () => {
+    await createRandomEncryptedSeed({
+      accountAddress: ACCOUNT,
+      batchNumber: 1,
+      chainId: 19480,
+      passphrase: PASS,
+      iterations: ITER,
+    });
+    const doc = buildWotsBackup({ account: ACCOUNT, candidateIds: [ACCOUNT], chainId: 19480 });
+    delete doc.addressBook;
+    delete doc.customTokens;
+    delete doc.walletExtrasEnc;
+    lockWotsSession();
+    const empty = new MemoryStorage();
+    setSeedStorage(empty);
+    setSpentLeafStorage(empty);
+    setAddressBookStorage(new MemoryStorage());
+    setTokenStorage(new MemoryStorage());
+    const result = await restoreWotsBackup({
+      raw: JSON.stringify(doc),
+      passphrase: PASS,
+      accountAddress: ACCOUNT,
+      chainId: 19480,
+    });
+    assert.equal(result.batches, 1);
+    assert.equal(result.contactsAdded, 0);
+    assert.equal(result.tokensAdded, 0);
+  });
+
+  it('sanitizes and caps passphraseHint (trims, strips control chars, max 120 chars)', () => {
+    assert.equal(sanitizePassphraseHint(null), '');
+    assert.equal(sanitizePassphraseHint('  first\tpet\nname\u0000\u0007  '), 'first pet name');
+    const long = `a${'b'.repeat(200)}`;
+    assert.equal(sanitizePassphraseHint(long).length, MAX_PASSPHRASE_HINT_LENGTH);
+    assert.equal(peekBackupPassphraseHint('{not-json'), '');
+    assert.equal(peekBackupPassphraseHint(JSON.stringify({ passphraseHint: '  oak\nstreet ' })), 'oak street');
+    assert.equal(peekBackupPassphraseHint(JSON.stringify({ type: BACKUP_TYPE })), '');
+  });
+
+  it('persists passphraseHint in local vault and backup round-trip, staying backwards compatible when absent', async () => {
+    await createRandomEncryptedSeed({
+      accountAddress: ACCOUNT,
+      batchNumber: 1,
+      chainId: 19480,
+      passphrase: PASS,
+      passphraseHint: '  childhood\tstreet\u0001  ',
+      iterations: ITER,
+    });
+    assert.equal(readVaultPassphraseHint({ candidateIds: [ACCOUNT], chainId: 19480 }), 'childhood street');
+    assert.equal(getSessionPassphraseHint(), 'childhood street');
+
+    const doc = buildWotsBackup({ account: ACCOUNT, candidateIds: [ACCOUNT], chainId: 19480 });
+    assert.equal(doc.passphraseHint, 'childhood street');
+    assert.equal(peekBackupPassphraseHint(JSON.stringify(doc)), 'childhood street');
+
+    // Restore into fresh browser storage preserves hint.
+    lockWotsSession();
+    const other = new MemoryStorage();
+    setSeedStorage(other);
+    setSpentLeafStorage(other);
+    const res = await restoreWotsBackup({
+      raw: JSON.stringify(doc),
+      passphrase: PASS,
+      accountAddress: ACCOUNT,
+      chainId: 19480,
+    });
+    assert.equal(res.passphraseHint, 'childhood street');
+    assert.equal(readVaultPassphraseHint({ candidateIds: [ACCOUNT], chainId: 19480 }), 'childhood street');
+    assert.equal(getSessionPassphraseHint(), 'childhood street');
+
+    // Backwards compatibility: older backup without passphraseHint restores cleanly.
+    const legacyDoc = { ...doc };
+    delete legacyDoc.passphraseHint;
+    legacyDoc.batches = legacyDoc.batches.map((b) => {
+      const enc = { ...b.enc };
+      delete enc.passphraseHint;
+      return { ...b, enc };
+    });
+    lockWotsSession();
+    const olderStore = new MemoryStorage();
+    setSeedStorage(olderStore);
+    setSpentLeafStorage(olderStore);
+    const legacyRes = await restoreWotsBackup({
+      raw: JSON.stringify(legacyDoc),
+      passphrase: PASS,
+      accountAddress: ACCOUNT,
+      chainId: 19480,
+    });
+    assert.equal(legacyRes.batches, 1);
+    assert.equal(legacyRes.passphraseHint, '');
+    assert.equal(readVaultPassphraseHint({ candidateIds: [ACCOUNT], chainId: 19480 }), '');
+  });
+
+  it('changeWotsPassphrase re-encrypts all seeds atomically, preserves spent leaves, updates hint, and rejects wrong current passphrase', async () => {
+    const seed1 = await createRandomEncryptedSeed({
+      accountAddress: ACCOUNT,
+      batchNumber: 1,
+      chainId: 19480,
+      passphrase: PASS,
+      passphraseHint: 'old clue',
+      iterations: ITER,
+    });
+    const seed2 = await createRandomEncryptedSeed({
+      accountAddress: ACCOUNT,
+      batchNumber: 2,
+      chainId: 19480,
+      passphrase: PASS,
+      iterations: ITER,
+    });
+    markLeafSpent({
+      chainId: 19480,
+      account: ACCOUNT,
+      validator: VALIDATOR,
+      epoch: 1,
+      leafIndex: 4,
+      userOpHash: `0x${'44'.repeat(32)}`,
+      signature: '0xsig-4',
+      batchNumber: 1,
+    });
+
+    const newPass = 'even-stronger-passphrase-2026';
+    const blob1Before = readEncryptedBlob(ACCOUNT, 1, 19480);
+
+    // Wrong current passphrase fails without mutating storage or hint.
+    await assert.rejects(
+      () =>
+        changeWotsPassphrase({
+          candidateIds: [ACCOUNT],
+          chainId: 19480,
+          currentPassphrase: 'wrong-current-password',
+          newPassphrase: newPass,
+          passphraseHint: 'new clue',
+          iterations: ITER,
+        }),
+      (err) => err.code === 'WRONG_PASSPHRASE'
+    );
+    assert.deepEqual(readEncryptedBlob(ACCOUNT, 1, 19480), blob1Before);
+    assert.equal(readVaultPassphraseHint({ candidateIds: [ACCOUNT], chainId: 19480 }), 'old clue');
+
+    // Valid passphrase change re-encrypts both batches and updates hint.
+    const changed = await changeWotsPassphrase({
+      candidateIds: [ACCOUNT],
+      chainId: 19480,
+      currentPassphrase: PASS,
+      newPassphrase: newPass,
+      passphraseHint: '  new\nclue  ',
+      iterations: ITER,
+    });
+    assert.equal(changed.reencrypted, 2);
+    assert.equal(changed.passphraseHint, 'new clue');
+    assert.equal(readVaultPassphraseHint({ candidateIds: [ACCOUNT], chainId: 19480 }), 'new clue');
+
+    // Spent-leaf record is untouched.
+    const spent = readSpentMap(19480, ACCOUNT, VALIDATOR, 1);
+    assert.equal(spent['4'].userOpHash, `0x${'44'.repeat(32)}`);
+    assert.equal(spent['4'].signature, '0xsig-4');
+
+    // Old passphrase no longer unlocks; new passphrase decrypts exact original seeds.
+    lockWotsSession();
+    await assert.rejects(
+      () => unlockWotsSession({ passphrase: PASS, candidateIds: [ACCOUNT], chainId: 19480 }),
+      (err) => err.code === 'WRONG_PASSPHRASE'
+    );
+    const unlocked = await unlockWotsSession({ passphrase: newPass, candidateIds: [ACCOUNT], chainId: 19480 });
+    assert.equal(unlocked.unlocked, 2);
+    assert.equal(unlocked.passphraseHint, 'new clue');
+    assert.equal(getSessionSeed(ACCOUNT, 1, 19480).toLowerCase(), seed1.toLowerCase());
+    assert.equal(getSessionSeed(ACCOUNT, 2, 19480).toLowerCase(), seed2.toLowerCase());
   });
 });

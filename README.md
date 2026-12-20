@@ -232,7 +232,7 @@ npm run preview
 
 ## Tests
 
-App (`npm test`): **102 passed**. Foundry (`forge test` in `contracts/`): **32 passed**.
+App (`npm test`): **139 passed**. Foundry (`forge test` in `contracts/`): **39 passed**.
 
 ```bash
 npm test

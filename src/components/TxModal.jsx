@@ -10,7 +10,7 @@ import { QuantumLoader, SuccessBurst, ErrorMark, TxSteps, EASE } from '../motion
  * Animated transaction modal: pending (quantum loader + step status) -> success (drawn check + burst) or error (shake + X).
  * Pure presentation. The caller still runs the exact same wallet action and decides the status.
  */
-export default function TxModal({ open, status = 'pending', steps = [], stage = 0, pendingTitle = 'Working on it', pendingNote, error, onClose, id, labelledBy, children }) {
+export default function TxModal({ open, status = 'pending', steps = [], stage = 0, pendingTitle = 'Working on it', pendingNote, walletCue, error, onClose, id, labelledBy, children }) {
   const { chainConfig } = useWallet();
   const explorerName = chainConfig?.explorerName || 'explorer';
   useEffect(() => {
@@ -26,6 +26,7 @@ export default function TxModal({ open, status = 'pending', steps = [], stage = 
         <motion.div
           className="modal-backdrop"
           id={id}
+          onMouseDown={(e) => e.target === e.currentTarget && status !== 'pending' && onClose && onClose()}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, transition: { duration: 0.2 } }}
@@ -56,6 +57,7 @@ export default function TxModal({ open, status = 'pending', steps = [], stage = 
                   <div className="loader-stage"><QuantumLoader size={88} label={pendingTitle} /></div>
                   <h2 style={{ fontSize: 24, margin: '6px 0 4px' }}>{pendingTitle}</h2>
                   {pendingNote && <p className="text-muted mt-0">{pendingNote}</p>}
+                  {walletCue ? <div className="tx-wallet-cue">{walletCue}</div> : null}
                   <div className="mt-16" style={{ textAlign: 'left' }}>
                     <TxSteps steps={steps} stage={stage} status="pending" />
                   </div>

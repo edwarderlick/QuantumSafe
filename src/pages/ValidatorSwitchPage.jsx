@@ -8,6 +8,10 @@ import { humanizeUserError, isCanceledByUser } from '../utils/userErrors';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Stagger, StaggerItem, TxSteps, SuccessBurst, ErrorMark, useTxStages, SPRING, EASE } from '../motion';
 import { PageAura } from '../components/Atmosphere';
+import PendingUserOpBanner from '../components/PendingUserOpBanner';
+import ActionTxModal from '../components/ActionTxModal';
+import { useReseedFlow } from '../components/ReseedFlow';
+import { getTimelockStatus } from '../utils/v2Account';
 
 export default function ValidatorSwitchPage() {
   const navigate = useNavigate();
@@ -34,6 +38,11 @@ export default function ValidatorSwitchPage() {
     rawSmartAccountBalance,
     depositAction,
     nativeSymbol,
+    isV2Account,
+    accountVersion,
+    pendingValidatorSwitch,
+    executeValidatorSwitchAction,
+    cancelValidatorSwitchAction,
   } = wallet;
   const symbol = nativeSymbol || chainConfig.symbol;
 
@@ -46,12 +55,30 @@ export default function ValidatorSwitchPage() {
   const [depositing, setDepositing] = useState(false);
   const [customDeposit, setCustomDeposit] = useState('');
   const [depositMsg, setDepositMsg] = useState(null);
+  const [pendingActionState, setPendingActionState] = useState({ status: 'idle', kind: '' });
+  const [switchModalOpen, setSwitchModalOpen] = useState(false);
+  const [pendingModalOpen, setPendingModalOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const timelock = getTimelockStatus(pendingValidatorSwitch, nowMs);
+
+  useEffect(() => {
+    if (!pendingValidatorSwitch) return undefined;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [pendingValidatorSwitch]);
+
   const needsAccountGas = !isPaymasterSponsored;
   const accountGasBal = Number.isFinite(rawSmartAccountBalance) ? rawSmartAccountBalance : 0;
   const accountNeedsDeposit = needsAccountGas && accountGasBal < 0.001;
   const switchStage = useTxStages(switchState.status === 'pending', 3, [1400, 3200]);
+  const pendingActionStage = useTxStages(pendingActionState.status === 'pending', 3, [1400, 3200]);
   const switchSteps = [
-    { label: scheme === 'pq' ? 'Signing the UserOp' : 'Signing in your wallet', sub: 'Approve setValidator on your smart account' },
+    {
+      label: scheme === 'pq' ? 'Signing the UserOp' : 'Signing in your wallet',
+      sub: isV2Account
+        ? 'Approve proposeValidatorSwitch (24h timelock)'
+        : 'Approve setValidator on your smart account',
+    },
     { label: 'Submitting UserOp', sub: 'handleOps to the EntryPoint' },
     { label: `Confirming on ${chainConfig.shortName}`, sub: 'Waiting for the block' },
   ];
@@ -131,49 +158,35 @@ export default function ValidatorSwitchPage() {
     }
   };
 
-  const handleReseed = async () => {
-    if (!isConnected) {
-      openModal();
-      return;
-    }
-    if (mustCreate) {
-      navigate('/create-account');
-      return;
-    }
-    if (accountNeedsDeposit) {
-      setReseed({
-        status: 'error',
-        error: Object.assign(new Error('Deposit native tokens to the smart account first. This UserOp is paid from the smart account.'), {
-          code: 'ACCOUNT_PREFUND_LOW',
-        }),
-      });
-      return;
-    }
-    if (activeValidator !== 'pq') {
-      setReseed({
-        status: 'error',
-        error: new Error('Reseed only works while Winternitz OTS is active. Switch to Winternitz OTS first.'),
-      });
-      return;
-    }
-    setReseed({ status: 'pending' });
-    try {
-      const res = await reseedKeyAction();
+  const { startReseed, reseedBusy, ReseedModals } = useReseedFlow({
+    onBlocked: () => {
+      if (accountNeedsDeposit) {
+        setReseed({
+          status: 'error',
+          error: Object.assign(
+            new Error('Deposit native tokens to the smart account first. This UserOp is paid from the smart account.'),
+            { code: 'ACCOUNT_PREFUND_LOW' }
+          ),
+        });
+        return true;
+      }
+      return false;
+    },
+    onSuccess: (res) => {
       setReseed({
         status: 'success',
         nextBatch: res.nextBatch,
         txHash: res.txHash,
         note: res.previousKeyUsed ? 'The earlier attempt already used a one-time key.' : '',
       });
-    } catch (err) {
+    },
+    onError: (err) => {
       console.error('Reseed error:', err);
-      if (isCanceledByUser(err)) {
-        setReseed({ status: 'idle' });
-        return;
-      }
       setReseed({ status: 'error', error: err });
-    }
-  };
+    },
+  });
+
+  const handleReseed = () => startReseed();
 
   const onActivateClick = async () => {
     if (!isConnected) {
@@ -213,10 +226,13 @@ export default function ValidatorSwitchPage() {
       return;
     }
     setSwitchState({ status: 'pending' });
+    setSwitchModalOpen(true);
     try {
       const result = await wallet.switchValidatorAction(scheme, isPaymasterSponsored);
       setSwitchState({
         status: 'success',
+        proposed: !!result?.proposed,
+        executeAfter: result?.pending?.executeAfter || null,
         txHash: result?.txHash,
         userOpHash: result?.userOpHash,
         note: result?.previousKeyUsed ? 'The earlier attempt already used a one-time key.' : '',
@@ -225,6 +241,7 @@ export default function ValidatorSwitchPage() {
       console.error('Validator switch error:', err);
       if (isCanceledByUser(err)) {
         setSwitchState({ status: 'idle' });
+        setSwitchModalOpen(false);
         return;
       }
       if (err?.code === 'ALREADY_ACTIVE') {
@@ -232,6 +249,7 @@ export default function ValidatorSwitchPage() {
           status: 'info',
           msg: err.message,
         });
+        setSwitchModalOpen(false);
         return;
       }
       setSwitchState({
@@ -239,6 +257,58 @@ export default function ValidatorSwitchPage() {
         error: err,
         txHash: err?.txHash,
       });
+    }
+  };
+
+  const handleExecutePendingSwitch = async () => {
+    if (!isConnected) {
+      openModal();
+      return;
+    }
+    setPendingActionState({ status: 'pending', kind: 'execute' });
+    setPendingModalOpen(true);
+    try {
+      const res = await executeValidatorSwitchAction(isPaymasterSponsored);
+      setPendingActionState({
+        status: 'success',
+        kind: 'execute',
+        txHash: res?.txHash,
+        userOpHash: res?.userOpHash,
+        note: res?.previousKeyUsed ? 'The earlier attempt already used a one-time key.' : '',
+      });
+    } catch (err) {
+      if (isCanceledByUser(err)) {
+        setPendingActionState({ status: 'idle', kind: '' });
+        setPendingModalOpen(false);
+        return;
+      }
+      setPendingActionState({ status: 'error', kind: 'execute', error: err });
+    }
+  };
+
+  const handleCancelPendingSwitch = async () => {
+    if (!isConnected) {
+      openModal();
+      return;
+    }
+    setPendingActionState({ status: 'pending', kind: 'cancel' });
+    setPendingModalOpen(true);
+    try {
+      const res = await cancelValidatorSwitchAction(isPaymasterSponsored);
+      setPendingActionState({
+        status: 'success',
+        kind: 'cancel',
+        txHash: res?.txHash,
+        userOpHash: res?.userOpHash,
+        note: res?.previousKeyUsed ? 'The earlier attempt already used a one-time key.' : '',
+      });
+    } catch (err) {
+      if (isCanceledByUser(err)) {
+        setPendingActionState({ status: 'idle', kind: '' });
+        setPendingModalOpen(false);
+        return;
+      }
+      setPendingActionState({ status: 'error', kind: 'cancel', error: err });
     }
   };
 
@@ -263,7 +333,110 @@ export default function ValidatorSwitchPage() {
           <SetupStepper current={3} onGo={navigate} />
           <ActionReadyBanner />
           <WotsBurnNote />
-          <WotsRotationPrompt loading={reseed.status === 'pending'} onReseed={handleReseed} />
+          <WotsRotationPrompt loading={reseedBusy || reseed.status === 'pending'} onReseed={handleReseed} />
+          <PendingUserOpBanner />
+          {!isV2Account && isAccountDeployed ? (
+            <div className="mb-16">
+              <Alert tone="info" title="Account version: v1 (instant switch)">
+                This smart account runs {accountVersion || 'v1.0'} and supports instant validator switches. The 24-hour
+                timelocked validator switch and offline PQ recovery leaves apply to v2 accounts.
+              </Alert>
+            </div>
+          ) : null}
+          {isV2Account && timelock.active ? (
+            <div className="card mb-24" id="pending-validator-switch-card">
+              <div className="card-title">
+                <h3>Pending 24-hour validator switch</h3>
+                <Badge tone={timelock.ready ? 'green' : 'amber'} dot={timelock.ready ? 'pulse' : 'amber'}>
+                  {timelock.ready ? 'Ready to execute' : `Timelocked · ${timelock.remainingLabel}`}
+                </Badge>
+              </div>
+              <p className="text-muted mt-0">
+                This v2 smart account enforces a 24-hour delay before changing active validators. You can execute once
+                the countdown finishes or cancel anytime.
+              </p>
+              <div className="kv">
+                <div className="kv-row">
+                  <span>Target validator</span>
+                  <span>
+                    {pendingValidatorSwitch.targetScheme === 'pq'
+                      ? 'Quantum-safe Winternitz OTS'
+                      : pendingValidatorSwitch.targetScheme === 'ecdsa'
+                      ? 'Standard ECDSA'
+                      : 'Custom validator'}{' '}
+                    <AddressCopy value={pendingValidatorSwitch.newValidator} />
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span>Init data hash</span>
+                  <span className="mono">
+                    <AddressCopy value={pendingValidatorSwitch.initDataHash} chars={10} tail={8} />
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span>Ready at</span>
+                  <span>{new Date(timelock.executeAfterMs).toLocaleString()}</span>
+                </div>
+                <div className="kv-row">
+                  <span>Countdown</span>
+                  <strong id="timelock-countdown">{timelock.remainingLabel}</strong>
+                </div>
+              </div>
+              <div className="row-wrap mt-16">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  id="btn-execute-pending-switch"
+                  loading={pendingActionState.status === 'pending' && pendingActionState.kind === 'execute'}
+                  disabled={!timelock.ready || pendingActionState.status === 'pending'}
+                  onClick={handleExecutePendingSwitch}
+                >
+                  {timelock.ready ? 'Execute switch' : `Wait ${timelock.remainingLabel}`}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  id="btn-cancel-pending-switch"
+                  loading={pendingActionState.status === 'pending' && pendingActionState.kind === 'cancel'}
+                  disabled={pendingActionState.status === 'pending'}
+                  onClick={handleCancelPendingSwitch}
+                >
+                  Cancel switch
+                </Button>
+              </div>
+              {pendingActionState.status === 'error' ? (
+                <div className="mt-12">
+                  <Alert
+                    tone="error"
+                    title={humanizeUserError(pendingActionState.error).title}
+                    onClose={() => setPendingActionState({ status: 'idle', kind: '' })}
+                  >
+                    <ErrorDetails error={pendingActionState.error} />
+                  </Alert>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {pendingActionState.status === 'success' ? (
+            <div className="mb-16">
+              <Alert
+                tone="success"
+                title={
+                  pendingActionState.kind === 'cancel'
+                    ? 'Pending validator switch canceled'
+                    : 'Validator switch executed'
+                }
+                onClose={() => setPendingActionState({ status: 'idle', kind: '' })}
+              >
+                {pendingActionState.note ? `${pendingActionState.note} ` : ''}
+                {pendingActionState.txHash ? (
+                  <a href={getExplorerTxUrl(pendingActionState.txHash, chainConfig.chainId)} target="_blank" rel="noreferrer">
+                    View transaction ↗
+                  </a>
+                ) : null}
+              </Alert>
+            </div>
+          ) : null}
           <div className="page-head row between" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <div>
               <div className="eyebrow">{isCurrentPq ? 'Step 3 of 4 · Winternitz OTS' : 'Step 3 of 4 · Turn on Winternitz OTS'}</div>
@@ -387,8 +560,8 @@ export default function ValidatorSwitchPage() {
                 <div style={{ fontWeight: 600 }}>Need fresh quantum-safe keys?</div>
                 <div className="text-muted">Reseeding creates a new batch of 16 one-time signatures.</div>
               </div>
-              <Button variant="outline" icon="refresh" id="btn-card-reseed" loading={reseed.status === 'pending'} disabled={mustCreate || activeValidator !== 'pq' || reseed.status === 'pending'} onClick={handleReseed}>
-                {reseed.status === 'pending' ? 'Signing…' : 'Reseed / rotate keys'}
+              <Button variant="outline" icon="refresh" id="btn-card-reseed" loading={reseedBusy || reseed.status === 'pending'} disabled={mustCreate || activeValidator !== 'pq' || reseedBusy || reseed.status === 'pending'} onClick={handleReseed}>
+                {reseedBusy || reseed.status === 'pending' ? 'Rotating…' : 'Reseed / rotate keys'}
               </Button>
             </div>
             {reseed.status === 'success' && (
@@ -415,6 +588,12 @@ export default function ValidatorSwitchPage() {
               <p className="text-muted mt-0">
                 {sameScheme
                   ? 'This scheme is already active. Pick the other one to switch. No transaction is needed.'
+                  : isV2Account
+                  ? scheme === 'pq'
+                    ? "You'll set a passphrase, save an encrypted backup, then propose the switch (24-hour timelock before execution). Your address stays the same."
+                    : isLastKeyReserved
+                    ? 'The last one-time key is saved to start a new batch. Start a new key batch first, then propose switching to ECDSA.'
+                    : "You'll sign one UserOperation that calls proposeValidatorSwitch. After 24 hours, come back here to execute the switch."
                   : scheme === 'pq'
                     ? "You'll set a passphrase, save an encrypted backup, then sign one UserOperation that calls setValidator. Your address stays the same."
                     : isLastKeyReserved
@@ -500,7 +679,19 @@ export default function ValidatorSwitchPage() {
                 )}
                 {switchState.status === 'success' && <div className="center" style={{ marginBottom: 8 }}><SuccessBurst size={72} /></div>}
                 {switchState.status === 'success' && (
-                  <Alert tone="success" title={`Validator switch confirmed on ${chainConfig.name} ✓`}>
+                  <Alert
+                    tone="success"
+                    title={
+                      switchState.proposed
+                        ? `Validator switch proposed (24h timelock) on ${chainConfig.name} ✓`
+                        : `Validator switch confirmed on ${chainConfig.name} ✓`
+                    }
+                  >
+                    {switchState.proposed && switchState.executeAfter ? (
+                      <div className="text-sm mb-8">
+                        Ready to execute at <strong>{new Date(switchState.executeAfter * 1000).toLocaleString()}</strong>.
+                      </div>
+                    ) : null}
                     {switchState.txHash && (
                       <div className="row-wrap" style={{ gap: 6 }}>
                         Tx: <AddressCopy value={switchState.txHash} chars={10} tail={8} />
@@ -570,7 +761,9 @@ export default function ValidatorSwitchPage() {
                     : switchState.status === 'pending'
                     ? actionBusyLabel(switchStage)
                     : switchState.status === 'success'
-                    ? scheme === 'pq'
+                    ? switchState.proposed
+                      ? 'Switch proposed (24h timelock) ✓'
+                      : scheme === 'pq'
                       ? 'Winternitz OTS is on ✓'
                       : 'Switched to Standard ECDSA ✓'
                     : accountNeedsDeposit && !sameScheme
@@ -583,11 +776,24 @@ export default function ValidatorSwitchPage() {
                       : 'Already using ECDSA'
                     : ecdsaBlockedByLastKey
                     ? 'Start a new key batch first'
+                    : isV2Account
+                    ? scheme === 'pq'
+                      ? 'Propose Winternitz OTS switch (24h delay)'
+                      : 'Propose ECDSA switch (24h delay)'
                     : scheme === 'pq'
                     ? 'Turn on Winternitz OTS'
                     : 'Switch to ECDSA'}
                 </Button>
                 <Button variant="secondary" block onClick={() => navigate('/dashboard')}>Keep current settings</Button>
+                {ecdsaBlockedByLastKey ? (
+                  <p className="text-muted text-xs center mt-0 mb-0">
+                    Your last Winternitz OTS key is reserved for starting a new batch so the account cannot lock. Reseed first, then switch to ECDSA.
+                  </p>
+                ) : accountNeedsDeposit && !sameScheme ? (
+                  <p className="text-muted text-xs center mt-0 mb-0">
+                    This account pays its own UserOp gas. Deposit about 0.05 {symbol} above to enable switching.
+                  </p>
+                ) : null}
               </div>
             </div>
 
@@ -610,6 +816,121 @@ export default function ValidatorSwitchPage() {
           </Stagger>
         </div>
       </div>
+
+      {ReseedModals}
+
+      <ActionTxModal
+        id="validator-switch-tx-modal"
+        open={switchModalOpen}
+        status={switchState.status === 'success' ? 'success' : switchState.status === 'error' ? 'error' : 'pending'}
+        steps={[
+          {
+            label: isV2Account ? 'Preparing & backing up keys' : 'Signing & backing up keys',
+            sub: scheme === 'pq'
+              ? 'Save the encrypted backup JSON that downloads — wallet popup follows right after'
+              : 'Encoding the validator switch UserOperation',
+          },
+          {
+            label: isV2Account ? 'Confirm proposal in your wallet' : 'Confirm transaction in your wallet',
+            sub: isV2Account
+              ? 'Approve proposeValidatorSwitch in your wallet popup'
+              : 'Approve setValidator in your wallet popup',
+          },
+          {
+            label: isV2Account
+              ? `Recording 24h timelock on ${chainConfig.shortName}`
+              : `Confirming on ${chainConfig.shortName}`,
+            sub: isV2Account ? 'Saving the pending switch on-chain' : 'Waiting for the network to activate the validator',
+          },
+        ]}
+        stage={switchStage}
+        pendingTitle={
+          switchStage === 0
+            ? 'Preparing validator switch…'
+            : switchStage === 1
+            ? 'Check your wallet to approve'
+            : `Confirming on ${chainConfig.shortName}…`
+        }
+        pendingNote={
+          isV2Account
+            ? `Proposing switch to ${scheme === 'pq' ? 'Winternitz OTS' : 'ECDSA'} (24-hour timelock).`
+            : `Switching active validator to ${scheme === 'pq' ? 'Winternitz OTS' : 'ECDSA'}.`
+        }
+        walletCue="Check your wallet popup to approve this action (if a backup JSON downloads first, the popup follows right after)."
+        error={switchState.error}
+        onClose={() => setSwitchModalOpen(false)}
+        successTitle={switchState.proposed ? 'Switch proposed (24h timelock)' : 'Validator switch confirmed'}
+        successSubtitle={
+          switchState.proposed && switchState.executeAfter
+            ? `Come back after ${new Date(switchState.executeAfter * 1000).toLocaleString()} to execute the switch, or cancel anytime.`
+            : `Your smart account on ${chainConfig.name} now signs with ${scheme === 'pq' ? 'Winternitz OTS' : 'ECDSA'}.`
+        }
+        rows={[
+          { label: 'Target validator', value: scheme === 'pq' ? 'Winternitz OTS (quantum-safe)' : 'Standard ECDSA' },
+          { label: 'Inner UserOp fee', value: innerFeeLabel },
+          ...(switchState.proposed && switchState.executeAfter
+            ? [{ label: 'Ready to execute', value: new Date(switchState.executeAfter * 1000).toLocaleString() }]
+            : []),
+        ]}
+        note={switchState.note || ''}
+        txHash={switchState.txHash || ''}
+        userOpHash={switchState.userOpHash || ''}
+        primaryAction={
+          !switchState.proposed && scheme === 'pq'
+            ? { label: 'Continue to Send', onClick: () => { setSwitchModalOpen(false); navigate('/send-transfer'); } }
+            : { label: 'Go to dashboard', onClick: () => { setSwitchModalOpen(false); navigate('/dashboard'); } }
+        }
+      />
+
+      <ActionTxModal
+        id="pending-switch-action-tx-modal"
+        open={pendingModalOpen}
+        status={
+          pendingActionState.status === 'success'
+            ? 'success'
+            : pendingActionState.status === 'error'
+            ? 'error'
+            : 'pending'
+        }
+        steps={
+          pendingActionState.kind === 'cancel'
+            ? [
+                { label: 'Signing cancellation UserOp', sub: 'Preparing cancelValidatorSwitch on your smart account' },
+                { label: 'Confirm transaction in your wallet', sub: 'Approve the popup to cancel the pending switch' },
+                { label: `Clearing pending switch on ${chainConfig.shortName}`, sub: 'Waiting for confirmation' },
+              ]
+            : [
+                { label: 'Signing execution UserOp', sub: 'Preparing executeValidatorSwitch on your smart account' },
+                { label: 'Confirm transaction in your wallet', sub: 'Approve the popup to activate the new validator' },
+                { label: `Activating new validator on ${chainConfig.shortName}`, sub: 'Waiting for confirmation' },
+              ]
+        }
+        stage={pendingActionStage}
+        pendingTitle={
+          pendingActionStage <= 1 ? 'Check your wallet to approve' : `Confirming on ${chainConfig.shortName}…`
+        }
+        pendingNote={
+          pendingActionState.kind === 'cancel'
+            ? 'Canceling the pending 24-hour validator switch.'
+            : 'Executing the ready validator switch.'
+        }
+        walletCue="Check your wallet popup to approve this smart-account transaction."
+        error={pendingActionState.error}
+        onClose={() => setPendingModalOpen(false)}
+        successTitle={
+          pendingActionState.kind === 'cancel'
+            ? 'Pending switch canceled'
+            : 'Validator switch executed'
+        }
+        successSubtitle={
+          pendingActionState.kind === 'cancel'
+            ? 'Your current validator remains active and the pending switch was cleared.'
+            : 'Your new validator is now active on-chain.'
+        }
+        note={pendingActionState.note || ''}
+        txHash={pendingActionState.txHash || ''}
+        userOpHash={pendingActionState.userOpHash || ''}
+      />
     </Layout>
   );
 }
