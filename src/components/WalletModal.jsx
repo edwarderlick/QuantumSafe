@@ -185,21 +185,11 @@ export default function WalletModal() {
             {!isCorrectChain && (
               <div className="mt-16">
                 <Alert tone="warn" title="Wrong network">
-                  Switch your wallet to QMS Testnet (19480), Base Sepolia (84532), or Arbitrum Sepolia (421614) to use Quantum Safe.
+                  Switch your wallet to QMS Testnet (19480) to use Quantum Safe. Base Sepolia and Arbitrum Sepolia are coming soon.
                 </Alert>
                 {switchToQms && (
                   <Button variant="dark" block className="mt-8" onClick={switchToQms}>
                     Switch to QMS Testnet
-                  </Button>
-                )}
-                {switchToChain && (
-                  <Button variant="secondary" block className="mt-8" onClick={() => switchToChain(84532)}>
-                    Switch to Base Sepolia
-                  </Button>
-                )}
-                {switchToChain && (
-                  <Button variant="secondary" block className="mt-8" onClick={() => switchToChain(421614)}>
-                    Switch to Arbitrum Sepolia
                   </Button>
                 )}
               </div>
@@ -217,7 +207,7 @@ export default function WalletModal() {
         ) : (
           <div>
             <p className="text-muted mt-0">
-              Pick how you want to connect. You'll approve it in your wallet. Default network: <LiveNet extra={null} />. Switch to Base Sepolia or Arbitrum Sepolia from the network pill.
+              Pick how you want to connect. You'll approve it in your wallet. Active network: <LiveNet extra={null} />. Base Sepolia and Arbitrum Sepolia are coming soon.
             </p>
 
             {isConnecting && (

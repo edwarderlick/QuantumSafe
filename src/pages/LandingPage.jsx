@@ -141,9 +141,9 @@ function Hero({ telemetry }) {
               <span className="live-pill" id="telemetry-ticker-stream">
                 <span className={telemetry.online === false ? 'dot red' : 'live-dot'} />
                 {telemetry.online === false ? (
-                  <span>QMS Testnet · 19480 · Base · Arb Sepolia</span>
+                  <span>QMS Testnet · 19480 · Base &amp; Arb coming soon</span>
                 ) : (
-                  <span>QMS Testnet · Winternitz OTS live · Base · Arb Sepolia</span>
+                  <span>QMS Testnet live · Base &amp; Arb coming soon</span>
                 )}
               </span>
             </motion.div>
@@ -157,7 +157,7 @@ function Hero({ telemetry }) {
               </span>
             </h1>
             <motion.p className="lead" style={{ marginTop: 24 }} initial={{ y: 10 }} animate={{ y: 0 }} transition={{ duration: 0.6, ease: EASE, delay: 0.08 }}>
-              Connect the wallet you already use. It deploys the account and submits UserOps. After you switch to the hash-based validator, the browser seed authorizes sends; the owner wallet only submits the transaction. keccak256 chains on QMS Testnet, with Base Sepolia and Arbitrum Sepolia as extra EVM testnets.
+              Connect the wallet you already use. It deploys the account and submits UserOps. After you switch to the hash-based validator, the browser seed authorizes sends; the owner wallet only submits the transaction. Live now on QMS Testnet with keccak256 hash chains — Base Sepolia and Arbitrum Sepolia are coming soon.
             </motion.p>
 
             <motion.div className="hero2-actions" initial={{ y: 10 }} animate={{ y: 0 }} transition={{ duration: 0.5, ease: EASE, delay: 0.04 }}>
@@ -487,7 +487,7 @@ function Steps() {
   const scaleY = useSpring(scrollYProgress, { stiffness: 120, damping: 26 });
   const steps = [
     { n: '01', t: 'Plug in the wallet you already have', d: 'MetaMask, Rabby, WalletConnect. That wallet deploys the account and later submits UserOps. No new seed phrase.', cta: 'Connect', go: () => openModal(), logos: true },
-    { n: '02', t: 'Create your smart account', d: 'One ERC-4337 account on QMS Testnet (default), Base Sepolia, or Arbitrum Sepolia. The factory deploys with ECDSA so the address stays fixed.', cta: 'Create account', go: () => navigate('/create-account') },
+    { n: '02', t: 'Create your smart account', d: 'One ERC-4337 account on QMS Testnet (19480). Base Sepolia and Arbitrum Sepolia are coming soon. The factory deploys with ECDSA so the address stays fixed.', cta: 'Create account', go: () => navigate('/create-account') },
     { n: '03', t: 'Turn on Winternitz OTS', d: 'Set a passphrase, save one encrypted backup, then sign one UserOp. Your address stays the same.', cta: 'Turn on Winternitz OTS', go: () => navigate(guardPath('/validator-switch')) },
     { n: '04', t: 'Send. One key, one signature.', d: 'The one-time Winternitz OTS key is used locally. EntryPoint posts the user operation. Address does not change.', cta: 'Send', go: () => navigate(guardPath('/send-transfer')) },
   ];
@@ -612,7 +612,7 @@ export default function LandingPage() {
           <Reveal className="vs-copy">
             <div className="eyebrow">Measured on-chain</div>
             <h2 className="mt-8">ECDSA next to Winternitz OTS</h2>
-            <p className="text-body">Numbers from Quantum Safe’s validators on QMS Testnet (19480). The same contracts are also live on Base Sepolia (84532) and Arbitrum Sepolia (421614). Switch networks. The account address stays per chain.</p>
+            <p className="text-body">Numbers from Quantum Safe’s validators on QMS Testnet (19480). Base Sepolia (84532) and Arbitrum Sepolia (421614) support is coming soon.</p>
           </Reveal>
           <Reveal className="vs-board">
             <div className="vs-col">
@@ -646,7 +646,7 @@ export default function LandingPage() {
           </Reveal>
           <div className="faq-list">
             {[
-              ['Is this real money?', <>No. Testnets only: QMS Testnet (19480, default), Base Sepolia (84532), and Arbitrum Sepolia (421614). Test tokens only. There is no bridge. <FaucetLink>Get them from the official faucet ↗</FaucetLink></>],
+              ['Is this real money?', <>No. Testnet only: live on QMS Testnet (19480), with Base Sepolia and Arbitrum Sepolia coming soon. Test tokens only. There is no bridge. <FaucetLink>Get them from the official faucet ↗</FaucetLink></>],
               ['Do I need a new seed phrase?', 'No. Connect the wallet you already have. After you switch to Winternitz OTS, that wallet only submits transactions. The browser seed is what authorizes sends.'],
               ['Where are the Winternitz OTS seeds?', 'In this prototype they live in browser storage so you can try the flow. Production would use a hardware enclave or a salted passphrase.'],
               ['Who pays gas?', 'Your wallet pays the outer handleOps transaction. BasicPaymaster covers inner UserOp execution from its EntryPoint deposit. Creating the account is a factory transaction paid by your wallet.'],

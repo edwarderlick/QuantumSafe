@@ -17,6 +17,7 @@ import {
   getContractAddresses,
   getPreviousGenerationByEntryPoint,
   isKnownHashValidator,
+  isChainEnabled,
   isSupportedChain,
 } from '../contracts/addresses';
 import {
@@ -271,7 +272,7 @@ export function WalletProvider({ children }) {
     usedLeaves: [],
   });
 
-  const isCorrectChain = isSupportedChain(chainId);
+  const isCorrectChain = isChainEnabled(chainId);
   const activeChainId = isCorrectChain ? Number(chainId) : DEFAULT_CHAIN_ID;
   const chainConfig = useMemo(() => getChainConfig(activeChainId), [activeChainId]);
   const contractAddresses = useMemo(() => getContractAddresses(activeChainId), [activeChainId]);
@@ -764,11 +765,11 @@ export function WalletProvider({ children }) {
   }, [legacyAccountAddress, address, activeChainId, wotsUnlocked, wotsStoreEpoch, smartAccountAddress]);
 
   const ensureSupportedChain = async (resultChainId) => {
-    if (isSupportedChain(resultChainId) || !switchChainAsync) return;
+    if (isChainEnabled(resultChainId) || !switchChainAsync) return;
     try {
       await switchChainAsync({ chainId: DEFAULT_CHAIN_ID });
     } catch (switchErr) {
-      console.warn('Network switch to a supported Quantum Safe chain failed:', switchErr);
+      console.warn('Network switch to QMS Testnet failed:', switchErr);
     }
   };
 
@@ -1279,7 +1280,11 @@ export function WalletProvider({ children }) {
   const switchToChain = async (targetId) => {
     const id = Number(targetId);
     if (!isSupportedChain(id)) {
-      throw new Error('Unsupported chain. Quantum Safe runs on QMS Testnet (19480), Base Sepolia (84532), and Arbitrum Sepolia (421614).');
+      throw new Error('Unsupported chain. Quantum Safe is currently live on QMS Testnet (19480).');
+    }
+    if (!isChainEnabled(id)) {
+      const cfg = getChainConfig(id);
+      throw new Error(`${cfg.name} is coming soon. Please use QMS Testnet (19480) for now.`);
     }
     if (!switchChainAsync) {
       throw new Error('Wallet cannot switch networks from this session.');
@@ -1298,9 +1303,9 @@ export function WalletProvider({ children }) {
   const switchToQms = () => switchToChain(QMS_CHAIN_ID);
 
   useEffect(() => {
-    if (isConnected && chainId && !isSupportedChain(chainId) && switchChainAsync) {
+    if (isConnected && chainId && !isChainEnabled(chainId) && switchChainAsync) {
       switchChainAsync({ chainId: DEFAULT_CHAIN_ID }).catch((err) => {
-        console.warn('Auto-switch to QMS Testnet (unsupported wallet chain):', err);
+        console.warn('Auto-switch to QMS Testnet (inactive or unsupported wallet chain):', err);
       });
     }
   }, [isConnected, chainId, switchChainAsync]);
@@ -1317,7 +1322,7 @@ export function WalletProvider({ children }) {
   const requireSupportedChain = () => {
     if (!isCorrectChain) {
       const err = new Error(
-        `Switch to QMS Testnet (19480), Base Sepolia (84532), or Arbitrum Sepolia (421614) first. This wallet is on chain ${chainId}.`
+        `Switch to QMS Testnet (19480) first. Base Sepolia and Arbitrum Sepolia are coming soon. This wallet is on chain ${chainId}.`
       );
       err.code = 'WRONG_NETWORK';
       throw err;

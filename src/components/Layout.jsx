@@ -4,7 +4,7 @@ import { SPRING, EASE } from '../motion';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useWallet } from '../context/WalletContext';
 import { Icon, LogoMark, BrandLockup, WalletLogo, WalletLogoRow, ChainLogo, detectInjectedWallet, BRAND_NAME } from './ui';
-import { CHAINS_CONFIG, SUPPORTED_CHAIN_IDS, getExplorerAddressUrl } from '../contracts/addresses';
+import { CHAINS_CONFIG, SUPPORTED_CHAIN_IDS, getExplorerAddressUrl, isChainEnabled } from '../contracts/addresses';
 import { guardAppPath } from '../utils/walletGates';
 
 export const GITHUB_URL = 'https://github.com/edwarderlick/QuantumSafe';
@@ -238,6 +238,7 @@ function NetworkPill({ className = '' }) {
   }, []);
 
   const pick = async (id) => {
+    if (!isChainEnabled(id)) return;
     setOpen(false);
     if (Number(id) === Number(chainId)) return;
     try {
@@ -252,21 +253,32 @@ function NetworkPill({ className = '' }) {
       {SUPPORTED_CHAIN_IDS.map((id) => {
         const c = CHAINS_CONFIG[id];
         const active = Number(chainId) === Number(id);
+        const disabled = !c.enabled || !!c.comingSoon;
         return (
           <button
             key={id}
             type="button"
             role="menuitem"
-            className={'net-menu-item' + (active ? ' active' : '')}
-            onClick={() => pick(id)}
+            disabled={disabled}
+            aria-disabled={disabled ? 'true' : undefined}
+            className={'net-menu-item' + (active ? ' active' : '') + (disabled ? ' is-disabled' : '')}
+            onClick={() => {
+              if (disabled) return;
+              pick(id);
+            }}
+            title={disabled ? `${c.name} is coming soon` : `Switch to ${c.name}`}
           >
             <ChainLogo chainId={id} size={32} />
             <span className="net-menu-copy">
               <span className="net-menu-name">
                 {c.name}
-                {c.isPrimary ? <span className="net-menu-tag">Primary</span> : <span className="net-menu-tag muted">EVM</span>}
+                {c.isPrimary ? (
+                  <span className="net-menu-tag">Primary</span>
+                ) : (
+                  <span className="net-menu-tag coming-soon">Coming soon</span>
+                )}
               </span>
-              <span className="net-menu-meta">{id} · {c.symbol}</span>
+              <span className="net-menu-meta">{disabled ? `${id} · Coming soon` : `${id} · ${c.symbol}`}</span>
             </span>
           </button>
         );
@@ -282,7 +294,7 @@ function NetworkPill({ className = '' }) {
           className="net-pill warn"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
-          title="Your wallet is on another network. Pick QMS Testnet, Base Sepolia, or Arbitrum Sepolia."
+          title="Your wallet is on another network. Switch to QMS Testnet (19480). Base Sepolia and Arbitrum Sepolia are coming soon."
         >
           <span className="dot red" /> Wrong network · Switch
         </button>
@@ -637,7 +649,7 @@ export function Footer() {
             <LogoMark size={26} /> {BRAND_NAME}
           </button>
           <p className="text-muted" style={{ margin: 0, maxWidth: 420 }}>
-            ERC-4337 smart accounts. Winternitz OTS signatures. QMS Testnet (19480), Base Sepolia (84532), and Arbitrum Sepolia (421614).
+            ERC-4337 smart accounts. Winternitz OTS signatures. Live on QMS Testnet (19480); Base Sepolia and Arbitrum Sepolia coming soon.
           </p>
           <div className="mt-8"><WalletLogoRow size={22} /></div>
           <SocialLinks className="footer-social" />

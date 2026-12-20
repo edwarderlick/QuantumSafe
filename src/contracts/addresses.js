@@ -27,6 +27,8 @@ export const CHAINS_CONFIG = {
     hashBasedValidatorDeployBlock: 157277,
     logo: '/chains/qms.png?v=2',
     isPrimary: true,
+    enabled: true,
+    comingSoon: false,
     contracts: {
       entryPoint: '0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7',
       senderCreator: '0x24dbF1A9ccf3CB4F1C4ECA6B29260B1E63a4387a',
@@ -50,6 +52,8 @@ export const CHAINS_CONFIG = {
     hashBasedValidatorDeployBlock: 73351474,
     logo: '/chains/base.png?v=2',
     isPrimary: false,
+    enabled: false,
+    comingSoon: true,
     contracts: {
       entryPoint: '0x6960D44539cb600D780D2C08199CE13809F31610',
       senderCreator: '0xD7F2FAD4A34b555933E421b4EBF75191bC5E63D2',
@@ -73,6 +77,8 @@ export const CHAINS_CONFIG = {
     hashBasedValidatorDeployBlock: 338706432,
     logo: '/chains/arbitrum.png?v=1',
     isPrimary: false,
+    enabled: false,
+    comingSoon: true,
     contracts: {
       entryPoint: '0x6960D44539cb600D780D2C08199CE13809F31610',
       senderCreator: '0xD7F2FAD4A34b555933E421b4EBF75191bC5E63D2',
@@ -86,9 +92,15 @@ export const CHAINS_CONFIG = {
 };
 
 export const SUPPORTED_CHAIN_IDS = [QMS_CHAIN_ID, BASE_SEPOLIA_CHAIN_ID, ARBITRUM_SEPOLIA_CHAIN_ID];
+export const ENABLED_CHAIN_IDS = SUPPORTED_CHAIN_IDS.filter((id) => CHAINS_CONFIG[id]?.enabled);
 
 export function isSupportedChain(chainId) {
   return SUPPORTED_CHAIN_IDS.includes(Number(chainId));
+}
+
+export function isChainEnabled(chainId) {
+  const id = Number(chainId);
+  return ENABLED_CHAIN_IDS.includes(id);
 }
 
 export function getChainConfig(chainId = DEFAULT_CHAIN_ID) {

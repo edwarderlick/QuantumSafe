@@ -548,11 +548,9 @@ export function ActionReadyBanner({ needAccount = true }) {
     return (
       <div style={{ marginBottom: 20 }}>
         <Alert tone="warn" title="Wrong network">
-          Quantum Safe runs on QMS Testnet (19480), Base Sepolia (84532), and Arbitrum Sepolia (421614). Switch before any transaction.
+          Quantum Safe is currently live on QMS Testnet (19480). Base Sepolia and Arbitrum Sepolia are coming soon. Switch before any transaction.
           <div className="row-wrap mt-8">
             <Button size="sm" onClick={switchToQms}>Switch to QMS Testnet</Button>
-            <Button size="sm" variant="secondary" onClick={() => switchToChain(84532)}>Switch to Base Sepolia</Button>
-            <Button size="sm" variant="secondary" onClick={() => switchToChain(421614)}>Switch to Arbitrum Sepolia</Button>
           </div>
         </Alert>
       </div>
