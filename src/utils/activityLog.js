@@ -71,7 +71,7 @@ function writeList(key, items) {
 }
 
 function itemId(entry) {
-  const hash = (entry.txHash || entry.userOpHash || '').toLowerCase();
+  const hash = (entry.userOpHash || entry.txHash || '').toLowerCase();
   if (hash) return hash;
   return `${entry.type || 'item'}_${entry.ts || Date.now()}_${Math.random().toString(16).slice(2)}`;
 }
@@ -107,12 +107,12 @@ export function mergeActivity(existing, incoming) {
   const byId = new Map();
   for (const item of existing || []) {
     if (!item) continue;
-    const id = item.id || itemId(item);
+    const id = item.userOpHash ? itemId(item) : item.id || itemId(item);
     byId.set(id, { ...item, id });
   }
   for (const item of incoming || []) {
     if (!item) continue;
-    const id = item.id || itemId(item);
+    const id = item.userOpHash ? itemId(item) : item.id || itemId(item);
     const prev = byId.get(id) || {};
     const localWins = prev.source === 'local' || item.source !== 'local';
     const preferred = item.source === 'local' ? item : localWins && prev.source === 'local' ? prev : item;

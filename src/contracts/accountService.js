@@ -1,4 +1,5 @@
 import { createReadCache } from '../utils/readCache.js';
+import { enrichChainUserOps } from '../utils/chainActivity.js';
 import { hashEip1271Message, isEip1271Valid, assertMessageSignature, signAndSpendMessageLeaf } from '../utils/eip1271.js';
 import { recoverMessageAddress } from 'viem';
 import { accountUsesEntryPoint, assertAccountRoute } from '../utils/accountRouting.js';
@@ -3664,7 +3665,7 @@ function parseExplorerUserOp(log, chainId, accountAddress) {
         ],
         log.data
       );
-      nonce = decoded[0] != null ? Number(decoded[0]) : undefined;
+      nonce = decoded[0] != null ? String(decoded[0]) : undefined;
       success = Boolean(decoded[1]);
       actualGasCost = decoded[2] != null ? formatEther(decoded[2]) : '';
       actualGasUsed = decoded[3] != null ? Number(decoded[3]) : undefined;
@@ -3674,7 +3675,7 @@ function parseExplorerUserOp(log, chainId, accountAddress) {
   }
   const tsRaw = log.timeStamp || log.timestamp;
   return {
-    id: (txHash || userOpHash).toLowerCase(),
+    id: (userOpHash || txHash).toLowerCase(),
     type: 'userop',
     source: 'chain',
     txHash,
@@ -3847,7 +3848,7 @@ async function fetchExplorerActivity({ accountAddress, chainId, addrs, cfg }) {
     }
   }
 
-  return mergeActivity([], items);
+  return mergeActivity([], await enrichChainUserOps({ items, client: chainCtx(chainId).client, entryPoint: addrs.entryPoint, symbol: cfg.symbol }));
 }
 
 function rpcLogChunk(chainId) {
@@ -3950,7 +3951,7 @@ export async function fetchAccountUserOps({
     const args = log.args || {};
     const txHash = log.transactionHash || '';
     return {
-      id: (txHash || args.userOpHash || '').toLowerCase(),
+      id: (args.userOpHash || txHash || '').toLowerCase(),
       type: 'userop',
       source: 'chain',
       txHash,
@@ -3958,7 +3959,7 @@ export async function fetchAccountUserOps({
       account: args.sender || accountAddress,
       chainId: Number(chainId),
       success: Boolean(args.success),
-      nonce: args.nonce != null ? Number(args.nonce) : undefined,
+      nonce: args.nonce != null ? String(args.nonce) : undefined,
       paymaster: args.paymaster || '',
       actualGasUsed: args.actualGasUsed != null ? Number(args.actualGasUsed) : undefined,
       actualGasCost: args.actualGasCost != null ? formatEther(args.actualGasCost) : '',
@@ -3967,7 +3968,8 @@ export async function fetchAccountUserOps({
     };
   });
 
-  return { items, scannedFrom: start, scannedTo: latest, source: 'rpc' };
+  const enriched = await enrichChainUserOps({ items, client, entryPoint: addrs.entryPoint, symbol: cfg.symbol });
+  return { items: enriched, scannedFrom: start, scannedTo: latest, source: 'rpc' };
 }
 
 /** EIP-1271 demo: off-chain message signing never submits a UserOperation. */

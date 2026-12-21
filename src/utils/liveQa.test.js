@@ -6,9 +6,11 @@ import { runInNewContext } from 'node:vm';
 import { build, buildSync } from 'esbuild';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { parseEther } from 'viem';
+import { encodeFunctionData, parseEther } from 'viem';
+import { EntryPointABI, QuantumSafeAccountABI } from '../contracts/abis.js';
+import { decodeNativeActivity, decodeUserOpActivity, enrichChainUserOps } from './chainActivity.js';
 import { activeSpendingKeys, ZERO_ADDRESS } from './sessionKeys.js';
-import { activityStats, normalizeActivity, ACTIVITY_TYPES } from './activityLog.js';
+import { activityStats, mergeActivity, normalizeActivity, ACTIVITY_TYPES } from './activityLog.js';
 import { createReadCache } from './readCache.js';
 import { rememberSigningExplanation, skipSigningExplanation } from './signingPreferences.js';
 
@@ -77,6 +79,102 @@ describe('live QA activity summaries', () => {
     assert.equal(row.type, 'recovery');
     assert.equal(ACTIVITY_TYPES[row.type].label, 'Recovery');
     assert.equal(ACTIVITY_TYPES[row.type].group, 'security');
+  });
+});
+
+describe('chain-synced native transfer activity', () => {
+  const account = '0x1111111111111111111111111111111111111111';
+  const recipient = '0x2222222222222222222222222222222222222222';
+  const otherRecipient = '0x3333333333333333333333333333333333333333';
+  const entryPoint = '0x4444444444444444444444444444444444444444';
+  const txHash = `0x${'ab'.repeat(32)}`;
+  const opHash = `0x${'cd'.repeat(32)}`;
+  const call = (to, amount, data = '0x') => encodeFunctionData({ abi: QuantumSafeAccountABI, functionName: 'execute', args: [to, parseEther(amount), data] });
+  const batch = (targets, amounts, datas = targets.map(() => '0x')) => encodeFunctionData({ abi: QuantumSafeAccountABI, functionName: 'executeBatch', args: [targets, amounts.map((amount) => parseEther(amount)), datas] });
+  const operation = (callData, nonce = 0n, sender = account) => ({ sender, nonce, initCode: '0x', callData, callGasLimit: 100000n, verificationGasLimit: 100000n, preVerificationGas: 21000n, maxFeePerGas: 1n, maxPriorityFeePerGas: 1n, paymasterAndData: '0x', signature: '0x' });
+  const transaction = (ops) => ({ to: entryPoint, input: encodeFunctionData({ abi: EntryPointABI, functionName: 'handleOps', args: [ops, recipient] }) });
+  const event = (patch = {}) => ({ id: txHash, txHash, userOpHash: opHash, account, nonce: '0', success: true, source: 'chain', type: 'userop', ...patch });
+  const sync = (items, tx) => enrichChainUserOps({ items, client: { getTransaction: async () => tx }, entryPoint, symbol: 'QMS' });
+
+  it('counts a native execute synced without local storage and preserves exact wei precision', async () => {
+    const items = mergeActivity([], await sync([event()], transaction([operation(call(recipient, '1.000000000000000001'))])));
+    assert.equal(items.length, 1);
+    assert.equal(items[0].type, 'send');
+    assert.equal(items[0].amount, '1.000000000000000001');
+    assert.equal(items[0].to, recipient);
+    assert.equal(items[0].symbol, 'QMS');
+    assert.equal(activityStats(items).sends, 1);
+    assert.equal(activityStats(items).volume, 1);
+  });
+
+  it('counts a three-recipient executeBatch once with all recipients and native totals', async () => {
+    const targets = [recipient, otherRecipient, entryPoint];
+    const items = mergeActivity([], await sync([event()], transaction([operation(batch(targets, ['0.1', '0.2', '0.05']))])));
+    assert.equal(items[0].type, 'batch');
+    assert.deepEqual(items[0].batch.rows.map((row) => row.recipient), targets);
+    assert.deepEqual(items[0].batch.rows.map((row) => row.amount), ['0.1', '0.2', '0.05']);
+    assert.equal(items[0].batch.totals[0].amount, '0.35');
+    assert.equal(activityStats(items).sends, 1);
+    assert.ok(Math.abs(activityStats(items).volume - 0.35) < 1e-12);
+  });
+
+  it('matches by sender and exact nonce, retaining multiple UserOps in one transaction', async () => {
+    const nonce = 9007199254740993n;
+    const events = [event({ nonce: String(nonce) }), event({ nonce: String(nonce + 1n), userOpHash: `0x${'ef'.repeat(32)}` })];
+    const tx = transaction([operation(call(entryPoint, '50'), nonce, otherRecipient), operation(call(recipient, '0.1'), nonce), operation(call(otherRecipient, '0.2'), nonce + 1n)]);
+    let reads = 0;
+    const incoming = await enrichChainUserOps({ items: events, client: { getTransaction: async () => { reads++; return tx; } }, entryPoint, symbol: 'QMS' });
+    assert.equal(reads, 1);
+    const firstSync = mergeActivity([], incoming);
+    const repeatedSync = mergeActivity(firstSync, incoming);
+    assert.equal(repeatedSync.length, 2);
+    assert.equal(activityStats(repeatedSync).sends, 2);
+    assert.ok(Math.abs(activityStats(repeatedSync).volume - 0.3) < 1e-12);
+    assert.equal(decodeUserOpActivity(event({ nonce: Number(nonce) }), tx, entryPoint, 'QMS').type, 'userop');
+  });
+
+  it('upgrades existing generic event rows and merges local metadata without duplicates', async () => {
+    const generic = event();
+    const incoming = await sync([generic], transaction([operation(call(recipient, '0.4'))]));
+    const merged = mergeActivity([{ ...generic, source: 'local', note: 'My transfer' }], incoming);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].type, 'send');
+    assert.equal(merged[0].note, 'My transfer');
+    assert.equal(activityStats(merged).volume, 0.4);
+  });
+
+  it('does not double-count explorer internal transfer traces for decoded batches', async () => {
+    const items = await sync([event(), { id: txHash, txHash, type: 'send', source: 'chain', amount: '0.1', to: recipient }], transaction([operation(batch([recipient, otherRecipient], ['0.1', '0.2']))]));
+    const merged = mergeActivity([], items);
+    assert.equal(merged.length, 1);
+    assert.equal(activityStats(merged).sends, 1);
+    assert.ok(Math.abs(activityStats(merged).volume - 0.3) < 1e-12);
+  });
+
+  it('counts only plain native legs in a mixed batch and identifies partial metadata', () => {
+    const metadata = decodeNativeActivity(batch([recipient, otherRecipient], ['0.2', '5'], ['0x', '0x1234']), 'QMS');
+    assert.equal(metadata.batch.rows.length, 1);
+    assert.equal(metadata.batch.totals[0].amount, '0.2');
+    assert.match(metadata.note, /other batch calls/);
+    assert.equal(activityStats([{ ...metadata, success: true }]).volume, 0.2);
+  });
+
+  it('leaves reverted, unconfirmed, malformed and non-transfer operations out of send counters', () => {
+    const tx = transaction([operation(call(recipient, '5'))]);
+    for (const item of [event({ success: false }), event({ unconfirmed: true }), event({ nonce: '1' }), event({ account: otherRecipient })]) {
+      assert.equal(decodeUserOpActivity(item, tx, entryPoint, 'QMS').type, 'userop');
+    }
+    assert.equal(decodeUserOpActivity(event(), { ...tx, to: otherRecipient }, entryPoint, 'QMS').type, 'userop');
+    assert.equal(decodeNativeActivity('0x1234', 'QMS'), null);
+    assert.equal(decodeNativeActivity(call(recipient, '0'), 'QMS'), null);
+    assert.equal(decodeNativeActivity(call(recipient, '1', '0x1234'), 'QMS'), null);
+    assert.equal(decodeNativeActivity(batch([recipient], ['1', '2']), 'QMS'), null);
+  });
+
+  it('preserves generic event rows when the transaction RPC is unavailable', async () => {
+    const items = await enrichChainUserOps({ items: [event()], client: { getTransaction: async () => { throw new Error('RPC unavailable'); } }, entryPoint, symbol: 'QMS' });
+    assert.equal(items[0].type, 'userop');
+    assert.equal(activityStats(items).sends, 0);
   });
 });
 
