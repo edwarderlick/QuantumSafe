@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { formatEther, parseEther } from 'viem';
 import { useWallet } from '../context/WalletContext';
 import { AddressCopy, Alert, Badge, Button } from './ui';
@@ -7,6 +7,7 @@ import ActionTxModal from './ActionTxModal';
 import { useTxStages } from '../motion';
 import { isCanceledByUser } from '../utils/userErrors';
 import { validateSessionPolicy, ZERO_ADDRESS } from '../utils/sessionKeys';
+import { createSessionKeyAndRefresh } from '../utils/securityUi.js';
 
 export default function SessionKeysCard() {
   const wallet = useWallet();
@@ -19,6 +20,9 @@ export default function SessionKeysCard() {
   const [confirm, setConfirm] = useState(null);
   const [modal, setModal] = useState({ open: false, status: 'idle' });
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  const scope = `${activeChainId}:${smartAccountAddress}`;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
   const stage = useTxStages(modal.status === 'pending', 3, [1400, 3200]);
   useEffect(() => {
     setConfirm(null); setModal({ open: false, status: 'idle' }); setError('');
@@ -39,14 +43,20 @@ export default function SessionKeysCard() {
 
   const run = async () => {
     const action = confirm;
+    if (!action) return;
+    const actionScope = scopeRef.current;
     setConfirm(null);
     setModal({ open: true, status: 'pending', kind: action.kind });
     try {
-      const result = action.kind === 'create' ? await wallet.createSessionKeyAction(action.policy)
+      const result = action.kind === 'create' ? await createSessionKeyAndRefresh(wallet, action.policy, () => {
+        if (scopeRef.current !== actionScope) return;
+        setPerTx(''); setTotal(''); setHours(''); setTarget('');
+      })
         : action.kind === 'revoke' ? await wallet.revokeSessionKeyAction(action.keyAddress)
         : await wallet.clearSessionKeyLocallyAction(action.keyAddress);
-      setModal({ open: true, status: 'success', kind: action.kind, result });
+      if (scopeRef.current === actionScope) setModal({ open: true, status: 'success', kind: action.kind, result });
     } catch (err) {
+      if (scopeRef.current !== actionScope) return;
       if (isCanceledByUser(err)) setModal({ open: false, status: 'idle' });
       else setModal({ open: true, status: 'error', kind: action.kind, error: err });
     }
@@ -63,15 +73,16 @@ export default function SessionKeysCard() {
         <>
           <form onSubmit={prepare} className="stack-sm mt-16">
             <div className="grid grid-2">
-              <label>Per-transfer limit ({nativeSymbol})<input className="input" inputMode="decimal" value={perTx} onChange={(e) => setPerTx(e.target.value)} required /></label>
-              <label>Total budget ({nativeSymbol})<input className="input" inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} required /></label>
-              <label>Duration (hours, up to 720)<input className="input" type="number" min="0.0167" max="720" step="any" value={hours} onChange={(e) => setHours(e.target.value)} required /></label>
+              <label>Per-transfer limit ({nativeSymbol})<input className="input" inputMode="decimal" value={perTx} placeholder="0.01" onChange={(e) => setPerTx(e.target.value)} required /></label>
+              <label>Total budget ({nativeSymbol})<input className="input" inputMode="decimal" value={total} placeholder="0.05" onChange={(e) => setTotal(e.target.value)} required /></label>
+              <label>Duration (hours, up to 720)<input className="input" type="number" min="0.0167" max="720" step="any" value={hours} placeholder="1" onChange={(e) => setHours(e.target.value)} required /></label>
               <label>Optional recipient<input className="input" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="0x… or any non-self recipient" /></label>
             </div>
             {error && <Alert tone="error">{error}</Alert>}
             <Button type="submit" disabled={!isCorrectChain || isActionLoading || modal.status === 'pending'}>Create spending key</Button>
           </form>
           <div className="stack-sm mt-16">
+            {modal.result?.sessionRefreshFailed && <Alert tone="info">The key was authorized. Refresh the list to load its latest status.<Button size="sm" variant="secondary" onClick={() => wallet.refreshSessionKeysAction()}>Refresh list</Button></Alert>}
             {sessionKeys.length === 0 && <p className="text-muted">No session keys recorded in this browser.</p>}
             {sessionKeys.map((session) => {
               const status = session.readError ? 'Could not read on-chain state' : !session.active ? (session.validUntil ? 'Revoked' : 'Not authorized') : now > session.validUntil ? 'Expired' : now < session.validAfter ? 'Scheduled' : 'Active';

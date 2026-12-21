@@ -52,6 +52,13 @@ const ACCOUNT_A = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const ACCOUNT_B = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
 describe('ERC-20 token helpers', () => {
+  it('rejects excess precision rather than rounding single-send amounts', () => {
+    assert.throws(() => parseTokenAmount('1.0000001', 6), /precision/);
+    assert.throws(() => parseTokenAmount('0.0000000000000000001', 18), /precision/);
+    assert.throws(() => parseTokenAmount('1.1', 0), /precision/);
+    assert.throws(() => parseTokenAmount('1e2', 18), /precision/);
+    assert.equal(parseTokenAmount(' .5 ', 6), 500000n);
+  });
   beforeEach(() => {
     setTokenStorage(new MemoryStorage());
   });

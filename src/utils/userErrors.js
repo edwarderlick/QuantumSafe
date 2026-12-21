@@ -22,6 +22,15 @@ export function humanizeUserError(err) {
 
   const hit = (re) => re.test(blob);
 
+  if (code === 'ACCOUNT_ENTRYPOINT_MISMATCH' || hit(/QuantumSafeAccount: only EntryPoint/)) {
+    return {
+      title: 'Move funds from your old account',
+      message: 'This account uses the previous wallet deployment.',
+      next: 'Open Create account and use Move all funds to transfer its balance to your new account.',
+      raw,
+    };
+  }
+
   if (code === 'NOT_CONNECTED') {
     return { title: 'Connect your wallet', message: 'This step needs a connected wallet.', next: 'Connect, then try again.', raw };
   }

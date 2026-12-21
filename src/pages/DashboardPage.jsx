@@ -1,3 +1,4 @@
+import { mustCreateFirst } from '../utils/walletGates.js';
 import { usesWots, validatorLabel } from '../utils/hybridValidator.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -39,6 +40,7 @@ export default function DashboardPage() {
     reseedKeyAction,
     openModal,
     isAccountDeployed,
+    isV2Account,
     smartAccountBalance,
     paymasterDeposit,
     stuckFallback,
@@ -67,7 +69,7 @@ export default function DashboardPage() {
 
   const isPq = usesWots(activeValidator);
   const sigPct = Math.max(0, Math.min(100, (Number(signaturesLeft) / 16) * 100));
-  const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
+  const mustCreate = mustCreateFirst({ isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed });
 
   const { startReseed, reseedBusy, ReseedModals } = useReseedFlow({
     onSuccess: (res) => {
@@ -232,8 +234,8 @@ export default function DashboardPage() {
               <StaggerItem className="card dash-balance wallet-hero">
                 <div className="card-title">
                   <span className="label">Smart account balance</span>
-                  <Badge tone={isConnected && isFactoryAccountDeployed ? 'green' : ''} dot={isConnected && isFactoryAccountDeployed ? '' : 'grey'}>
-                    {isConnected ? (isFactoryAccountDeployed ? 'Account live' : 'Not deployed yet') : 'Not connected'}
+                  <Badge tone={isConnected && !mustCreate ? 'green' : ''} dot={isConnected && !mustCreate ? '' : 'grey'}>
+                    {isConnected ? (!mustCreate ? 'Account live' : 'Not deployed yet') : 'Not connected'}
                   </Badge>
                 </div>
                 <div className="stat-value">

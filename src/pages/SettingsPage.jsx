@@ -2,6 +2,7 @@ import Eip1271Card from '../components/Eip1271Card';
 import PasskeyVaultControls from '../components/PasskeyVaultControls';
 import SessionKeysCard from '../components/SessionKeysCard';
 import { usesWots, validatorLabel } from '../utils/hybridValidator.js';
+import { keyHealthAction, mustCreateSecurityAccount } from '../utils/securityUi.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { isAddress } from 'viem';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -94,13 +95,16 @@ export default function SettingsPage() {
     isPaymasterSponsored,
     wotsLedgerDamaged,
     isV2Account,
+    pendingValidatorSwitch,
     accountVersion,
     recoveryState,
     generateRecoveryBackupAction,
     commitRecoveryRootAction,
     recoverPqRootAction,
   } = wallet;
-  const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
+  const securityState = { isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed, activeValidator, pendingValidatorSwitch };
+  const mustCreate = mustCreateSecurityAccount(securityState);
+  const keyAction = keyHealthAction(securityState);
   const symbol = nativeSymbol || chainConfig.symbol;
 
   const [reseed, setReseed] = useState({ status: 'idle' });
@@ -285,7 +289,7 @@ export default function SettingsPage() {
           <section id="settings-panel-security" className="settings-panel" role="tabpanel" aria-labelledby="settings-tab-security" data-settings-tab="security" hidden={settingsTab !== 'security'} tabIndex={0}>
             <WotsBurnNote showMessages />
             <WotsRotationPrompt loading={reseedBusy || reseed.status === 'pending'} onReseed={handleReseed} />
-          <Stagger onMount className="grid" stagger={0.1}>
+          <Stagger onMount className="settings-card-grid" stagger={0.1}>
             {/* Key health */}
             <StaggerItem className={'card dash-security' + (isPq ? '' : ' is-classic')}>
               <div className="card-title">
@@ -332,15 +336,19 @@ export default function SettingsPage() {
                   loading={reseedBusy || reseed.status === 'pending'}
                   disabled={reseedBusy || reseed.status === 'pending'}
                   onClick={
-                    mustCreate
+                    keyAction === 'create'
                       ? () => navigate('/create-account')
-                      : isPq
+                      : keyAction === 'pending'
+                      ? () => navigate('/validator-switch')
+                      : keyAction === 'reseed'
                       ? handleReseed
                       : () => navigate('/validator-switch')
                   }
                 >
-                  {mustCreate
+                  {keyAction === 'create'
                     ? 'Create your smart account first'
+                    : keyAction === 'pending'
+                    ? 'Pending 24h switch · View status'
                     : !isPq
                     ? 'Enable quantum-safe signing'
                     : reseed.status === 'pending'
@@ -370,8 +378,7 @@ export default function SettingsPage() {
               )}
             </StaggerItem>
 
-          </Stagger>
-          <div className="card mt-24" id="wots-backup">
+          <div className="card" id="wots-backup">
             <div className="card-title">
               <h3>Backup &amp; restore</h3>
               {wotsUnlocked ? <Badge tone="green" dot="">Unlocked</Badge> : <Badge tone="amber" dot="amber">Locked</Badge>}
@@ -686,8 +693,8 @@ export default function SettingsPage() {
             ) : null}
           </div>
 
-          <details className="settings-details mt-24"><summary>Saved recipients</summary>
-          <div className="card mt-24">
+          <details className="settings-details settings-grid-wide"><summary>Saved recipients</summary>
+          <div className="card">
             <div className="card-title">
               <h3>Address book</h3>
               <Badge>{contacts.length} saved</Badge>
@@ -816,8 +823,8 @@ export default function SettingsPage() {
           </div>
 
           </details>
-          <details className="settings-details mt-24"><summary>Check key records (advanced)</summary>
-          <div className="card mt-24" id="pq-verify">
+          <details className="settings-details settings-grid-wide"><summary>Check key records (advanced)</summary>
+          <div className="card" id="pq-verify">
             <div className="card-title">
               <h3>Check key records</h3>
               {pqCheck.data?.comparison ? (
@@ -989,10 +996,12 @@ export default function SettingsPage() {
           </div>
 
           </details>
+          </Stagger>
           </section>
           <section id="settings-panel-permissions" className="settings-panel" role="tabpanel" aria-labelledby="settings-tab-permissions" data-settings-tab="permissions" hidden={settingsTab !== 'permissions'} tabIndex={0}>
+          <div className="settings-card-grid">
             <SessionKeysCard />
-          <div className="card mt-24" id="pq-recovery">
+          <div className="card" id="pq-recovery">
             <div className="card-title">
               <h3>Emergency recovery</h3>
               {!recoveryState?.supported ? (
@@ -1276,10 +1285,11 @@ export default function SettingsPage() {
             )}
           </div>
 
+          </div>
           </section>
           <section id="settings-panel-developer" className="settings-panel" role="tabpanel" aria-labelledby="settings-tab-developer" data-settings-tab="developer" hidden={settingsTab !== 'developer'} tabIndex={0}>
+          <Stagger onMount className="settings-card-grid" stagger={0.1}>
             <Eip1271Card />
-          <Stagger onMount className="grid" stagger={0.1}>
             {/* Paymaster */}
             <StaggerItem className="card dash-pay">
               <div className="card-title">
@@ -1379,9 +1389,8 @@ export default function SettingsPage() {
             </StaggerItem>
 
 
-          </Stagger>
           {/* Account */}
-          <div className="card mt-24">
+          <div className="card">
             <div className="card-title">
               <h3>Account details</h3>
               <button type="button" className="link-btn text-sm" onClick={() => navigate(mustCreate ? '/create-account' : '/validator-switch')}>Change security →</button>
@@ -1451,7 +1460,7 @@ export default function SettingsPage() {
             </details>
           </div>
 
-          <div className="card mt-24">
+          <div className="card">
             <div className="card-title">
               <h3>Testnet prototype</h3>
               <Badge>Honest limits</Badge>
@@ -1468,6 +1477,7 @@ export default function SettingsPage() {
               ) : null}
             </div>
           </div>
+          </Stagger>
           </section>
         </div>
       </div>

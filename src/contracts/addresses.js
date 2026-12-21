@@ -2,10 +2,9 @@
  * QuantumSafe deployed contracts, keyed by chain.
  * QMS Testnet (19480) is the default flagship network.
  *
- * Live security-fix deploy (CHAINS_CONFIG): paymaster caps, SenderCreator lock,
- * HashBasedValidator usedRoots, EntryPoint reentrancy guard.
- * PREVIOUS_GENERATION_CATALOG keeps first-generation, Finding 1 / 4, and Finding 5 / EIP-1271
- * so Move all funds can still find those accounts.
+ * QMS uses v2: Hybrid, Session Keys, Batch Sends, Timelock, and Recovery Leaves.
+ * L2 deployments remain unchanged and disabled. PREVIOUS_GENERATION_CATALOG
+ * retains every retired suite, including QMS v1, for Move all funds migration.
  */
 
 export const QMS_CHAIN_ID = 19480;
@@ -24,20 +23,20 @@ export const CHAINS_CONFIG = {
     explorerName: 'QMSScan',
     faucetUrl: 'https://faucet.testnet.qms.finance',
     explorerApiUrl: 'https://testnet.qmsscan.io/api',
-    hashBasedValidatorDeployBlock: 157277,
+    hashBasedValidatorDeployBlock: 182588,
     logo: '/chains/qms.png?v=2',
     isPrimary: true,
     enabled: true,
     comingSoon: false,
     contracts: {
-      entryPoint: '0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7',
-      senderCreator: '0x24dbF1A9ccf3CB4F1C4ECA6B29260B1E63a4387a',
-      ecdsaValidator: '0x0f7a6FFdcb91a37bE61FE82a0915F9D9B066EBAD',
-      hashBasedValidator: '0x8A7f64a8f3a9D78B06f1359bf1Bc43504FFB4Ad9',
-      hybridValidator: import.meta.env?.VITE_QMS_HYBRID_VALIDATOR || null,
-      basicPaymaster: '0xbE1fdA73Da8938b06f490EB208c80C82e000cAB2',
-      accountFactory: '0x04c55d9EaB127210B284D278449f45510776E35b',
-      sampleAccount: '0x764f31dFb1fDF2e8984a121c8ffF17dE6e3C3FDb',
+      entryPoint: '0x03afbAee23525d3eC11790912ef3C05f41DB7fae',
+      senderCreator: '0xA41aBE550085d5fA6FC45786F5151B4733bD6e27',
+      ecdsaValidator: '0xF8A81767e52DFdBfA96F2e89628b6068a7996567',
+      hashBasedValidator: '0x4540148D88a1D7dB5811824b05d4d10132bf406D',
+      hybridValidator: import.meta.env?.VITE_QMS_HYBRID_VALIDATOR || '0xB24f55907aa5A43e772B1Ea0d3955c802767adE5',
+      basicPaymaster: '0x027985143467e4B5b9A5F808E98Dea80c14eA5d0',
+      accountFactory: '0x251E9521bE6B4A42A8F424a0778e13f85FE9FB1E',
+      sampleAccount: '0xDffd04eD14cB4BAa7AF653a7dCED05615cE03af3',
     },
   },
   [BASE_SEPOLIA_CHAIN_ID]: {
@@ -204,11 +203,24 @@ export const FINDING_5_GENERATION = {
   },
 };
 
+/** Retired QMS v1 security-fix deployment; retained for account sweeps. */
+export const RETIRED_QMS_V1_CONTRACTS = {
+  entryPoint: '0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7',
+  senderCreator: '0x24dbF1A9ccf3CB4F1C4ECA6B29260B1E63a4387a',
+  ecdsaValidator: '0x0f7a6FFdcb91a37bE61FE82a0915F9D9B066EBAD',
+  hashBasedValidator: '0x8A7f64a8f3a9D78B06f1359bf1Bc43504FFB4Ad9',
+  hybridValidator: null,
+  basicPaymaster: '0xbE1fdA73Da8938b06f490EB208c80C82e000cAB2',
+  accountFactory: '0x04c55d9EaB127210B284D278449f45510776E35b',
+  sampleAccount: '0x764f31dFb1fDF2e8984a121c8ffF17dE6e3C3FDb',
+};
+
 export const PREVIOUS_GENERATION_CATALOG = {
   [QMS_CHAIN_ID]: [
     FIRST_GENERATION_CONTRACTS,
     FINDING_1_4_GENERATION[QMS_CHAIN_ID],
     FINDING_5_GENERATION[QMS_CHAIN_ID],
+    RETIRED_QMS_V1_CONTRACTS,
   ],
   [BASE_SEPOLIA_CHAIN_ID]: [
     FIRST_GENERATION_CONTRACTS,

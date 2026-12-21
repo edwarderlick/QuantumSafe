@@ -3,6 +3,12 @@ import { describe, it } from 'node:test';
 import { humanizeUserError } from './userErrors.js';
 
 describe('humanizeUserError', () => {
+  it('explains a retired-account routing failure even when marked as a missing UserOp', () => {
+    const err = new Error('execution reverted: QuantumSafeAccount: only EntryPoint');
+    err.isUserOpMissing = true;
+    assert.equal(humanizeUserError(err).title, 'Move funds from your old account');
+    assert.match(humanizeUserError({ code: 'ACCOUNT_ENTRYPOINT_MISMATCH' }).next, /Move all funds/);
+  });
   it('treats a mined handleOps with missing UserOp prefund as a gas deposit, not a lost transfer', () => {
     const err = new Error(
       'The smart account could not pre-fund the EntryPoint. Deposit native tokens into the smart account first. Tx: 0xabc'

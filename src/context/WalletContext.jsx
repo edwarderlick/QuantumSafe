@@ -547,10 +547,12 @@ export function WalletProvider({ children }) {
         if (legacyAddr && legacyAddr.toLowerCase() === targetAcct.toLowerCase()) legacyAddr = '';
         if (legacyAddr) writePref('quantumsafe_legacy_account', address, activeChainId, legacyAddr);
       } else if (storedIsLegacy) {
-        targetAcct = storedAcct;
-        deployed = true;
+        // Keep retired accounts exclusively in migration state.
+        targetAcct = predictedNew || '';
+        deployed = false;
         legacyAddr = storedAcct;
         writePref('quantumsafe_legacy_account', address, activeChainId, storedAcct);
+        if (targetAcct) writePref('quantumsafe_smart_account', address, activeChainId, targetAcct);
       } else {
         const resolved = await resolveSmartAccount({
           ownerAddress: address,
@@ -1391,6 +1393,11 @@ export function WalletProvider({ children }) {
   const requireLiveAccount = () => {
     requireWallet();
     requireSupportedChain();
+    if (isAccountStateLoading || accountStateReadyKeyRef.current !== `${address}:${activeChainId}`) {
+      const err = new Error('Your account is still being checked. Wait a moment before trying again.');
+      err.code = 'ACCOUNT_STATE_LOADING';
+      throw err;
+    }
     if (!isAccountDeployed) {
       const err = new Error('Create your smart account first. This action needs a live ERC-4337 account.');
       err.code = 'ACCOUNT_NOT_DEPLOYED';
@@ -2607,6 +2614,7 @@ export function WalletProvider({ children }) {
       guardPath: (path) => guardAppPath(path, {
         isConnected: !!(isConnected && address),
         isAccountDeployed,
+        isV2Account,
         needsMigration,
         isFactoryAccountDeployed,
       }),
@@ -2685,6 +2693,7 @@ export function WalletProvider({ children }) {
       nextSetupPath: getNextSetupPath({
         isConnected: !!(isConnected && address),
         isAccountDeployed,
+        isV2Account,
         activeValidator,
         needsMigration,
         isFactoryAccountDeployed,

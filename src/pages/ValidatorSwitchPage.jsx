@@ -14,6 +14,8 @@ import PendingUserOpBanner from '../components/PendingUserOpBanner';
 import ActionTxModal from '../components/ActionTxModal';
 import { useReseedFlow } from '../components/ReseedFlow';
 import { getTimelockStatus } from '../utils/v2Account';
+import { mustCreateSecurityAccount } from '../utils/securityUi.js';
+import PendingSwitchDisclosure from '../components/PendingSwitchDisclosure.js';
 
 export default function ValidatorSwitchPage() {
   const navigate = useNavigate();
@@ -64,6 +66,8 @@ export default function ValidatorSwitchPage() {
   const [pendingModalOpen, setPendingModalOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const timelock = getTimelockStatus(pendingValidatorSwitch, nowMs);
+  const mustCreate = mustCreateSecurityAccount({ isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed });
+  const hasPendingSwitch = isV2Account && timelock.active;
 
   useEffect(() => {
     if (!pendingValidatorSwitch) return undefined;
@@ -92,7 +96,7 @@ export default function ValidatorSwitchPage() {
     if (
       isConnected &&
       isCorrectChain &&
-      (!isAccountDeployed || (needsMigration && !isFactoryAccountDeployed))
+      mustCreate
     ) {
       navigate(nextSetupPath || '/create-account', { replace: true });
     }
@@ -103,6 +107,7 @@ export default function ValidatorSwitchPage() {
     needsMigration,
     isFactoryAccountDeployed,
     isAccountStateLoading,
+    mustCreate,
     navigate,
     nextSetupPath,
   ]);
@@ -113,7 +118,6 @@ export default function ValidatorSwitchPage() {
 
   const isCurrentPq = usesWots(activeValidator);
   const sameScheme = scheme === activeValidator;
-  const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
   const showSwitcher = isCurrentPq || showEngineSwitcher || hybridEnabled;
 
   useEffect(() => {
@@ -348,7 +352,7 @@ export default function ValidatorSwitchPage() {
               </Alert>
             </div>
           ) : null}
-          {isV2Account && timelock.active ? (
+          {hasPendingSwitch ? (
             <div className="card mb-24" id="pending-validator-switch-card">
               <div className="card-title">
                 <h3>Pending 24-hour validator switch</h3>
@@ -442,6 +446,7 @@ export default function ValidatorSwitchPage() {
               </Alert>
             </div>
           ) : null}
+          <PendingSwitchDisclosure pending={hasPendingSwitch} scope={`${chainConfig.chainId}:${wallet.smartAccountAddress}:${pendingValidatorSwitch?.newValidator}:${pendingValidatorSwitch?.initDataHash}:${pendingValidatorSwitch?.executeAfter}`}>
           <div className="page-head row between" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <div>
               <div className="eyebrow">{isCurrentPq ? 'Step 3 of 4 · Winternitz OTS' : 'Step 3 of 4 · Turn on Winternitz OTS'}</div>
@@ -803,7 +808,7 @@ export default function ValidatorSwitchPage() {
               </div>
             </div>
 
-            <div className="card">
+            <div className="card validator-gas-card">
               <h3>Gas comparison</h3>
               <p className="text-muted mt-0">Quantum-safe checks cost more gas because they run hash chains on-chain.</p>
               <div className="kv">
@@ -820,6 +825,7 @@ export default function ValidatorSwitchPage() {
             </div>
           </StaggerItem>
           </Stagger>
+          </PendingSwitchDisclosure>
         </div>
       </div>
 

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeAbiParameters, keccak256 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { getContractAddresses, QMS_CHAIN_ID } from '../contracts/addresses.js';
+import { getContractAddresses, getPreviousGenerationByEntryPoint, QMS_CHAIN_ID } from '../contracts/addresses.js';
 import { comparePqState } from './pqState.js';
 import { normalizePendingValidatorSwitch, verifyInitDataMatchesHash } from './v2Account.js';
 import { getNextSetupPath, getNextSetupIndex } from './walletGates.js';
@@ -69,12 +69,16 @@ describe('Hybrid validator format and compatibility', () => {
       assert.throws(() => validatorSwitchConfig('hybrid', config, owner, root), /v2 deploy/);
     }
   });
-  it('keeps the live QMS v1 addresses and no default Hybrid deployment', () => {
+  it('keeps retired QMS v1 validators while enabling Hybrid on the active v2 deployment', () => {
+    const retired = getPreviousGenerationByEntryPoint('0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7', QMS_CHAIN_ID);
+    assert.equal(retired.hybridValidator, null);
+    assert.equal(retired.entryPoint, '0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7');
+    assert.equal(retired.ecdsaValidator, '0x0f7a6FFdcb91a37bE61FE82a0915F9D9B066EBAD');
+    assert.equal(retired.hashBasedValidator, '0x8A7f64a8f3a9D78B06f1359bf1Bc43504FFB4Ad9');
+    assert.equal(hybridAvailable(retired), false);
     const live = getContractAddresses(QMS_CHAIN_ID);
-    assert.equal(live.hybridValidator, null);
-    assert.equal(live.entryPoint, '0x4DC22AdFc2DCe434025218DEB14C88C01821C7a7');
-    assert.equal(live.ecdsaValidator, '0x0f7a6FFdcb91a37bE61FE82a0915F9D9B066EBAD');
-    assert.equal(live.hashBasedValidator, '0x8A7f64a8f3a9D78B06f1359bf1Bc43504FFB4Ad9');
+    assert.equal(hybridAvailable(live), true);
+    assert.equal(detectValidatorMode(live.hybridValidator, live), 'hybrid');
   });
   it('encodes Hybrid init as exactly owner plus Merkle root', () => {
     const config = validatorSwitchConfig('hybrid', addresses, owner, root);

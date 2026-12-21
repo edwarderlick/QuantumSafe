@@ -2,7 +2,7 @@ import { usesWots } from '../utils/hybridValidator.js';
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWallet } from '../context/WalletContext';
-import { guardAppPath, getNextSetupIndex } from '../utils/walletGates';
+import { guardAppPath, getNextSetupIndex, mustCreateFirst } from '../utils/walletGates';
 import { LayoutGroup, motion } from 'framer-motion';
 import { EASE, useTxStages } from '../motion';
 import { QMS_FAUCET_URL, getChainConfig, getExplorerTxUrl } from '../contracts/addresses';
@@ -391,14 +391,15 @@ export function SetupStepper({ current, onGo }) {
   const {
     isConnected,
     isAccountDeployed,
+    isV2Account,
     activeValidator,
     needsMigration,
     isFactoryAccountDeployed,
-    legacyAccountAddress,
   } = useWallet();
   const next = getNextSetupIndex({
     isConnected,
     isAccountDeployed,
+    isV2Account,
     activeValidator,
     needsMigration,
     isFactoryAccountDeployed,
@@ -407,11 +408,12 @@ export function SetupStepper({ current, onGo }) {
     onGo?.(guardAppPath(path, {
       isConnected,
       isAccountDeployed,
+      isV2Account,
       needsMigration,
       isFactoryAccountDeployed,
     }));
   };
-  const createDone = isConnected && (isFactoryAccountDeployed || (!legacyAccountAddress && isAccountDeployed));
+  const createDone = isConnected && !mustCreateFirst({ isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed });
   return (
     <Stepper
       current={current || next}
@@ -535,8 +537,8 @@ export function FundsWaitingBanner() {
 /** Blocks a page that needs a connected wallet, a supported chain, and (optionally) a live smart account. */
 export function ActionReadyBanner({ needAccount = true }) {
   const navigate = useNavigate();
-  const { isConnected, isCorrectChain, isAccountDeployed, needsMigration, isFactoryAccountDeployed, openModal, switchToQms, switchToChain } = useWallet();
-  const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
+  const { isConnected, isCorrectChain, isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed, openModal, switchToQms, switchToChain } = useWallet();
+  const mustCreate = mustCreateFirst({ isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed });
 
   if (!isConnected) {
     return (

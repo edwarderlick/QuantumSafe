@@ -432,11 +432,12 @@ export function NavBar() {
   const [mobileSection, setMobileSection] = useState(null);
   const location = useLocation();
   const navigate = useNavigate();
-  const { chainConfig, isConnected, isAccountDeployed, needsMigration, isFactoryAccountDeployed } = useWallet();
+  const { chainConfig, isConnected, isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed } = useWallet();
   const MENUS = getMenus(chainConfig);
   const gate = (target) => guardAppPath(target, {
     isConnected,
     isAccountDeployed,
+    isV2Account,
     needsMigration,
     isFactoryAccountDeployed,
   });
@@ -634,10 +635,11 @@ export function NavBar() {
 export function Footer() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { chainConfig, isConnected, isAccountDeployed, needsMigration, isFactoryAccountDeployed } = useWallet();
+  const { chainConfig, isConnected, isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed } = useWallet();
   const gate = (target) => guardAppPath(target, {
     isConnected,
     isAccountDeployed,
+    isV2Account,
     needsMigration,
     isFactoryAccountDeployed,
   });

@@ -1,3 +1,4 @@
+import { mustCreateFirst } from '../utils/walletGates.js';
 import { usesWots } from '../utils/hybridValidator.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -16,6 +17,7 @@ export function useReseedFlow({ onSuccess, onError, onBlocked } = {}) {
     isConnected,
     openModal,
     isAccountDeployed,
+    isV2Account,
     needsMigration,
     isFactoryAccountDeployed,
     activeValidator,
@@ -37,7 +39,7 @@ export function useReseedFlow({ onSuccess, onError, onBlocked } = {}) {
 
   useEffect(() => () => clearTimer(), []);
 
-  const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
+  const mustCreate = mustCreateFirst({ isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed });
   const nextBatchGuess = Number(keyBatch || 1) + 1;
 
   const startReseed = () => {

@@ -22,6 +22,7 @@ export function pathNameOf(target) {
 export function guardAppPath(target, {
   isConnected,
   isAccountDeployed,
+  isV2Account,
   needsMigration,
   isFactoryAccountDeployed,
 } = {}) {
@@ -30,27 +31,27 @@ export function guardAppPath(target, {
   const pathname = pathNameOf(target);
   if (!LIVE_ACCOUNT_PATHS.has(pathname)) return target;
   if (!isConnected) return '/connect-wallet';
-  if (!isAccountDeployed) return '/create-account';
-  if (needsMigration && !isFactoryAccountDeployed) return '/create-account';
+  if (mustCreateFirst({ isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed })) return '/create-account';
   return target;
 }
 
-export function mustCreateFirst({ isAccountDeployed, needsMigration, isFactoryAccountDeployed } = {}) {
+export function mustCreateFirst({ isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed } = {}) {
   if (!isAccountDeployed) return true;
-  if (needsMigration && !isFactoryAccountDeployed) return true;
-  return false;
+  if (isV2Account || isFactoryAccountDeployed) return false;
+  return Boolean(needsMigration);
 }
 
 /** Next incomplete setup step: Connect → Create → Turn on Winternitz OTS → Send. */
 export function getNextSetupPath({
   isConnected,
   isAccountDeployed,
+  isV2Account,
   activeValidator,
   needsMigration,
   isFactoryAccountDeployed,
 } = {}) {
   if (!isConnected) return '/connect-wallet';
-  if (mustCreateFirst({ isAccountDeployed, needsMigration, isFactoryAccountDeployed })) return '/create-account';
+  if (mustCreateFirst({ isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed })) return '/create-account';
   if (!usesWots(activeValidator)) return '/validator-switch';
   return '/send-transfer';
 }
@@ -58,12 +59,13 @@ export function getNextSetupPath({
 export function getNextSetupIndex({
   isConnected,
   isAccountDeployed,
+  isV2Account,
   activeValidator,
   needsMigration,
   isFactoryAccountDeployed,
 } = {}) {
   if (!isConnected) return 1;
-  if (mustCreateFirst({ isAccountDeployed, needsMigration, isFactoryAccountDeployed })) return 2;
+  if (mustCreateFirst({ isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed })) return 2;
   if (!usesWots(activeValidator)) return 3;
   return 4;
 }

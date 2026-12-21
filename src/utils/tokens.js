@@ -267,6 +267,11 @@ export function parseTokenAmount(value, decimals) {
   if (!s || s === '.') {
     throw tokenError('AMOUNT_INVALID', 'Enter an amount.');
   }
+  const precision = Number(decimals);
+  if (!Number.isInteger(precision) || precision < 0 || precision > 255 ||
+      !/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(s) || (s.split('.')[1]?.length || 0) > precision) {
+    throw tokenError('AMOUNT_INVALID', 'Enter a positive amount within this asset’s decimal precision.');
+  }
   try {
     const n = parseUnits(s, Number(decimals));
     if (n <= 0n) throw tokenError('AMOUNT_INVALID', 'Amount must be greater than zero.');

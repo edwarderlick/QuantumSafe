@@ -1,3 +1,4 @@
+import { mustCreateFirst } from '../utils/walletGates.js';
 import BatchTransferForm from '../components/BatchTransferForm';
 import { sessionEligibility } from '../utils/sessionKeys';
 import { usesWots, validatorLabel } from '../utils/hybridValidator.js';
@@ -44,6 +45,7 @@ export default function SendTransferPage() {
     rawSmartAccountBalance,
     depositAction,
     isAccountDeployed,
+    isV2Account,
     isCorrectChain,
     stuckFallback,
     chainConfig,
@@ -107,7 +109,7 @@ export default function SendTransferPage() {
     if (
       isConnected &&
       isCorrectChain &&
-      (!isAccountDeployed || (needsMigration && !isFactoryAccountDeployed))
+      (mustCreateFirst({ isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed }))
     ) {
       navigate(nextSetupPath || '/create-account', { replace: true });
     }
@@ -115,6 +117,7 @@ export default function SendTransferPage() {
     isConnected,
     isCorrectChain,
     isAccountDeployed,
+    isV2Account,
     needsMigration,
     isFactoryAccountDeployed,
     isAccountStateLoading,
@@ -217,7 +220,7 @@ export default function SendTransferPage() {
     (isErc20 ? amountParsed : Number.isFinite(amtNum) && amtNum > 0) &&
     !overBalance &&
     !overGasReserve;
-  const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
+  const mustCreate = mustCreateFirst({ isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed });
   const noCleanKeys = isPq && (wallet.wotsLedgerDamaged || signaturesLeft <= 0);
   const lastKeyBlocked = isPq && isLastKeyReserved;
   const tokenPending = assetId !== NATIVE_ASSET_ID && !selectedToken;
