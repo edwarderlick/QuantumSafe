@@ -157,7 +157,7 @@ function Hero({ telemetry }) {
               </span>
             </h1>
             <motion.p className="lead" style={{ marginTop: 24 }} initial={{ y: 10 }} animate={{ y: 0 }} transition={{ duration: 0.6, ease: EASE, delay: 0.08 }}>
-              Connect the wallet you already use. It deploys the account and submits UserOps. After you switch to the hash-based validator, the browser seed authorizes sends; the owner wallet only submits the transaction. Live now on QMS Testnet with keccak256 hash chains — Base Sepolia and Arbitrum Sepolia are coming soon.
+              Connect your wallet, create your QuantumSafe account, and choose your protection. Send and receive on QMS Testnet today. Base Sepolia and Arbitrum Sepolia are coming soon.
             </motion.p>
 
             <motion.div className="hero2-actions" initial={{ y: 10 }} animate={{ y: 0 }} transition={{ duration: 0.5, ease: EASE, delay: 0.04 }}>
@@ -222,7 +222,7 @@ function Hero({ telemetry }) {
 }
 
 /* ---------- marquee ---------- */
-const TAGS = ['Winternitz OTS', 'keccak256 chains', 'ERC-4337', 'QMS 19480', 'Base Sepolia', 'Arbitrum Sepolia', 'HashBasedValidator', '16 keys / batch', 'Paymaster on testnet', 'ECDSA ↔ Winternitz OTS', 'EntryPoint'];
+const TAGS = ['Quantum-ready protection', 'One-time signing keys', 'Your wallet, upgraded', 'QMS Testnet', 'Base Sepolia (soon)', 'Arbitrum Sepolia (soon)', 'Three security choices', 'Encrypted backups', 'Spending limits', 'Single & batch sends'];
 function Marquee() {
   const row = (rev) => (
     <div className={'marquee-row' + (rev ? ' rev' : '')} aria-hidden={rev ? 'true' : undefined}>

@@ -75,7 +75,7 @@ button { font: inherit; }
   background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 12px; font-weight: 600;
 }
 .qs-app > .skip-link { position: fixed; }
-.skip-link:focus { top: 12px; }
+.skip-link:focus { top: 12px; left: 50%; transform: translateX(-50%); z-index: 1000; }
 :focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; }
 .btn:focus-visible, .nav-link:focus-visible, .wallet-option:focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; }
 img, svg { display: block; }
@@ -2038,4 +2038,27 @@ h3, h4 { font-family: var(--font-display); font-weight: 600; letter-spacing: -.0
   html {
     zoom: 0.81;
   }
+}
+
+/* Live QA: responsive wallet cards and a single signing scrim. */
+.spending-key-selector { padding: 16px; }
+body:has(.sign-explain-backdrop) .modal-backdrop:not(.sign-explain-backdrop) { background: transparent; backdrop-filter: none; pointer-events: none; }
+.dash-account .kv-row > *, .dash-security .card-title > * { min-width: 0; }
+.dash-account .kv-row > .row { flex-wrap: wrap; }
+.dash-security .badge { white-space: normal; overflow-wrap: anywhere; }
+.recovery-upload { width: fit-content; cursor: pointer; }
+.recovery-upload:focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; }
+.btn > span:not(.btn-arrow):not(.spinner) { min-width: 0; }
+@media (max-width: 639px) {
+  .dash-account .kv-row { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .dash-account .kv-row > .row { justify-content: flex-start !important; width: 100%; }
+  .dash-account .wallet-chip { flex-wrap: wrap; max-width: 100%; }
+  .dash-security .card-title { flex-wrap: wrap; align-items: flex-start; }
+  .dash-security .row.mt-24 { flex-direction: column; align-items: stretch; }
+  .dash-security .row.between { flex-wrap: wrap; gap: 8px; }
+  .dashboard-quick-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-quick-actions .action-tile { padding: 14px; min-width: 0; }
+  .dashboard-quick-actions .t { font-size: 16px; overflow-wrap: normal; word-break: normal; }
+  .btn-block, .btn-lg { white-space: normal; height: auto; min-height: 52px; padding-top: 10px; padding-bottom: 10px; }
+  .btn-arrow { flex-shrink: 0; }
 }

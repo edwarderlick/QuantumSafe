@@ -3,6 +3,7 @@ import { signAccountMessage, verifyAccountMessage } from '../contracts/accountSe
 import { enrollPasskey, readPasskeyEntry, unlockWithPasskey } from '../crypto/passkeyVault.js';
 import { sendBatchTransfer } from '../contracts/accountService.js';
 import { createLocalSessionKey, clearLocalSessionKey, validateSessionPolicy } from '../utils/sessionKeys.js';
+import { skipSigningExplanation } from '../utils/signingPreferences.js';
 import { fetchSessionKeysSnapshot, getSessionKeysSupport, manageSessionKey } from '../contracts/accountService.js';
 import { detectValidatorMode, usesWots, hybridAvailable } from '../utils/hybridValidator.js';
 import React, { createContext, useContext, useEffect, useMemo, useState, useRef, useCallback } from 'react';
@@ -425,6 +426,8 @@ export function WalletProvider({ children }) {
     }
 
     let cancelled = false;
+    let retiredTask = null;
+    let retiredTimer = null;
     setIsAccountStateLoading(true);
     setAccountSalt(0n);
     setLocallyBurnedLeaves(0); setMessageSpentLeaves(0);
@@ -566,7 +569,7 @@ export function WalletProvider({ children }) {
         if (targetAcct) writePref('quantumsafe_smart_account', address, activeChainId, targetAcct);
       }
 
-      const discovered = await discoverRetiredAccounts(address, activeChainId);
+      const discovered = predictedIsCurrent ? [] : await discoverRetiredAccounts(address, activeChainId);
       if (cancelled) return;
       const currentFactory = (predictedNew || '').toLowerCase();
       const retiredCandidates = [];
@@ -627,31 +630,43 @@ export function WalletProvider({ children }) {
 
         if (stale) pushRetired({ address: targetAcct, entryPoint: onChainEp, salt: currentSalt });
 
-        const funded = await fundedRetiredAccounts(retiredCandidates, activeChainId);
-        if (cancelled) return;
-        const ranked = await rankRetiredForRescue(funded, address, activeChainId);
-        if (cancelled) return;
-        const primaryOld = ranked[0]?.address || '';
-        setLegacyAccounts(ranked);
-        setLegacyAccountAddress(primaryOld);
-        setLegacyWotsSeedMissing(!!(ranked[0]?.rescue?.isPq && !ranked[0]?.rescue?.canSign));
-        if (primaryOld) writePref('quantumsafe_legacy_account', address, activeChainId, primaryOld);
-        else clearPref('quantumsafe_legacy_account', address, activeChainId);
+        const refreshRetired = async () => {
+          if (cancelled) return;
+          if (predictedIsCurrent) {
+            const discoveredLater = await discoverRetiredAccounts(address, activeChainId);
+            if (cancelled) return;
+            for (const item of discoveredLater) pushRetired(item);
+          }
+          const funded = await fundedRetiredAccounts(retiredCandidates, activeChainId);
+          if (cancelled) return;
+          const ranked = await rankRetiredForRescue(funded, address, activeChainId);
+          if (cancelled) return;
+          const primaryOld = ranked[0]?.address || '';
+          setLegacyAccounts(ranked);
+          setLegacyAccountAddress(primaryOld);
+          setLegacyWotsSeedMissing(!!(ranked[0]?.rescue?.isPq && !ranked[0]?.rescue?.canSign));
+          if (primaryOld) writePref('quantumsafe_legacy_account', address, activeChainId, primaryOld);
+          else clearPref('quantumsafe_legacy_account', address, activeChainId);
 
-        let showBanner = false;
-        let dustOnly = retiredCandidates.length > 0 && funded.length === 0;
-        let movedRec = null;
-        if (primaryOld) {
-          movedRec = readLegacyMoved(address, activeChainId, primaryOld);
-          setLegacyRescueBuffer(ranked[0]?.buffer ?? 0n);
-          showBanner = true;
-        } else {
-          setLegacyRescueBuffer(null);
-          showBanner = false;
-        }
-        setLegacyMoved(movedRec);
-        setLegacyDustOnly(dustOnly);
-        setNeedsMigration(showBanner);
+          let showBanner = false;
+          let dustOnly = retiredCandidates.length > 0 && funded.length === 0;
+          let movedRec = null;
+          if (primaryOld) {
+            movedRec = readLegacyMoved(address, activeChainId, primaryOld);
+            setLegacyRescueBuffer(ranked[0]?.buffer ?? 0n);
+            showBanner = true;
+          } else {
+            setLegacyRescueBuffer(null);
+            showBanner = false;
+          }
+          setLegacyMoved(movedRec);
+          setLegacyDustOnly(dustOnly);
+          setNeedsMigration(showBanner);
+
+        };
+        // Finish current-account readiness before scanning retired generations.
+        if (predictedIsCurrent) retiredTask = refreshRetired;
+        else await refreshRetired();
 
         const onChainVal = await getActiveValidator(targetAcct, activeChainId);
         if (cancelled) return;
@@ -753,10 +768,14 @@ export function WalletProvider({ children }) {
         if (!cancelled) {
           accountStateReadyKeyRef.current = `${address}:${activeChainId}`;
           setIsAccountStateLoading(false);
+          if (retiredTask) retiredTimer = setTimeout(() => {
+            if (!cancelled) retiredTask().catch(() => { /* Retry on the next account refresh. */ });
+          }, 0);
         }
       });
     return () => {
       cancelled = true;
+      clearTimeout(retiredTimer);
       setIsAccountStateLoading(false);
     };
   }, [address, activeChainId, contractAddresses.hashBasedValidator, contractAddresses.entryPoint, contractAddresses.ecdsaValidator, contractAddresses.hybridValidator, accountResetEpoch]);
@@ -872,11 +891,7 @@ export function WalletProvider({ children }) {
     const ch = chain || vaultPrompt?.chainId || activeChainId;
     const idList = ids || vaultPrompt?.ids || wotsIds();
     let doc = buildWotsBackup({ account: acc, candidateIds: idList, chainId: ch });
-    try {
-      doc = await sealBackupWalletExtras(doc);
-    } catch {
-      /* keep plaintext extras if sealing fails */
-    }
+    doc = await sealBackupWalletExtras(doc);
     downloadWotsBackup(doc, filename || backupFileName(acc, ch));
     return doc;
   };
@@ -906,7 +921,7 @@ export function WalletProvider({ children }) {
   };
 
   const promptEcdsaSignExplain = (actionName) =>
-    new Promise((resolve, reject) => {
+    skipSigningExplanation() ? Promise.resolve(true) : new Promise((resolve, reject) => {
       ecdsaExplainWaiterRef.current = { resolve, reject };
       setEcdsaExplain({ actionName: actionName || 'action' });
     });
@@ -1173,11 +1188,7 @@ export function WalletProvider({ children }) {
       candidateIds: ids,
       chainId: activeChainId,
     });
-    try {
-      doc = await sealBackupWalletExtras(doc);
-    } catch {
-      /* keep plaintext extras if sealing fails */
-    }
+    doc = await sealBackupWalletExtras(doc);
     downloadWotsBackup(doc, filename);
     return doc;
   };
@@ -1826,7 +1837,7 @@ export function WalletProvider({ children }) {
       if (result?.userOpHash) setLastUserOpHash(result.userOpHash);
       if (result?.txHash) {
         logActivity({
-          type: 'switch',
+          type: 'recovery',
           txHash: result.txHash,
           userOpHash: result.userOpHash,
           title: 'Updated PQ recovery root',

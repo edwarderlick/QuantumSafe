@@ -4,6 +4,8 @@ export const BACKUP_TYPE = 'quantumsafe-wots-backup';
 export const BACKUP_VERSION = 2;
 const CIPHER_VERSION = 1;
 export const DEFAULT_PBKDF2_ITERATIONS = 600000;
+export const MIN_PBKDF2_ITERATIONS = 100000;
+export const MAX_PBKDF2_ITERATIONS = 2000000;
 export const MIN_PASSPHRASE_LENGTH = 10;
 export const MAX_PASSPHRASE_HINT_LENGTH = 120;
 
@@ -114,8 +116,14 @@ export async function decryptBytes(blob, passphrase) {
     err.code = 'BAD_BACKUP';
     throw err;
   }
+  const iterations = blob.iter ?? DEFAULT_PBKDF2_ITERATIONS;
+  if (!Number.isSafeInteger(iterations) || iterations < MIN_PBKDF2_ITERATIONS || iterations > MAX_PBKDF2_ITERATIONS) {
+    const err = new Error('This backup uses an unsupported encryption work factor.');
+    err.code = 'BAD_BACKUP';
+    throw err;
+  }
   try {
-    const key = await deriveAesKey(passphrase, b64ToBytes(blob.salt), blob.iter || DEFAULT_PBKDF2_ITERATIONS);
+    const key = await deriveAesKey(passphrase, b64ToBytes(blob.salt), iterations);
     const pt = await getSubtle().decrypt(
       { name: 'AES-GCM', iv: b64ToBytes(blob.iv) },
       key,

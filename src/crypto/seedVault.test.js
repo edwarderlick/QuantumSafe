@@ -4,6 +4,8 @@ import {
   BACKUP_TYPE,
   BACKUP_VERSION,
   DEFAULT_PBKDF2_ITERATIONS,
+  decryptBytes,
+  encryptBytes,
   MAX_PASSPHRASE_HINT_LENGTH,
   decryptSeedHex,
   encryptSeedHex,
@@ -107,7 +109,7 @@ class MemoryStorage {
 const ACCOUNT = '0x1111111111111111111111111111111111111111';
 const VALIDATOR = '0x2222222222222222222222222222222222222222';
 const PASS = 'correct-horse-battery';
-const ITER = 1000;
+const ITER = 100000;
 const ROOT_A = `0x${'aa'.repeat(32)}`;
 const ROOT_B = `0x${'bb'.repeat(32)}`;
 
@@ -135,6 +137,74 @@ describe('backup file names', () => {
 });
 
 describe('encrypted Winternitz OTS seed vault', () => {
+  it('rejects invalid PBKDF2 work factors before deriving a key', async () => {
+    for (const iter of [0, 99999, 2000001, -1, 100000.5, '100000', NaN, Infinity]) {
+      await assert.rejects(decryptBytes({ ct: 'AA==', salt: 'AA==', iv: 'AA==', iter }, PASS), { code: 'BAD_BACKUP' });
+    }
+  });
+
+  it('accepts both inclusive PBKDF2 bounds and the legacy missing-iteration default', async () => {
+    const bytes = new TextEncoder().encode('vault test');
+    for (const iterations of [100000, 2000000]) {
+      const enc = await encryptBytes(bytes, PASS, { iterations });
+      assert.equal(new TextDecoder().decode(await decryptBytes(enc, PASS)), 'vault test');
+    }
+    const enc = await encryptBytes(bytes, PASS);
+    delete enc.iter;
+    assert.equal(new TextDecoder().decode(await decryptBytes(enc, PASS)), 'vault test');
+  });
+
+  it('authenticates the spent ledger and ignores injected plaintext ledger records', async () => {
+    await createRandomEncryptedSeed({ accountAddress: ACCOUNT, chainId: 19480, batchNumber: 1, passphrase: PASS, iterations: ITER });
+    markLeafSpent({ chainId: 19480, account: ACCOUNT, validator: VALIDATOR, epoch: 1, leafIndex: 0, batchNumber: 1, purpose: 'eip1271', userOpHash: `0x${'ab'.repeat(32)}` });
+    const doc = await sealBackupWalletExtras(buildWotsBackup({ account: ACCOUNT, chainId: 19480 }), PASS);
+    assert.equal(doc.spentLeaves, undefined);
+    doc.spentLeaves = []; // Unauthenticated top-level edits cannot clear protected records.
+    lockWotsSession();
+    const empty = new MemoryStorage();
+    setSeedStorage(empty); setSpentLeafStorage(empty);
+    const result = await restoreWotsBackup({ raw: doc, passphrase: PASS, accountAddress: ACCOUNT, chainId: 19480 });
+    assert.equal(result.spentLedgerMissing, false);
+    assert.ok(readSpentMap(19480, ACCOUNT, VALIDATOR, 1)['0']);
+  });
+
+  it('rejects damaged metadata before writing restored seeds', async () => {
+    await createRandomEncryptedSeed({ accountAddress: ACCOUNT, chainId: 19480, batchNumber: 1, passphrase: PASS, iterations: ITER });
+    const doc = await sealBackupWalletExtras(buildWotsBackup({ account: ACCOUNT, chainId: 19480 }), PASS);
+    doc.walletExtrasEnc.ct = (doc.walletExtrasEnc.ct[0] === 'A' ? 'B' : 'A') + doc.walletExtrasEnc.ct.slice(1);
+    lockWotsSession();
+    const empty = new MemoryStorage();
+    setSeedStorage(empty); setSpentLeafStorage(empty);
+    await assert.rejects(restoreWotsBackup({ raw: doc, passphrase: PASS, accountAddress: ACCOUNT, chainId: 19480 }), { code: 'BAD_BACKUP' });
+    assert.equal(hasEncryptedSeed(ACCOUNT, 1, 19480), false);
+  });
+
+  it('imports legacy v2 encrypted extras with a plaintext spent ledger', async () => {
+    await createRandomEncryptedSeed({ accountAddress: ACCOUNT, chainId: 19480, batchNumber: 1, passphrase: PASS, iterations: ITER });
+    const doc = buildWotsBackup({ account: ACCOUNT, chainId: 19480 });
+    doc.walletExtrasEnc = await encryptBytes(new TextEncoder().encode(JSON.stringify({ addressBook: [], customTokens: {} })), PASS, { iterations: ITER });
+    const result = await restoreWotsBackup({ raw: doc, passphrase: PASS, accountAddress: ACCOUNT, chainId: 19480 });
+    assert.equal(result.spentLedgerIncluded, true);
+    assert.equal(result.spentLedgerMissing, true);
+    assert.equal(isIncompleteSpentLedger(19480, ACCOUNT), true);
+  });
+
+  it('marks a backup incomplete when encrypted metadata is stripped and a plaintext ledger is supplied', async () => {
+    await createRandomEncryptedSeed({ accountAddress: ACCOUNT, chainId: 19480, batchNumber: 1, passphrase: PASS, iterations: ITER });
+    const doc = await sealBackupWalletExtras(buildWotsBackup({ account: ACCOUNT, chainId: 19480 }), PASS);
+    delete doc.walletExtrasEnc;
+    doc.spentLeaves = [];
+    doc.spentLedgerAuthenticated = true; // A plaintext claim is not trusted.
+    lockWotsSession();
+    const empty = new MemoryStorage();
+    setSeedStorage(empty); setSpentLeafStorage(empty);
+    const result = await restoreWotsBackup({ raw: doc, passphrase: PASS, accountAddress: ACCOUNT, chainId: 19480 });
+    assert.equal(result.batches, 1);
+    assert.equal(result.spentLedgerIncluded, true);
+    assert.equal(result.spentLedgerMissing, true);
+    assert.equal(isIncompleteSpentLedger(19480, ACCOUNT), true);
+  });
+
   beforeEach(() => {
     const storage = new MemoryStorage();
     setSeedStorage(storage);
@@ -188,7 +258,7 @@ describe('encrypted Winternitz OTS seed vault', () => {
       accountAddress: ACCOUNT,
       chainId: 19480,
     });
-    assert.equal(result.spentLedgerMissing, false);
+    assert.equal(result.spentLedgerMissing, true);
     assert.equal(result.spentLedgerIncluded, true);
     assert.equal(doc.v, BACKUP_VERSION);
     assert.ok(Array.isArray(doc.spentLeaves));
@@ -239,12 +309,12 @@ describe('encrypted Winternitz OTS seed vault', () => {
       accountAddress: ACCOUNT,
       chainId: 19480,
     });
-    assert.equal(result.spentLedgerMissing, false);
+    assert.equal(result.spentLedgerMissing, true);
     assert.ok(result.spentLeavesMerged >= 1);
     assert.ok(result.spentLeavesBlocked >= 1);
     const merged = readSpentMap(19480, ACCOUNT, VALIDATOR, 1);
     assert.equal(merged['0'].blocked, true);
-    assert.equal(isIncompleteSpentLedger(19480, ACCOUNT), false);
+    assert.equal(isIncompleteSpentLedger(19480, ACCOUNT), true);
   });
 
   it('restores a version 1 backup and blocks new sends until rotation', async () => {

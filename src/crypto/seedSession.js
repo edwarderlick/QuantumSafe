@@ -445,34 +445,46 @@ export function buildWotsBackup({ account, candidateIds, chainId, maxBatch = MAX
 export async function sealBackupWalletExtras(doc, pass = getSessionPassphrase()) {
   if (!doc || typeof doc !== 'object') return doc;
   const extras = {
+    spentLeaves: Array.isArray(doc.spentLeaves) ? doc.spentLeaves : [],
+    account: doc.account,
+    chainId: doc.chainId,
     addressBook: Array.isArray(doc.addressBook) ? doc.addressBook : listContacts(doc.account),
     customTokens:
       doc.customTokens && typeof doc.customTokens === 'object'
         ? doc.customTokens
         : exportCustomTokenRegistry(doc.account),
   };
-  if (!pass) return { ...doc, addressBook: extras.addressBook, customTokens: extras.customTokens };
+  if (!pass) throw Object.assign(new Error('Unlock your vault before downloading a backup.'), { code: 'SEED_LOCKED' });
   const bytes = new TextEncoder().encode(JSON.stringify(extras));
   const walletExtrasEnc = await encryptBytes(bytes, pass);
   const next = { ...doc, walletExtrasEnc };
   delete next.addressBook;
   delete next.customTokens;
+  delete next.spentLeaves;
   return next;
 }
 
 async function extrasFromBackup(doc, pass) {
-  if (doc?.walletExtrasEnc && pass) {
+  if (doc?.walletExtrasEnc) {
     try {
       const bytes = await decryptBytes(doc.walletExtrasEnc, pass);
       const parsed = JSON.parse(new TextDecoder().decode(bytes));
-      if (parsed && typeof parsed === 'object') return parsed;
-    } catch {
-      /* older or mismatched extras blob */
+      if (!parsed || typeof parsed !== 'object') throw new Error('Invalid backup metadata');
+      if ('spentLeaves' in parsed) {
+        if (!Array.isArray(parsed.spentLeaves) || parsed.account !== doc.account || Number(parsed.chainId) !== Number(doc.chainId)) throw new Error('Backup metadata does not match');
+        return { ...parsed, spentLedgerAuthenticated: true };
+      }
+      // Legacy v2 extras encrypted contacts/tokens, but left the ledger outside.
+      return { ...parsed, spentLeaves: doc.spentLeaves, spentLedgerAuthenticated: false };
+    } catch (cause) {
+      throw Object.assign(new Error('The encrypted backup metadata could not be verified.'), { code: 'BAD_BACKUP', cause });
     }
   }
   return {
     addressBook: doc?.addressBook,
     customTokens: doc?.customTokens,
+    spentLeaves: doc?.spentLeaves,
+    spentLedgerAuthenticated: false,
   };
 }
 
@@ -581,6 +593,8 @@ export async function restoreWotsBackup({
     err.code = 'BAD_BACKUP';
     throw err;
   }
+  // Authenticate metadata before writing any restored seeds or spent records.
+  const extras = await extrasFromBackup(doc, pass);
   const pending = [];
   for (const item of doc.batches) {
     if (!item?.enc || !item.seedId) continue;
@@ -659,23 +673,24 @@ export async function restoreWotsBackup({
       candidateIds: [accountAddress, doc.account, ...relatedAddresses, ...pending.map((p) => p.seedId)],
       chainId: doc.chainId,
     });
-  const spentIncluded = Array.isArray(doc.spentLeaves);
+  const spentIncluded = Array.isArray(extras.spentLeaves);
   let spentLeavesMerged = 0;
   let spentLeavesBlocked = 0;
   if (spentIncluded) {
-    const stats = applySpentLeavesRecords(doc.spentLeaves, {
+    const stats = applySpentLeavesRecords(extras.spentLeaves, {
       alsoAccount: accountAddress || doc.account,
     });
     spentLeavesMerged = stats.merged;
     spentLeavesBlocked = stats.blocked;
   }
-  const spentLedgerMissing = !spentIncluded;
+  // Plaintext records can conservatively add spent leaves, but cannot prove
+  // the ledger is complete (including when encrypted metadata was stripped).
+  const spentLedgerMissing = !spentIncluded || extras.spentLedgerAuthenticated !== true;
   const acc = accountAddress || doc.account;
   if (acc) setIncompleteSpentLedger(doc.chainId, acc, spentLedgerMissing);
   if (doc.account && acc && String(doc.account).toLowerCase() !== String(acc).toLowerCase()) {
     setIncompleteSpentLedger(doc.chainId, doc.account, spentLedgerMissing);
   }
-  const extras = await extrasFromBackup(doc, pass);
   const contactsMerged = mergeContactsFromBackup(extras.addressBook, acc);
   const tokensMerged = mergeCustomTokensFromBackup(extras.customTokens, acc);
   return {

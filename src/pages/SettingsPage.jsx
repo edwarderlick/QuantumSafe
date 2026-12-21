@@ -1203,8 +1203,10 @@ export default function SettingsPage() {
                 >
                   <div className="field">
                     <label className="field-label" htmlFor="rec-backup-file">Recovery backup JSON</label>
+                    <label className="btn btn-secondary recovery-upload" htmlFor="rec-backup-file" tabIndex={0} role="button" onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); document.getElementById("rec-backup-file")?.click(); } }}>Choose recovery backup</label>
                     <input
                       id="rec-backup-file"
+                      hidden
                       type="file"
                       accept="application/json,.json"
                       className="input"
@@ -1306,7 +1308,7 @@ export default function SettingsPage() {
               <p className="text-muted text-sm">{isPaymasterSponsored ? 'Applies to single and batch sends in this browser tab. Your connected wallet still pays the submission fee.' : 'Sponsorship is not available for this account. Sends use your wallet balance for fees.'}</p>
               <div className="stat-value" style={{ fontSize: 44 }} id="settings-paymaster-deposit-val">
                 {pmValue != null
-                  ? <><AnimatedNumber value={pmValue} decimals={4} startOnView={false} /><span className="stat-unit">{symbol}</span></>
+                  ? <><AnimatedNumber value={pmValue} decimals={4} startOnView={false} />{' '}<span className="stat-unit">{symbol}</span></>
                   : <span className="stat-unit">Reading EntryPoint…</span>}
               </div>
               <div className="deposit-bar mt-24">

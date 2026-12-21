@@ -22,6 +22,7 @@ import { getExplorerTxUrl, getExplorerAddressUrl } from '../contracts/addresses'
 import { fetchAccountUserOps } from '../contracts/accountService';
 import {
   ACTIVITY_TYPES,
+  activityStats,
   activityTitle,
   loadActivity,
   mergeActivity,
@@ -50,6 +51,7 @@ function typeMeta(type) {
       return { icon: 'download', tone: 'green', mark: 'mark-plus' };
     case 'deploy':
       return { icon: 'plus', tone: 'violet', mark: 'mark-plus' };
+    case 'recovery':
     case 'switch':
       return { icon: 'swap', tone: 'violet', mark: 'mark-layers' };
     case 'reseed':
@@ -63,7 +65,7 @@ function typeMeta(type) {
 
 function matchesFilter(item, filter) {
   if (filter === 'all') return true;
-  if (filter === 'security') return ['deploy', 'switch', 'reseed'].includes(item.type);
+  if (filter === 'security') return ['deploy', 'switch', 'reseed', 'recovery'].includes(item.type);
   if (filter === 'userop') return item.type === 'userop' || !!item.userOpHash;
   if (filter === 'send') return item.type === 'send' || item.type === 'batch';
   return item.type === filter;
@@ -226,19 +228,7 @@ export default function HistoryPage() {
 
   const visible = useMemo(() => items.filter((it) => matchesFilter(it, filter)), [items, filter]);
 
-  const stats = useMemo(() => {
-    const sends = items.filter((i) => i.type === 'send' && i.success !== false);
-    const nativeSends = sends.filter((i) => !i.tokenAddress);
-    const volume = nativeSends.reduce((acc, i) => acc + (parseFloat(i.amount) || 0), 0);
-    const confirmed = items.filter((i) => i.success !== false).length;
-    return {
-      total: items.length,
-      sends: sends.length,
-      volume,
-      confirmed,
-      last: items[0]?.ts,
-    };
-  }, [items]);
+  const stats = useMemo(() => activityStats(items), [items]);
 
   return (
     <Layout>
@@ -300,7 +290,7 @@ export default function HistoryPage() {
                     <span className="label">Events</span>
                     <div className="stat-value">
                       {stats.total}
-                      <span className="stat-unit">txs</span>
+                      {' '}<span className="stat-unit">txs</span>
                     </div>
                   </StaggerItem>
                   <StaggerItem className="card activity-stat">
@@ -313,7 +303,7 @@ export default function HistoryPage() {
                     <span className="label">Sent volume</span>
                     <div className="stat-value">
                       {stats.volume.toFixed(4)}
-                      <span className="stat-unit">{symbol}</span>
+                      {' '}<span className="stat-unit">{symbol}</span>
                     </div>
                   </StaggerItem>
                   <StaggerItem className="card activity-stat">

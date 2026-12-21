@@ -12,6 +12,7 @@ export const ACTIVITY_TYPES = {
   send: { label: 'Send', group: 'send' },
   batch: { label: 'Batch send', group: 'send' },
   switch: { label: 'Switch validator', group: 'security' },
+  recovery: { label: 'Recovery', group: 'security' },
   reseed: { label: 'Reseed keys', group: 'security' },
   paymaster: { label: 'Paymaster top-up', group: 'protocol' },
   userop: { label: 'UserOp', group: 'userop' },
@@ -77,7 +78,24 @@ function itemId(entry) {
 
 export function loadActivity(owner, account, chainId) {
   if (!owner || !account) return [];
-  return readList(storeKey(owner, account, chainId));
+  return readList(storeKey(owner, account, chainId)).map(normalizeActivity);
+}
+
+export function normalizeActivity(item) {
+  return item?.title === 'Updated PQ recovery root' ? { ...item, type: 'recovery' } : item;
+}
+
+export function activityStats(items) {
+  const confirmedItems = items.filter((item) => item.success !== false && !item.unconfirmed);
+  const sends = confirmedItems.filter((item) => item.type === 'send' || item.type === 'batch');
+  const volume = sends.reduce((sum, item) => {
+    const rows = item.type === 'batch' ? (item.batch?.rows || []) : [item];
+    return sum + rows.filter((row) => !row.tokenAddress).reduce((total, row) => {
+      const amount = Number(row.amount);
+      return total + (Number.isFinite(amount) && amount > 0 ? amount : 0);
+    }, 0);
+  }, 0);
+  return { total: items.length, sends: sends.length, volume, confirmed: confirmedItems.length, last: items[0]?.ts };
 }
 
 export function saveActivity(owner, account, chainId, items) {

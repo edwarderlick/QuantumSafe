@@ -244,7 +244,7 @@ export default function DashboardPage() {
                   ) : (
                     <AnimatedNumber value={parseFloat(balanceAmt) || 0} decimals={4} duration={1.2} startOnView={false} />
                   )}
-                  <span className="stat-unit">{symbol}</span>
+                  {' '}<span className="stat-unit">{symbol}</span>
                 </div>
                 <p className="text-muted" style={{ margin: '10px 0 0' }}>
                   Wallet (owner) balance: <strong>{isConnected ? balance || <Skeleton w={90} h={14} /> : '—'}</strong>. Transfers are paid from the smart
@@ -436,11 +436,11 @@ export default function DashboardPage() {
               </StaggerItem>
 
               {/* Quick actions */}
-              <StaggerItem className="grid grid-5">
-                <TiltCard as="button" type="button" className="action-tile" id="btn-deploy" onClick={() => navigate('/create-account')}>
+              <StaggerItem className="grid grid-5 dashboard-quick-actions">
+                <TiltCard as="button" type="button" className="action-tile" id="btn-deploy" onClick={() => isAccountDeployed ? openReceive() : navigate('/create-account')}>
                   <span className="mega-mark mark-plus"><Icon name="plus" size={18} /></span>
-                  <span className="t">Create account</span>
-                  <span className="s">Deploy your smart account</span>
+                  <span className="t">{isAccountDeployed ? "Receive" : "Create account"}</span>
+                  <span className="s">{isAccountDeployed ? "Your address & QR code" : "Deploy your smart account"}</span>
                 </TiltCard>
                 <TiltCard as="button" type="button" className="action-tile" id="btn-switch" onClick={() => navigate(mustCreate ? '/create-account' : '/validator-switch')}>
                   <span className="mega-mark mark-layers"><Icon name="swap" size={18} /></span>
@@ -504,44 +504,7 @@ export default function DashboardPage() {
                 )}
               </StaggerItem>
 
-              {/* Account */}
-              <StaggerItem className="card dash-account">
-                <div className="card-title">
-                  <h3>Account</h3>
-                  {isConnected && smartAccountAddress && (
-                    <a className="link-btn text-sm" href={getExplorerAddressUrl(smartAccountAddress, chainConfig.chainId)} target="_blank" rel="noreferrer">
-                      View on explorer ↗
-                    </a>
-                  )}
-                </div>
-                <div className="kv">
-                  <div className="kv-row">
-                    <span>Smart account</span>
-                    <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
-                      {isConnected && smartAccountAddress ? <AddressCopy value={smartAccountAddress} /> : <span className="mono">{isConnected ? '0x…' : '—'}</span>}
-                      {isAccountDeployed && smartAccountAddress ? (
-                        <Button size="sm" variant="secondary" icon="qr" onClick={openReceive}>
-                          Receive
-                        </Button>
-                      ) : null}
-                    </span>
-                  </div>
-                  <div className="kv-row">
-                    <span>Owner wallet</span>
-                    <span className={'wallet-chip' + (isConnected ? ' mono' : '')}>
-                      {isConnected ? <><WalletLogo id={detectInjectedWallet().id} size={16} /> <AddressCopy value={address} /></> : 'Not connected'}
-                    </span>
-                  </div>
-                  <div className="kv-row">
-                    <span>Network</span>
-                    <LiveNet extra={null} />
-                  </div>
-                  <div className="kv-row">
-                    <span>Standard</span>
-                    <span>ERC-4337 modular smart account</span>
-                  </div>
-                </div>
-              </StaggerItem>
+
             </div>
 
             <div className="stack">
@@ -597,7 +560,7 @@ export default function DashboardPage() {
                   >
                     Switch
                   </Button>
-                  <Button
+                  {isPq && <Button
                     variant="outline"
                     block
                     icon="refresh"
@@ -612,8 +575,8 @@ export default function DashboardPage() {
                         : () => navigate('/validator-switch')
                     }
                   >
-                    {mustCreate ? 'Create account first' : isPq ? (reseedBusy ? 'Rotating…' : 'Reseed keys') : 'Turn on Winternitz OTS'}
-                  </Button>
+                    {mustCreate ? 'Create account first' : (reseedBusy ? 'Rotating…' : 'Reseed keys')}
+                  </Button>}
                 </div>
               </StaggerItem>
 
@@ -647,6 +610,44 @@ export default function DashboardPage() {
                 <button type="button" className="link-btn mt-16" onClick={() => navigate('/settings')}>
                   Manage in settings →
                 </button>
+              </StaggerItem>
+              {/* Account */}
+              <StaggerItem className="card dash-account">
+                <div className="card-title">
+                  <h3>Account</h3>
+                  {isConnected && smartAccountAddress && (
+                    <a className="link-btn text-sm" href={getExplorerAddressUrl(smartAccountAddress, chainConfig.chainId)} target="_blank" rel="noreferrer">
+                      View on explorer ↗
+                    </a>
+                  )}
+                </div>
+                <div className="kv">
+                  <div className="kv-row">
+                    <span>Smart account</span>
+                    <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                      {isConnected && smartAccountAddress ? <AddressCopy value={smartAccountAddress} /> : <span className="mono">{isConnected ? '0x…' : '—'}</span>}
+                      {isAccountDeployed && smartAccountAddress ? (
+                        <Button size="sm" variant="secondary" icon="qr" onClick={openReceive}>
+                          Receive
+                        </Button>
+                      ) : null}
+                    </span>
+                  </div>
+                  <div className="kv-row">
+                    <span>Owner wallet</span>
+                    <span className={'wallet-chip' + (isConnected ? ' mono' : '')}>
+                      {isConnected ? <><WalletLogo id={detectInjectedWallet().id} size={16} /> <AddressCopy value={address} /></> : 'Not connected'}
+                    </span>
+                  </div>
+                  <div className="kv-row">
+                    <span>Network</span>
+                    <LiveNet extra={null} />
+                  </div>
+                  <div className="kv-row">
+                    <span>Standard</span>
+                    <span>ERC-4337 modular smart account</span>
+                  </div>
+                </div>
               </StaggerItem>
             </div>
           </div>

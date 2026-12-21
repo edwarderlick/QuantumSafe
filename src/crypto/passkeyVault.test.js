@@ -30,7 +30,7 @@ function mockBrowser({ enabled = true, results = true, onGet } = {}) {
   } } });
 }
 async function seed() {
-  await createRandomEncryptedSeed({ accountAddress: scope.account, chainId: scope.chainId, batchNumber: 1, passphrase: PASS, iterations: 1000 });
+  await createRandomEncryptedSeed({ accountAddress: scope.account, chainId: scope.chainId, batchNumber: 1, passphrase: PASS, iterations: 100000 });
 }
 const enroll = () => enrollPasskey({ ...scope, passphrase: PASS });
 
@@ -116,7 +116,7 @@ describe('passkey PRF vault wrapping', () => {
   });
   it('invalidates enrolled wrappers automatically on changeWotsPassphrase', async () => {
     await seed(); await enroll();
-    await changeWotsPassphrase({ candidateIds: [scope.account], chainId: scope.chainId, currentPassphrase: PASS, newPassphrase: 'a new master passphrase', iterations: 1000 });
+    await changeWotsPassphrase({ candidateIds: [scope.account], chainId: scope.chainId, currentPassphrase: PASS, newPassphrase: 'a new master passphrase', iterations: 100000 });
     assert.equal(readPasskeyEntry(scope), null);
     assert.equal([...store.map.keys()].some((k) => k.startsWith('quantumsafe_passkey_')), false);
     lockWotsSession();
@@ -124,7 +124,7 @@ describe('passkey PRF vault wrapping', () => {
   });
   it('retains the passkey when an incorrect current passphrase prevents a change', async () => {
     await seed(); await enroll();
-    await assert.rejects(changeWotsPassphrase({ candidateIds: [scope.account], chainId: scope.chainId, currentPassphrase: 'wrong passphrase', newPassphrase: 'a new master passphrase', iterations: 1000 }));
+    await assert.rejects(changeWotsPassphrase({ candidateIds: [scope.account], chainId: scope.chainId, currentPassphrase: 'wrong passphrase', newPassphrase: 'a new master passphrase', iterations: 100000 }));
     assert.equal(await unlockWithPasskey(scope), PASS);
   });
   it('invalidates a wrapper when the bound encrypted vault changes', async () => {

@@ -69,7 +69,7 @@ export default function SessionKeysCard() {
       <details className="disclosure"><summary>How spending keys work</summary><Alert tone="info" title="Browser-local spending key">
         The secret stays in this tab's session storage and disappears when the tab closes. Public key metadata stays on this browser for revocation. Clear locally removes the secret; only Revoke disables it on-chain. Limits include native transfers and conservatively reserved gas for self-funded UserOps. Your connected wallet still pays the outer transaction gas.
       </Alert></details>
-      {!sessionKeysSupported ? <p className="text-muted mt-16">Temporary spending keys are available with v2 wallets.</p> : (
+      {!sessionKeysSupported ? <p className="text-muted mt-16">Create your smart account first to set up temporary spending keys.</p> : (
         <>
           <form onSubmit={prepare} className="stack-sm mt-16">
             <div className="grid grid-2">
@@ -91,11 +91,11 @@ export default function SessionKeysCard() {
                   <div className="row-wrap between"><AddressCopy value={session.keyAddress} /><Badge>{status}</Badge></div>
                   {!session.readError && session.validUntil > 0 && <>
                     <p className="text-muted text-sm">Per transfer: {formatEther(session.maxPerTx)} {nativeSymbol} · Total: {formatEther(session.maxTotal)} {nativeSymbol} · Transferred: {formatEther(session.spent)} {nativeSymbol} · Gas reserved: {formatEther(session.gasReserved)} {nativeSymbol}</p>
-                    <p className="text-muted text-sm">Expires {new Date(session.validUntil * 1000).toLocaleString()} · {session.allowedTarget === ZERO_ADDRESS ? 'Any non-self recipient' : `Only ${session.allowedTarget}`}</p>
+                    <p className="text-muted text-sm">Expires {new Date(session.validUntil * 1000).toLocaleString()} · {session.allowedTarget === ZERO_ADDRESS ? 'Any non-self recipient' : `Only ${session.allowedTarget.slice(0, 6)}…${session.allowedTarget.slice(-4)}`}</p>
                   </>}
                   {!session.hasPrivateKey && <p className="text-muted text-sm">The secret is no longer present in this tab. You can still revoke with your primary validator.</p>}
                   <div className="row-wrap mt-8">
-                    <Button size="sm" variant="outline" disabled={!isCorrectChain || !session.active || isActionLoading || modal.status === 'pending'} onClick={() => setConfirm({ kind: 'revoke', keyAddress: session.keyAddress })}>Revoke on-chain</Button>
+                    {session.active && <Button size="sm" variant="outline" disabled={!isCorrectChain || !session.active || isActionLoading || modal.status === 'pending'} onClick={() => setConfirm({ kind: 'revoke', keyAddress: session.keyAddress })}>Revoke on-chain</Button>}
                     <Button size="sm" variant="secondary" disabled={!session.hasPrivateKey || modal.status === 'pending'} onClick={() => setConfirm({ kind: 'clear', keyAddress: session.keyAddress })}>Clear locally</Button>
                   </div>
                 </div>

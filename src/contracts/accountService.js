@@ -1,3 +1,4 @@
+import { createReadCache } from '../utils/readCache.js';
 import { hashEip1271Message, isEip1271Valid, assertMessageSignature, signAndSpendMessageLeaf } from '../utils/eip1271.js';
 import { recoverMessageAddress } from 'viem';
 import { accountUsesEntryPoint, assertAccountRoute } from '../utils/accountRouting.js';
@@ -711,7 +712,13 @@ export async function predictSmartAccountAddress(
  * On-chain scan of retired factories: ECDSA CREATE2 at salt 0 and 1, with code,
  * a previous-generation EntryPoint, and a non-zero native balance.
  */
+const retiredDiscoveryCache = createReadCache();
 export async function discoverRetiredAccounts(ownerAddress, chainId = DEFAULT_CHAIN_ID) {
+  if (!ownerAddress) return [];
+  return retiredDiscoveryCache(`${Number(chainId)}:${ownerAddress.toLowerCase()}`, () => scanRetiredAccounts(ownerAddress, chainId));
+}
+
+async function scanRetiredAccounts(ownerAddress, chainId = DEFAULT_CHAIN_ID) {
   if (!ownerAddress) return [];
   const { client, addrs } = chainCtx(chainId);
   const currentEp = addrs.entryPoint ? String(addrs.entryPoint).toLowerCase() : '';

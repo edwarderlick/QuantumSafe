@@ -1,9 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { rememberSigningExplanation } from '../utils/signingPreferences.js';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Button, Icon } from './ui';
 
 export default function EcdsaSignExplainDialog({ open, actionName = 'action', onContinue, onCancel }) {
+  const [skipNextTime, setSkipNextTime] = useState(false);
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => {
@@ -52,8 +54,9 @@ export default function EcdsaSignExplainDialog({ open, actionName = 'action', on
                 is the one that uses gas.
               </li>
             </ul>
+            <label className="row-wrap mt-16"><input type="checkbox" checked={skipNextTime} onChange={(event) => setSkipNextTime(event.target.checked)} /> Don't show this again</label>
             <div className="row-wrap mt-16">
-              <Button type="button" variant="primary" onClick={onContinue}>
+              <Button type="button" variant="primary" onClick={() => { rememberSigningExplanation(skipNextTime); onContinue(); }}>
                 Continue to wallet
               </Button>
               <Button type="button" variant="secondary" onClick={onCancel}>

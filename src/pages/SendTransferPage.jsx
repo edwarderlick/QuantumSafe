@@ -1,6 +1,7 @@
 import { mustCreateFirst } from '../utils/walletGates.js';
 import BatchTransferForm from '../components/BatchTransferForm';
-import { sessionEligibility } from '../utils/sessionKeys';
+import { sessionEligibility, activeSpendingKeys } from '../utils/sessionKeys';
+import SpendingKeySelector from '../components/SpendingKeySelector';
 import { usesWots, validatorLabel } from '../utils/hybridValidator.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -78,7 +79,7 @@ export default function SendTransferPage() {
   const [depositMsg, setDepositMsg] = useState(null);
   const [modalError, setModalError] = useState(null); // same error, shown in the tx modal until dismissed
   const [assetId, setAssetId] = useState(NATIVE_ASSET_ID);
-  useEffect(() => { setUseSession(false); setSessionChoice(''); }, [wallet.smartAccountAddress, activeChainId, assetId]);
+  useEffect(() => { setUseSession(false); setSessionChoice(''); }, [wallet.smartAccountAddress, activeChainId, assetId, sendMode]);
   const [tokenRows, setTokenRows] = useState([]);
   const [tokensReady, setTokensReady] = useState(false);
   const [contacts, setContacts] = useState(() => listContacts(wallet.smartAccountAddress));
@@ -95,7 +96,7 @@ export default function SendTransferPage() {
   const isPq = usesWots(activeValidator) && !(sendMode === 'single' && useSession);
   const currentGasInfo = isPq ? gasEstimates.pq : gasEstimates.ecdsa;
   const isPaymasterActive = !!isPaymasterSponsored;
-  const innerFeeLabel = isPaymasterActive ? 'Sponsored (allowlisted)' : 'Paid from your smart account balance';
+  const innerFeeLabel = isPaymasterActive ? 'Sponsored (allowlisted)' : 'Smart account pays';
   const txStage = useTxStages(sending, 3, [1300, 3000]);
   const txSteps = [
     { label: useSession ? 'Signing with session key' : isPq ? `Signing with ${validatorLabel(activeValidator)}` : 'Signing in your wallet', sub: useSession ? 'Scoped native transfer; no PQ leaf consumed' : isPq ? 'One-time hash-based key, generated on this device' : 'Approve the UserOp in your wallet' },
@@ -203,7 +204,14 @@ export default function SendTransferPage() {
     }
   }
   const sessionCheckFor = (session) => sessionEligibility({ session, account: wallet.smartAccountAddress, recipient: recTrim, value: amountWei, now: sessionNow, isNative: !isErc20 });
-  const eligibleSessions = wallet.sessionKeysSupported && amountParsed ? (wallet.sessionKeys || []).filter((key) => sessionCheckFor(key).eligible) : [];
+  const availableSessions = wallet.sessionKeysSupported ? activeSpendingKeys(wallet.sessionKeys, sessionNow) : [];
+  useEffect(() => {
+    if (useSession && (!wallet.sessionKeysSupported || !activeSpendingKeys(wallet.sessionKeys, sessionNow).some((key) => key.keyAddress.toLowerCase() === sessionChoice.toLowerCase()))) {
+      setUseSession(false);
+      setSessionChoice('');
+    }
+  }, [useSession, sessionChoice, wallet.sessionKeysSupported, wallet.sessionKeys, sessionNow]);
+  const eligibleSessions = amountParsed ? availableSessions.filter((key) => sessionCheckFor(key).eligible) : [];
   const selectedSession = (wallet.sessionKeys || []).find((key) => key.keyAddress.toLowerCase() === sessionChoice.toLowerCase()) || (!sessionChoice ? eligibleSessions[0] : null);
   const sessionReady = !!wallet.sessionKeysSupported && !!selectedSession && amountParsed && sessionCheckFor(selectedSession).eligible;
   const overBalance = isErc20
@@ -555,6 +563,7 @@ export default function SendTransferPage() {
             <button type="button" aria-pressed={sendMode === 'single'} disabled={sending || batchBusy || wallet.isActionLoading} onClick={() => setSendMode('single')}>Single</button>
             <button type="button" aria-pressed={sendMode === 'batch'} disabled={sending || batchBusy || wallet.isActionLoading} onClick={() => setSendMode('batch')}>Batch</button>
           </div>
+          <SpendingKeySelector keys={availableSessions} value={useSession ? sessionChoice : ""} disabled={sendMode === "batch" || isErc20 || sending || batchBusy} primaryOnly={sendMode === "batch" || isErc20} symbol={symbol} onChange={(key) => { setSessionChoice(key); setUseSession(!!key); }} />
           <BatchTransferForm active={sendMode === 'batch'} tokens={tokenRows} contacts={contacts} onBusyChange={setBatchBusy} onComplete={() => setBatchRefresh((value) => value + 1)} />
           {sendMode === 'single' && <Stagger onMount className="grid grid-main" stagger={0.1}>
             <StaggerItem className="stack">
@@ -853,17 +862,7 @@ export default function SendTransferPage() {
                       ) : null}
                     </span>
                   </div>
-                  {wallet.sessionKeysSupported && !isErc20 && (eligibleSessions.length > 0 || useSession) && <div className="card-soft mb-16" style={{ padding: 14 }}>
-                    <label className="row-wrap"><input type="checkbox" checked={useSession} onChange={(event) => { if (event.target.checked && selectedSession) setSessionChoice(selectedSession.keyAddress); setUseSession(event.target.checked); }} /> Sign with Session Key {usesWots(activeValidator) ? '(Saves 1 PQ leaf)' : '(Scoped native transfer)'}</label>
-                    {useSession && <>
-                      <select className="input mt-8" aria-label="Session key" value={sessionChoice || selectedSession?.keyAddress || ''} onChange={(event) => setSessionChoice(event.target.value)}>
-                        {!selectedSession && <option value="">Choose an eligible session</option>}
-                        {(wallet.sessionKeys || []).filter((key) => key.active && key.hasPrivateKey).map((key) => <option key={key.keyAddress} value={key.keyAddress}>{key.keyAddress}</option>)}
-                      </select>
-                      <p className="text-muted text-sm mb-0">Your spending key must match the transfer limits. Your wallet still pays the network fee.</p>
-                      {!sessionReady && <Alert tone="warn">This session no longer matches the transfer. Adjust the transfer or turn off session signing.</Alert>}
-                    </>}
-                  </div>}
+                  {useSession && !sessionReady && <Alert tone="warn">This spending key does not match the transfer. Check its limits and recipient, or choose Primary key.</Alert>}
                   <div className="kv-row"><span>Signed with</span><span id="summary-validator">{useSession ? 'Session key (scoped native)' : isPq ? validatorLabel(activeValidator) : 'ECDSA (classic)'}</span></div>
                   <details className="disclosure send-fee-details"><summary>Fee details</summary>
                   <div className="kv-row"><span>Computation gas</span><span id="summary-gas-cost">{currentGasInfo.gasUnits} gas ({innerFeeLabel})</span></div>
@@ -1009,9 +1008,9 @@ export default function SendTransferPage() {
                 </h2>
                 <div className="stat-value mt-8" style={{ fontSize: 44 }} id="modal-receipt-amount">
                   {receipt.isErc20 ? (
-                    <>{formatExactAmount(receipt.amount)}<span className="stat-unit">{receipt.ticker || ticker}</span></>
+                    <>{formatExactAmount(receipt.amount)}{' '}<span className="stat-unit">{receipt.ticker || ticker}</span></>
                   ) : (
-                    <><AnimatedNumber value={parseFloat(receipt.amount) || 0} decimals={4} duration={0.9} startOnView={false} /><span className="stat-unit">{receipt.ticker || ticker}</span></>
+                    <><AnimatedNumber value={parseFloat(receipt.amount) || 0} decimals={4} duration={0.9} startOnView={false} />{' '}<span className="stat-unit">{receipt.ticker || ticker}</span></>
                   )}
                 </div>
                 <p className="text-muted mt-8">Mined on {chainConfig.name}{isPq ? ', signed with your quantum-safe key' : ''}.</p>
@@ -1060,7 +1059,7 @@ export default function SendTransferPage() {
               </div>
               <div className="stack-sm mt-16">
                 {receipt.txHash && (
-                  <Button block arrow onClick={() => window.open(getExplorerTxUrl(receipt.txHash, chainConfig.chainId), '_blank')}>View on explorer</Button>
+                  <Button block arrow onClick={() => window.open(getExplorerTxUrl(receipt.txHash, chainConfig.chainId), '_blank', 'noopener,noreferrer')}>View on explorer</Button>
                 )}
                 <div className="row">
                   <Button variant="secondary" block icon="printer" onClick={() => window.print()}>Print receipt</Button>

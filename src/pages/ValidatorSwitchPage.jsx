@@ -54,7 +54,7 @@ export default function ValidatorSwitchPage() {
   const hybridEnabled = hybridAvailable(wallet.contractAddresses);
   const [scheme, setScheme] = useState('pq');
   const [showEngineSwitcher, setShowEngineSwitcher] = useState(false);
-  const innerFeeLabel = isPaymasterSponsored ? 'Sponsored (allowlisted)' : 'Paid from your smart account balance';
+  const innerFeeLabel = isPaymasterSponsored ? 'Sponsored (allowlisted)' : 'Smart account pays';
   const innerFeeBadge = isPaymasterSponsored ? 'Fees: sponsored (allowlisted)' : 'Fees: paid from your smart account';
   const [switchState, setSwitchState] = useState({ status: 'idle' }); // idle | pending | success | error
   const [reseed, setReseed] = useState({ status: 'idle' });
@@ -85,7 +85,7 @@ export default function ValidatorSwitchPage() {
       label: `Signing with ${validatorLabel(activeValidator)}`,
       sub: isV2Account
         ? 'Approve proposeValidatorSwitch (24h timelock)'
-        : 'Approve setValidator on your smart account',
+        : 'Approve the security change in your wallet',
     },
     { label: 'Submitting UserOp', sub: 'handleOps to the EntryPoint' },
     { label: `Confirming on ${chainConfig.shortName}`, sub: 'Waiting for the block' },
@@ -618,10 +618,10 @@ export default function ValidatorSwitchPage() {
                     ? 'The last one-time key is saved to start a new batch. Start a new key batch first, then propose switching to ECDSA.'
                     : "You'll sign one UserOperation that calls proposeValidatorSwitch. After 24 hours, come back here to execute the switch."
                   : usesWots(scheme)
-                    ? "You'll set a passphrase, save an encrypted backup, then sign one UserOperation that calls setValidator. Your address stays the same."
+                    ? "Set a passphrase and save your backup. New wallets propose a security change, then confirm it after 24 hours. Your address stays the same."
                     : isLastKeyReserved
                     ? 'The last one-time key is saved to start a new batch. Start a new key batch first, then switch to ECDSA.'
-                    : "You'll sign one UserOperation that calls setValidator on your smart account. Your address stays the same."}
+                    : "New wallets propose a security change, then confirm it after 24 hours. Your address stays the same."}
               </p>
               <div className="kv">
                 <div className="kv-row"><span>Switch to</span><span>{validatorLabel(scheme)}</span></div>
@@ -853,7 +853,7 @@ export default function ValidatorSwitchPage() {
             label: isV2Account ? 'Confirm proposal in your wallet' : 'Confirm transaction in your wallet',
             sub: isV2Account
               ? 'Approve proposeValidatorSwitch in your wallet popup'
-              : 'Approve setValidator in your wallet popup',
+              : 'Approve the security change in your wallet',
           },
           {
             label: isV2Account

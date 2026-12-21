@@ -105,6 +105,13 @@ export function sessionEligibility({ session, account, recipient, value, now = M
   return { eligible: true, reason: '' };
 }
 
+// Visibility is independent of the amount/recipient entered in the Send form.
+export function activeSpendingKeys(keys = [], now = Math.floor(Date.now() / 1000)) {
+  return keys.filter((key) => key.active && key.hasPrivateKey && !key.readError &&
+    Number.isSafeInteger(key.validAfter) && Number.isSafeInteger(key.validUntil) &&
+    key.validUntil > key.validAfter && now >= key.validAfter && now <= key.validUntil);
+}
+
 export function validateSessionPolicy({ validAfter, validUntil, maxPerTx, maxTotal, allowedTarget = ZERO_ADDRESS }, account, now = Math.floor(Date.now() / 1000)) {
   const after = Number(validAfter), until = Number(validUntil);
   if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(until) || until <= after || until <= now || until - after > MAX_SESSION_DURATION || until > now + MAX_SESSION_DURATION) throw new Error('Choose a session duration of up to 30 days.');
