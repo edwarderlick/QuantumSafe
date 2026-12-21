@@ -1,3 +1,9 @@
+import { hashEip1271Message, isEip1271Valid, assertMessageSignature, signAndSpendMessageLeaf } from '../utils/eip1271.js';
+import { recoverMessageAddress } from 'viem';
+import { normalizeBatchRows, aggregateBatchTotals, validateBatchBalances, encodeBatchTransfer, preflightBatchTransfer, verifyMinedBatchTokens, batchMetadata, decodeBatchTransfer } from '../utils/batchTransfer.js';
+import { listLocalSessionKeys, normalizeSessionKey, sessionEligibility, signSessionUserOp, validateSessionPolicy } from '../utils/sessionKeys.js';
+import { supportsSessionKeys } from '../utils/v2Account.js';
+import { detectValidatorMode, usesWots, encodeHybridSignature, validatorSwitchConfig, signHybridOwner, hybridAvailable } from '../utils/hybridValidator.js';
 /**
  * QuantumSafe Account Service & ERC-4337 UserOp Dispatcher
  * Interfaces with EntryPoint, AccountFactory, Validators, and Paymaster on supported chains.
@@ -18,6 +24,7 @@ import {
   parseEventLogs,
   parseAbiItem,
   decodeAbiParameters,
+  decodeFunctionData,
   isAddress,
   getAddress,
   toBytes,
@@ -41,6 +48,8 @@ import {
   gasReserveWei,
   readTokenBalance,
   simulateErc20Transfer,
+  listCustomTokens,
+  readTokenMeta,
   validateTokenSendFunds,
 } from '../utils/tokens.js';
 import {
@@ -957,6 +966,13 @@ function leafReadError(e) {
   return err;
 }
 
+async function resolveActiveWotsValidator(accountAddress, chainId, override) {
+  if (override) return override;
+  const addrs = getContractAddresses(chainId);
+  const active = accountAddress ? await getActiveValidator(accountAddress, chainId) : null;
+  return detectValidatorMode(active, addrs) === 'hybrid' ? addrs.hybridValidator : addrs.hashBasedValidator;
+}
+
 async function readWotsEpoch(accountAddress, chainId, validator) {
   const { client } = chainCtx(chainId);
   try {
@@ -1007,7 +1023,7 @@ export async function selectWotsLeafForHash(
     throw err;
   }
   const { addrs } = chainCtx(chainId);
-  const validator = hashBasedValidator || addrs.hashBasedValidator;
+  const validator = await resolveActiveWotsValidator(accountAddress, chainId, hashBasedValidator);
   const epoch = await readWotsEpoch(accountAddress, chainId, validator);
   const onChainUsed = await readOnChainUsedFlags(accountAddress, chainId, validator);
   const spentByIndex = readSpentMap(chainId, accountAddress, validator, epoch);
@@ -1048,7 +1064,7 @@ export async function getAvailableWotsLeaves(
     };
   }
   const { addrs } = chainCtx(chainId);
-  const validator = hashBasedValidator || addrs.hashBasedValidator;
+  const validator = await resolveActiveWotsValidator(accountAddress, chainId, hashBasedValidator);
   try {
     const epoch = await readWotsEpoch(accountAddress, chainId, validator);
     const onChainUsed = await readOnChainUsedFlags(accountAddress, chainId, validator);
@@ -1095,12 +1111,13 @@ export async function fetchPqStateSnapshot({
 } = {}) {
   const { client, addrs } = chainCtx(chainId);
   const validatorAddr = accountAddress ? await getActiveValidator(accountAddress, chainId) : null;
-  const isPq = isKnownHashValidator(validatorAddr, chainId);
+  const mode = detectValidatorMode(validatorAddr, addrs);
+  const isPq = usesWots(mode) || isKnownHashValidator(validatorAddr, chainId);
   const isEcdsa =
     !!validatorAddr &&
     String(validatorAddr).toLowerCase() === String(addrs.ecdsaValidator).toLowerCase();
   const onChain = {
-    mode: isPq ? 'pq' : isEcdsa ? 'ecdsa' : 'unknown',
+    mode: mode === 'hybrid' ? 'hybrid' : isPq ? 'pq' : isEcdsa ? 'ecdsa' : 'unknown',
     validator: validatorAddr || '',
     merkleRoot: '',
     epoch: 0,
@@ -1121,6 +1138,7 @@ export async function fetchPqStateSnapshot({
     try {
       onChain.epoch = await readWotsEpoch(accountAddress, chainId, validatorAddr);
       const flags = await readOnChainUsedFlags(accountAddress, chainId, validatorAddr);
+      onChain.usedFlags = flags;
       onChain.usedLeaves = flags.filter(Boolean).length;
       onChain.remainingLeaves = MAX_WOTS_LEAVES - onChain.usedLeaves;
     } catch (err) {
@@ -1133,6 +1151,7 @@ export async function fetchPqStateSnapshot({
     validator: validatorAddr || addrs.hashBasedValidator,
     epoch: onChain.epoch,
     onChainRoot: onChain.merkleRoot,
+    onChainUsedFlags: onChain.usedFlags,
     extraIds: [ownerAddress],
   });
   return {
@@ -1162,7 +1181,14 @@ export async function resubmitPendingUserOp({
     throw err;
   }
   const userOp = deserializeUserOp(pending.userOp);
-  const { hash, receipt, outcome } = await submitSignedUserOp({
+  let batchCheck = null;
+  if (pending.action === 'batch send') {
+    batchCheck = await preflightBatchTransfer({ client: getPublicClient(chainId), accountAddress, entryPoint: pending.entryPoint, callData: userOp.callData });
+    await assertBatchNativePrefund(userOp, chainId, pending.entryPoint);
+  }
+  let submitted;
+  try {
+    submitted = await submitSignedUserOp({
     walletClient,
     userOp,
     userOpHash: pending.userOpHash,
@@ -1172,7 +1198,12 @@ export async function resubmitPendingUserOp({
     accountAddress,
     reusedPending: true,
   });
+  } catch (error) { if (pending.batch) error.batch = pending.batch; throw error; }
+  const { hash, receipt, outcome } = submitted;
+  const batchUnconfirmed = batchCheck ? !(await verifyMinedBatchTokens(getPublicClient(chainId), batchCheck.checks, receipt.blockNumber)) : false;
   return {
+    batch: pending.batch || null,
+    batchUnconfirmed,
     txHash: hash,
     receipt,
     userOpHash: pending.userOpHash,
@@ -1333,7 +1364,7 @@ function batchStorageKey(ownerAddress, chainId = DEFAULT_CHAIN_ID) {
 
 async function resolveWotsSigningContext(accountAddress, ownerAddress, chainId = DEFAULT_CHAIN_ID, hashBasedValidator) {
   const { client, addrs } = chainCtx(chainId);
-  const validator = hashBasedValidator || addrs.hashBasedValidator;
+  const validator = await resolveActiveWotsValidator(accountAddress, chainId, hashBasedValidator);
   let expected;
   try {
     expected = await client.readContract({
@@ -1386,7 +1417,15 @@ async function signUserOp({
   nextKeyCommitment,
   actionName = 'action',
   onBeforeEcdsaSign,
+  onBeforeSign,
 }) {
+  const addrs = getContractAddresses(chainId);
+  const hybrid = !!addrs.hybridValidator && hashBasedValidator?.toLowerCase() === addrs.hybridValidator.toLowerCase();
+  let ecdsaSig;
+  if (hybrid) {
+    const owner = await getPublicClient(chainId).readContract({ address: hashBasedValidator, abi: ECDSAValidatorABI, functionName: 'owners', args: [accountAddress] });
+    ecdsaSig = await signHybridOwner({ walletClient, ownerAddress, registeredOwner: owner, userOpHash, onBeforeEcdsaSign, actionName });
+  }
   if (isPq) {
     const ctx = await resolveWotsSigningContext(accountAddress, ownerAddress, chainId, hashBasedValidator);
     const allowLastLeaf = !!nextKeyCommitment;
@@ -1415,15 +1454,18 @@ async function signUserOp({
         userOp.signature = pick.signature;
         return { ...ctx, leafIndex: pick.leafIndex, reused: true, epoch: pick.epoch, validator: pick.validator };
       }
+      if (onBeforeSign) await onBeforeSign(userOp);
       markLeafSpent(spendArgs);
-      const signature = signWotsUserOp(ctx.seedId, ctx.batchNumber, pick.leafIndex, userOpHash, chainId, {
+      const wotsSignature = signWotsUserOp(ctx.seedId, ctx.batchNumber, pick.leafIndex, userOpHash, chainId, {
         nextKeyCommitment,
       });
+      const signature = hybrid ? encodeHybridSignature(ecdsaSig, wotsSignature) : wotsSignature;
       markLeafSpent({ ...spendArgs, signature });
       userOp.signature = signature;
       return { ...ctx, leafIndex: pick.leafIndex, reused: false, epoch: pick.epoch, validator: pick.validator };
     });
   }
+  if (onBeforeSign) await onBeforeSign(userOp);
   if (typeof onBeforeEcdsaSign === 'function') {
     await onBeforeEcdsaSign(actionName);
   }
@@ -1463,9 +1505,21 @@ async function prepareAndSignUserOp({
   nextBatch = null,
   nextKeyRoot = null,
   pendingMeta = null,
+  onBeforeSign,
+  sessionKeyAddress = null,
 }) {
   const { addrs } = chainCtx(chainId);
+  const activeValidatorOnChain = await getActiveValidator(accountAddress, chainId);
+  if (!activeValidatorOnChain) throw new Error('Could not read the active validator. Refresh before signing.');
+  const activeMode = detectValidatorMode(activeValidatorOnChain, addrs);
+  if (!sessionKeyAddress && activeMode === 'hybrid') {
+    isPq = true;
+    hashBasedValidator = addrs.hybridValidator;
+    verificationGasLimit = verificationGasLimit > 650000n ? verificationGasLimit : 650000n;
+  }
   const ep = entryPointAddress || addrs.entryPoint;
+  if (sessionKeyAddress && readPendingUserOp(chainId, accountAddress)) throw new Error('Resolve the pending primary UserOp before using a session key.');
+  if (sessionKeyAddress) isPq = false;
   const nonce = await getNonceOrThrow(accountAddress, chainId, ep);
   let previousKeyUsed = false;
 
@@ -1519,19 +1573,31 @@ async function prepareAndSignUserOp({
   };
   await ensureUserOpCanPay(userOp, chainId, { skipPaymasterCheck });
   const userOpHash = await computeUserOpHash(userOp, chainId, ep);
-  const signedMeta = await signUserOp({
-    walletClient,
-    accountAddress,
-    ownerAddress,
-    isPq,
-    userOp,
-    userOpHash,
-    chainId,
-    hashBasedValidator,
-    nextKeyCommitment,
-    actionName,
-    onBeforeEcdsaSign,
-  });
+  let signedMeta = null;
+  if (sessionKeyAddress) {
+    if (!(await getSessionKeysSupport(accountAddress, chainId))) throw new Error('Session keys are available on v2 deploy.');
+    const state = await getSessionKeyState(accountAddress, sessionKeyAddress, chainId);
+    const decoded = decodeSessionNativeCall(userOp.callData);
+    const gasCost = userOp.paymasterAndData.length >= 42 ? 0n : userOpGasLimit(userOp) * userOp.maxFeePerGas;
+    const check = sessionEligibility({ session: state, account: accountAddress, recipient: decoded.target, value: decoded.value, gasCost });
+    if (!check.eligible) throw new Error(check.reason);
+    userOp.signature = await signSessionUserOp({ chainId, account: accountAddress, keyAddress: sessionKeyAddress, userOpHash });
+  } else {
+    signedMeta = await signUserOp({
+      walletClient,
+      accountAddress,
+      ownerAddress,
+      isPq,
+      userOp,
+      userOpHash,
+      chainId,
+      hashBasedValidator,
+      nextKeyCommitment,
+      actionName,
+      onBeforeEcdsaSign,
+      onBeforeSign,
+    });
+  }
   if (isPq) {
     writePendingUserOp({
       userOp,
@@ -1642,7 +1708,7 @@ export async function switchValidator({
   walletClient,
   accountAddress,
   ownerAddress,
-  newValidator = 'pq', // 'pq' or 'ecdsa'
+  newValidator = 'pq', // 'ecdsa', 'hybrid', or 'pq'
   usePaymaster = true,
   chainId = DEFAULT_CHAIN_ID,
   pqBatch = null,
@@ -1654,9 +1720,10 @@ export async function switchValidator({
 
   const currentValOnChain = await getActiveValidator(accountAddress, chainId);
   const isCurrentPq =
-    currentValOnChain?.toLowerCase() === addrs.hashBasedValidator.toLowerCase();
-  const targetIsPq = newValidator === 'pq';
-  if (targetIsPq === isCurrentPq) {
+    usesWots(detectValidatorMode(currentValOnChain, addrs));
+  const targetIsPq = usesWots(newValidator);
+  if (newValidator === 'hybrid' && !hybridAvailable(addrs)) throw new Error('Hybrid is available on v2 deploy');
+  if (newValidator === detectValidatorMode(currentValOnChain, addrs)) {
     const err = new Error(
       targetIsPq
         ? 'Winternitz OTS is already the active validator on this smart account.'
@@ -1666,17 +1733,15 @@ export async function switchValidator({
     throw err;
   }
 
-  const targetValidatorAddress = targetIsPq
-    ? addrs.hashBasedValidator
-    : addrs.ecdsaValidator;
+  const targetValidatorAddress = newValidator === 'hybrid' ? addrs.hybridValidator : targetIsPq ? addrs.hashBasedValidator : addrs.ecdsaValidator;
 
   let initData;
   let preparedPq = pqBatch;
-  if (newValidator === 'pq') {
+  if (targetIsPq) {
     if (!preparedPq?.merkleRoot) {
       preparedPq = await prepareNextPqBatch({ accountAddress, ownerAddress, chainId });
     }
-    initData = encodeAbiParameters([{ type: 'bytes32' }], [preparedPq.merkleRoot]);
+    initData = validatorSwitchConfig(newValidator, addrs, ownerAddress, preparedPq.merkleRoot).initData;
   } else {
     initData = encodeAbiParameters([{ type: 'address' }], [ownerAddress]);
   }
@@ -1687,7 +1752,7 @@ export async function switchValidator({
     args: [targetValidatorAddress, initData],
   });
 
-  if (isCurrentPq && !targetIsPq) {
+  if (isCurrentPq) {
     const pending = readPendingUserOp(chainId, accountAddress);
     const retrying =
       pending &&
@@ -1748,6 +1813,7 @@ export async function switchValidator({
     receipt,
     userOpHash,
     targetValidator: targetValidatorAddress,
+    targetScheme: newValidator,
     nextBatch: preparedPq?.batchNumber || null,
     merkleRoot: preparedPq?.merkleRoot || null,
     previousKeyUsed: !!prepared.previousKeyUsed,
@@ -1778,6 +1844,61 @@ export async function getAccountVersion(accountAddress, chainId = DEFAULT_CHAIN_
   }
 }
 
+export async function getSessionKeysSupport(accountAddress, chainId = DEFAULT_CHAIN_ID) {
+  const { version } = await getAccountVersion(accountAddress, chainId);
+  if (!supportsSessionKeys(version, 1)) return false;
+  try {
+    const capability = await getPublicClient(chainId).readContract({ address: accountAddress, abi: QuantumSafeAccountABI, functionName: 'SESSION_KEYS_VERSION' });
+    return supportsSessionKeys(version, capability);
+  } catch { return false; }
+}
+
+export async function getSessionKeyState(accountAddress, keyAddress, chainId = DEFAULT_CHAIN_ID) {
+  const client = getPublicClient(chainId);
+  const [raw, gasReserved] = await Promise.all([
+    client.readContract({ address: accountAddress, abi: QuantumSafeAccountABI, functionName: 'getSessionKey', args: [keyAddress] }),
+    client.readContract({ address: accountAddress, abi: QuantumSafeAccountABI, functionName: 'sessionGasReserved', args: [keyAddress] }),
+  ]);
+  const local = listLocalSessionKeys(chainId, accountAddress).find((s) => s.keyAddress.toLowerCase() === keyAddress.toLowerCase());
+  return { ...normalizeSessionKey(raw, gasReserved), keyAddress, hasPrivateKey: !!local?.hasPrivateKey };
+}
+
+export async function fetchSessionKeysSnapshot(accountAddress, chainId = DEFAULT_CHAIN_ID) {
+  if (!accountAddress || !(await getSessionKeysSupport(accountAddress, chainId))) return { supported: false, keys: [] };
+  const keys = await Promise.all(listLocalSessionKeys(chainId, accountAddress).map(async (local) => {
+    try { return { ...local, ...await getSessionKeyState(accountAddress, local.keyAddress, chainId) }; }
+    catch { return { ...local, active: false, readError: true }; }
+  }));
+  return { supported: true, keys };
+}
+
+function decodeSessionNativeCall(callData) {
+  const decoded = decodeFunctionData({ abi: QuantumSafeAccountABI, data: callData });
+  if (decoded.functionName !== 'execute' || decoded.args[2] !== '0x' || callData.length !== 266) throw new Error('Session keys support canonical native transfers only.');
+  return { target: decoded.args[0], value: decoded.args[1] };
+}
+
+export async function manageSessionKey({ walletClient, accountAddress, ownerAddress, keyAddress, policy, revoke = false, usePaymaster = true, chainId = DEFAULT_CHAIN_ID, onBeforeEcdsaSign }) {
+  if (!walletClient) throw new Error('Wallet not connected');
+  await assertLiveSmartAccount({ ownerAddress, accountAddress, chainId });
+  if (!(await getSessionKeysSupport(accountAddress, chainId))) throw new Error('Session keys are available on v2 deploy.');
+  const { addrs } = chainCtx(chainId);
+  const args = revoke ? [keyAddress] : (() => {
+    const p = validateSessionPolicy(policy, accountAddress);
+    return [keyAddress, p.validAfter, p.validUntil, p.maxPerTx, p.maxTotal, p.allowedTarget];
+  })();
+  const callData = encodeFunctionData({ abi: QuantumSafeAccountABI, functionName: revoke ? 'revokeSessionKey' : 'addSessionKey', args });
+  const isPq = usesWots(detectValidatorMode(await getActiveValidator(accountAddress, chainId), addrs));
+  const prepared = await prepareAndSignUserOp({
+    walletClient, accountAddress, ownerAddress, isPq, callData,
+    callGasLimit: 250000n, verificationGasLimit: isPq ? PQ_VERIFICATION_GAS : ECDSA_VERIFICATION_GAS,
+    preVerificationGas: 60000n, paymasterAndData: usePaymaster ? addrs.basicPaymaster : '0x',
+    chainId, onBeforeEcdsaSign, actionName: revoke ? 'revoke session key' : 'authorize session key', skipPaymasterCheck: !usePaymaster,
+  });
+  const result = await submitSignedUserOp({ walletClient, userOp: prepared.userOp, userOpHash: prepared.userOpHash, ownerAddress, chainId, entryPoint: prepared.entryPoint, accountAddress, reusedPending: prepared.reusedPending });
+  return { txHash: result.hash, userOpHash: prepared.userOpHash, receipt: result.receipt, keyAddress };
+}
+
 export async function getPendingValidatorSwitch(accountAddress, chainId = DEFAULT_CHAIN_ID) {
   if (!accountAddress) return { supported: false, pending: null };
   const { client, addrs } = chainCtx(chainId);
@@ -1794,6 +1915,7 @@ export async function getPendingValidatorSwitch(accountAddress, chainId = DEFAUL
   const normalized = normalizePendingValidatorSwitch(raw, {
     hashBasedValidator: addrs.hashBasedValidator,
     ecdsaValidator: addrs.ecdsaValidator,
+    hybridValidator: addrs.hybridValidator,
   });
   if (!normalized) {
     return { supported: true, pending: null };
@@ -1830,7 +1952,7 @@ export async function getRecoveryStateOnChain(
     };
   }
   const { client, addrs } = chainCtx(chainId);
-  const validator = hashBasedValidator || addrs.hashBasedValidator;
+  const validator = await resolveActiveWotsValidator(accountAddress, chainId, hashBasedValidator);
   let raw;
   try {
     raw = await client.readContract({
@@ -1882,9 +2004,10 @@ export async function proposeValidatorSwitch({
 
   const currentValOnChain = await getActiveValidator(accountAddress, chainId);
   const isCurrentPq =
-    currentValOnChain?.toLowerCase() === addrs.hashBasedValidator.toLowerCase();
-  const targetIsPq = newValidator === 'pq';
-  if (targetIsPq === isCurrentPq) {
+    usesWots(detectValidatorMode(currentValOnChain, addrs));
+  const targetIsPq = usesWots(newValidator);
+  if (newValidator === 'hybrid' && !hybridAvailable(addrs)) throw new Error('Hybrid is available on v2 deploy');
+  if (newValidator === detectValidatorMode(currentValOnChain, addrs)) {
     const err = new Error(
       targetIsPq
         ? 'Winternitz OTS is already the active validator on this smart account.'
@@ -1894,9 +2017,7 @@ export async function proposeValidatorSwitch({
     throw err;
   }
 
-  const targetValidatorAddress = targetIsPq
-    ? addrs.hashBasedValidator
-    : addrs.ecdsaValidator;
+  const targetValidatorAddress = newValidator === 'hybrid' ? addrs.hybridValidator : targetIsPq ? addrs.hashBasedValidator : addrs.ecdsaValidator;
 
   let initData;
   let preparedPq = pqBatch;
@@ -1904,7 +2025,7 @@ export async function proposeValidatorSwitch({
     if (!preparedPq?.merkleRoot) {
       preparedPq = await prepareNextPqBatch({ accountAddress, ownerAddress, chainId });
     }
-    initData = encodeAbiParameters([{ type: 'bytes32' }], [preparedPq.merkleRoot]);
+    initData = validatorSwitchConfig(newValidator, addrs, ownerAddress, preparedPq.merkleRoot).initData;
   } else {
     initData = encodeAbiParameters([{ type: 'address' }], [ownerAddress]);
   }
@@ -1915,7 +2036,7 @@ export async function proposeValidatorSwitch({
     args: [targetValidatorAddress, initData],
   });
 
-  if (isCurrentPq && !targetIsPq) {
+  if (isCurrentPq) {
     const pending = readPendingUserOp(chainId, accountAddress);
     const retrying =
       pending &&
@@ -1965,7 +2086,7 @@ export async function proposeValidatorSwitch({
     initData,
     initDataHash: pendingRes.pending?.initDataHash,
     executeAfter,
-    targetScheme: targetIsPq ? 'pq' : 'ecdsa',
+    targetScheme: newValidator,
     batchNumber: targetIsPq ? preparedPq?.batchNumber ?? null : null,
     merkleRoot: targetIsPq ? preparedPq?.merkleRoot ?? null : null,
   });
@@ -2004,14 +2125,14 @@ function resolvePendingSwitchInitData({
       return { initData: candidate, batchNumber: null, merkleRoot: null };
     }
   }
-  if (pending.targetScheme === 'pq') {
+  if (usesWots(pending.targetScheme)) {
     const ids = [accountAddress, ownerAddress].filter(Boolean);
     for (const id of ids) {
       const batches = listWotsBatches(id, MAX_WOTS_BATCH, chainId);
       for (const b of batches) {
         const meta = readBatchMeta(id, b.batchNumber, chainId);
         if (!meta?.merkleRoot) continue;
-        const candidate = encodeAbiParameters([{ type: 'bytes32' }], [meta.merkleRoot]);
+        const candidate = validatorSwitchConfig(pending.targetScheme, getContractAddresses(chainId), ownerAddress, meta.merkleRoot).initData;
         if (verifyInitDataMatchesHash(candidate, pending.initDataHash)) {
           return {
             initData: candidate,
@@ -2066,14 +2187,14 @@ export async function executeValidatorSwitch({
 
   const currentValOnChain = await getActiveValidator(accountAddress, chainId);
   const isCurrentPq =
-    currentValOnChain?.toLowerCase() === addrs.hashBasedValidator.toLowerCase();
-  const targetIsPq =
-    pending.newValidator.toLowerCase() === addrs.hashBasedValidator.toLowerCase();
+    usesWots(detectValidatorMode(currentValOnChain, addrs));
+  const targetScheme = detectValidatorMode(pending.newValidator, addrs);
+  const targetIsPq = usesWots(targetScheme);
 
   let nextKeyCommitment = null;
   let nextBatch = null;
   let nextKeyRoot = null;
-  if (isCurrentPq && !targetIsPq) {
+  if (isCurrentPq) {
     const budget = await getAvailableWotsLeaves(accountAddress, chainId);
     if (!budget.ledgerDamaged && budget.remaining === 1) {
       // Last PQ leaf requires nextKeyCommitment to avoid locking the account.
@@ -2142,7 +2263,7 @@ export async function executeValidatorSwitch({
     receipt,
     userOpHash: prepared.userOpHash,
     targetValidator: pending.newValidator,
-    targetScheme: targetIsPq ? 'pq' : 'ecdsa',
+    targetScheme,
     nextBatch: targetIsPq ? resolved.batchNumber : null,
     merkleRoot: targetIsPq ? resolved.merkleRoot : null,
     previousKeyUsed: !!prepared.previousKeyUsed,
@@ -2164,7 +2285,7 @@ export async function cancelValidatorSwitch({
 
   const currentValOnChain = await getActiveValidator(accountAddress, chainId);
   const isCurrentPq =
-    currentValOnChain?.toLowerCase() === addrs.hashBasedValidator.toLowerCase();
+    usesWots(detectValidatorMode(currentValOnChain, addrs));
 
   const callData = encodeFunctionData({
     abi: QuantumSafeAccountABI,
@@ -2218,7 +2339,7 @@ export async function generateRecoveryBackup({
   hashBasedValidator,
 }) {
   const { addrs } = chainCtx(chainId);
-  const validator = hashBasedValidator || addrs.hashBasedValidator;
+  const validator = await resolveActiveWotsValidator(accountAddress, chainId, hashBasedValidator);
   const seedHex = randomSeedHex();
   const batch = buildBatchFromSeed(seedHex, accountAddress || 'recovery', 1);
   const encryptedSeed = await encryptSeedHex(seedHex, passphrase);
@@ -2250,7 +2371,7 @@ export async function commitRecoveryRoot({
 
   const currentValOnChain = await getActiveValidator(accountAddress, chainId);
   const isCurrentPq =
-    currentValOnChain?.toLowerCase() === addrs.hashBasedValidator.toLowerCase();
+    usesWots(detectValidatorMode(currentValOnChain, addrs));
 
   const innerCallData = encodeFunctionData({
     abi: HashBasedValidatorABI,
@@ -2260,7 +2381,7 @@ export async function commitRecoveryRoot({
   const callData = encodeFunctionData({
     abi: QuantumSafeAccountABI,
     functionName: 'execute',
-    args: [addrs.hashBasedValidator, 0n, innerCallData],
+    args: [isCurrentPq ? currentValOnChain : addrs.hashBasedValidator, 0n, innerCallData],
   });
 
   const prepared = await prepareAndSignUserOp({
@@ -2290,7 +2411,7 @@ export async function commitRecoveryRoot({
     reusedPending: prepared.reusedPending,
   });
 
-  const recovery = await getRecoveryStateOnChain(accountAddress, chainId, addrs.hashBasedValidator);
+  const recovery = await getRecoveryStateOnChain(accountAddress, chainId);
   return {
     txHash: hash,
     receipt,
@@ -2321,7 +2442,7 @@ export async function recoverPqRootWithBackup({
   }
 
   const parsed = parseRecoveryBackupDocument(backupDoc);
-  const validator = addrs.hashBasedValidator;
+  const validator = await resolveActiveWotsValidator(accountAddress, chainId);
   const recovery = await getRecoveryStateOnChain(accountAddress, chainId, validator);
   if (!recovery.supported || !recovery.state.configured) {
     throw new Error('No on-chain recovery root is configured for this smart account.');
@@ -2413,6 +2534,7 @@ export async function sendTransferUserOp({
   tokenAddress = null,
   tokenDecimals = 18,
   tokenSymbol = '',
+  sessionKeyAddress = null,
 }) {
   const { client, addrs, cfg } = chainCtx(chainId);
   if (!walletClient) throw new Error('Wallet not connected');
@@ -2421,6 +2543,7 @@ export async function sendTransferUserOp({
   await assertLiveSmartAccount({ ownerAddress, accountAddress, salt, chainId });
 
   const isErc20 = !!(tokenAddress && isAddress(tokenAddress, { strict: false }));
+  if (sessionKeyAddress && isErc20) throw new Error('Session keys support native transfers only.');
   const token = isErc20 ? getAddress(tokenAddress) : null;
   const decimals = isErc20 ? Number(tokenDecimals) : 18;
   const ticker = isErc20 ? tokenSymbol || 'token' : cfg.symbol;
@@ -2435,7 +2558,7 @@ export async function sendTransferUserOp({
 
   const currentValOnChain = await getActiveValidator(accountAddress, chainId);
   const isPq =
-    currentValOnChain?.toLowerCase() === addrs.hashBasedValidator.toLowerCase();
+    !sessionKeyAddress && usesWots(detectValidatorMode(currentValOnChain, addrs));
   const gasReserve = gasReserveWei(isPq);
   const funds = validateTokenSendFunds({
     isErc20,
@@ -2502,6 +2625,7 @@ export async function sendTransferUserOp({
     paymasterAndData: usePaymaster ? addrs.basicPaymaster : '0x',
     chainId,
     actionName: 'send',
+    sessionKeyAddress,
     onBeforeEcdsaSign,
     skipPaymasterCheck: !usePaymaster,
     pendingMeta: {
@@ -2543,6 +2667,7 @@ export async function sendTransferUserOp({
   }
 
   return {
+    sessionKeyUsed: !!sessionKeyAddress,
     txHash: hash,
     receipt,
     userOpHash,
@@ -2558,6 +2683,77 @@ export async function sendTransferUserOp({
     previousKeyUsed: !!prepared.previousKeyUsed,
     previousKeyUsedNote: prepared.previousKeyUsed ? previousKeyUsedMessage() : '',
   };
+}
+
+// Check the *sum* of transfers plus missing EntryPoint prefund, after the
+// paymaster decision and exact fees are known, before a WOTS leaf is revealed.
+async function assertBatchNativePrefund(userOp, chainId, entryPointAddress) {
+  const client = getPublicClient(chainId);
+  const plan = decodeBatchTransfer(userOp.callData);
+  const nativeTotal = plan.values.reduce((sum, value) => sum + value, 0n);
+  const balance = await client.getBalance({ address: userOp.sender });
+  let missing = 0n;
+  if (!userOp.paymasterAndData || userOp.paymasterAndData === '0x') {
+    const deposit = await client.readContract({ address: entryPointAddress || getContractAddresses(chainId).entryPoint, abi: EntryPointABI, functionName: 'balanceOf', args: [userOp.sender] });
+    const maxCost = userOpMaxCost(userOp);
+    missing = maxCost > deposit ? maxCost - deposit : 0n;
+  }
+  if (nativeTotal + missing > balance) throw new Error('The smart account needs enough native token for the entire batch plus its UserOp gas prefund. No new PQ leaf was signed.');
+}
+
+export async function sendBatchTransfer({ walletClient, accountAddress, ownerAddress, rows, chainId = DEFAULT_CHAIN_ID, salt = 0n, usePaymaster = true, onBeforeEcdsaSign, sessionKeyAddress = null }) {
+  if (!walletClient) throw new Error('Wallet not connected');
+  if (sessionKeyAddress) throw new Error('Session keys support single native transfers only.');
+  await assertLiveSmartAccount({ ownerAddress, accountAddress, salt, chainId });
+  const { client, addrs, cfg } = chainCtx(chainId);
+  const tokens = listCustomTokens(chainId, accountAddress);
+  const legs = normalizeBatchRows(rows, { tokens, nativeSymbol: cfg.symbol, accountAddress });
+  const totals = aggregateBatchTotals(legs);
+  const tokenTotals = totals.filter((t) => t.tokenAddress);
+  const tokenBalances = {};
+  await Promise.all(tokenTotals.map(async (total) => {
+    const meta = await readTokenMeta(client, total.tokenAddress);
+    if (meta.decimals !== total.decimals) throw new Error('The saved token decimals changed. Refresh this token before sending a batch.');
+    tokenBalances[total.tokenAddress.toLowerCase()] = await readTokenBalance(client, total.tokenAddress, accountAddress);
+  }));
+  const nativeBalance = await client.getBalance({ address: accountAddress });
+  validateBatchBalances(legs, { nativeBalance, tokenBalances, sponsored: true });
+  const plan = encodeBatchTransfer(legs);
+  const pending = readPendingUserOp(chainId, accountAddress);
+  if (pending && !pendingNonceUsed(pending.userOp?.nonce, await getNonceOrThrow(accountAddress, chainId)) &&
+      String(pending.userOp?.callData).toLowerCase() !== plan.callData.toLowerCase()) {
+    throw new Error('Resolve or abandon the saved signed UserOp before changing the batch. No new PQ leaf was signed.');
+  }
+  const active = await getActiveValidator(accountAddress, chainId);
+  const isPq = usesWots(detectValidatorMode(active, addrs));
+  // estimateGas is also read-only; deterministic execution failures stop here.
+  const estimated = await client.estimateGas({ account: addrs.entryPoint, to: accountAddress, data: plan.callData });
+  const callGasLimit = estimated * 12n / 10n + 30000n;
+  if (callGasLimit > 3000000n) throw new Error('This batch needs too much gas. Reduce the number of recipients or check the recipient contracts.');
+  let checked = null;
+  const beforeSign = async (userOp) => {
+    await assertBatchNativePrefund(userOp, chainId, addrs.entryPoint);
+    checked = await preflightBatchTransfer({ client, accountAddress, entryPoint: addrs.entryPoint, callData: plan.callData });
+  };
+  const metadata = batchMetadata(legs);
+  const prepared = await prepareAndSignUserOp({ walletClient, accountAddress, ownerAddress, isPq, callData: plan.callData,
+    callGasLimit, verificationGasLimit: isPq ? PQ_VERIFICATION_GAS : ECDSA_VERIFICATION_GAS,
+    preVerificationGas: 60000n + BigInt((plan.callData.length - 2) / 2 + (isPq ? 2401 : 65)) * 16n,
+    paymasterAndData: usePaymaster ? addrs.basicPaymaster : '0x', chainId,
+    actionName: 'batch send', onBeforeEcdsaSign, onBeforeSign: beforeSign, skipPaymasterCheck: !usePaymaster,
+    pendingMeta: { batch: metadata },
+  });
+  // Exact-byte pending retries skip signing, but must still pass preflight.
+  if (!checked) await beforeSign(prepared.userOp);
+  let submitted;
+  try {
+    submitted = await submitSignedUserOp({ walletClient, userOp: prepared.userOp, userOpHash: prepared.userOpHash,
+    ownerAddress, chainId, entryPoint: prepared.entryPoint, accountAddress, reusedPending: prepared.reusedPending });
+  } catch (error) { error.batch = metadata; throw error; }
+  const { hash, receipt, outcome } = submitted;
+  const batchUnconfirmed = !(await verifyMinedBatchTokens(client, checked.checks, receipt.blockNumber));
+  return { txHash: hash, userOpHash: prepared.userOpHash, receipt, batch: metadata, batchUnconfirmed,
+    actualGasUsed: Number(outcome.actualGasUsed || receipt.gasUsed), previousKeyUsed: prepared.previousKeyUsed };
 }
 
 async function resolveRetiredContracts(accountAddress, chainId = DEFAULT_CHAIN_ID) {
@@ -2895,7 +3091,7 @@ export async function getStuckFallbackBalance(ownerAddress, salt = 0n, chainId =
 export async function getOnChainRemainingSignatures(accountAddress, chainId = DEFAULT_CHAIN_ID, hashBasedValidator) {
   if (!accountAddress) return 16;
   const { client, addrs } = chainCtx(chainId);
-  const validator = hashBasedValidator || addrs.hashBasedValidator;
+  const validator = await resolveActiveWotsValidator(accountAddress, chainId, hashBasedValidator);
   try {
     const remaining = await client.readContract({
       address: validator,
@@ -2958,7 +3154,7 @@ export function setPqHistoryRpcLookup(fn) {
 
 async function readOnChainPqRoot(accountAddress, chainId, hashBasedValidator) {
   const { client, addrs } = chainCtx(chainId);
-  const validator = hashBasedValidator || addrs.hashBasedValidator;
+  const validator = await resolveActiveWotsValidator(accountAddress, chainId, hashBasedValidator);
   try {
     return await client.readContract({
       address: validator,
@@ -3074,7 +3270,7 @@ async function pqRootSeenViaRpc(accountAddress, chainId, root, validator) {
 export async function pqRootSeenOnChain(accountAddress, chainId, root, hashBasedValidator) {
   if (!accountAddress || isPqZeroRoot(root)) return { ok: true, seen: false };
   const { addrs } = chainCtx(chainId);
-  const validator = hashBasedValidator || addrs.hashBasedValidator;
+  const validator = await resolveActiveWotsValidator(accountAddress, chainId, hashBasedValidator);
   try {
     if (pqHistoryRpcOverride) {
       const seen = await pqHistoryRpcOverride({
@@ -3270,7 +3466,7 @@ export async function reseedPQValidatorKey({
 
   const currentValOnChain = await getActiveValidator(accountAddress, chainId);
   const isPq =
-    currentValOnChain?.toLowerCase() === addrs.hashBasedValidator.toLowerCase();
+    usesWots(detectValidatorMode(currentValOnChain, addrs));
   if (!isPq) {
     throw new Error(
       'Reseed only works while Winternitz OTS is the active validator. Switch to Winternitz OTS first, then reseed.'
@@ -3338,7 +3534,7 @@ export async function reseedPQValidatorKey({
   const execCallData = encodeFunctionData({
     abi: QuantumSafeAccountABI,
     functionName: 'execute',
-    args: [addrs.hashBasedValidator, 0n, rotateData],
+    args: [currentValOnChain, 0n, rotateData],
   });
 
   const signedOp = await prepareAndSignUserOp({
@@ -3823,4 +4019,50 @@ export async function fetchAccountUserOps({
   });
 
   return { items, scannedFrom: start, scannedTo: latest, source: 'rpc' };
+}
+
+/** EIP-1271 demo: off-chain message signing never submits a UserOperation. */
+export async function signAccountMessage({ walletClient, accountAddress, ownerAddress, message, chainId = DEFAULT_CHAIN_ID, salt = 0n, confirmedPq = false, expectedMode }) {
+  if (!walletClient) throw new Error('Wallet not connected');
+  await assertLiveSmartAccount({ ownerAddress, accountAddress, salt, chainId });
+  const { client, addrs } = chainCtx(chainId);
+  const validator = await getActiveValidator(accountAddress, chainId);
+  const mode = detectValidatorMode(validator, addrs);
+  if (!['ecdsa', 'pq', 'hybrid'].includes(mode)) throw new Error('Unknown active validator. Refresh before signing.');
+  if (expectedMode && expectedMode !== mode) throw new Error('The validator changed. Review this message again.');
+  if (usesWots(mode) && !confirmedPq) throw new Error('Confirm that message signing consumes one local WOTS leaf.');
+  const hash = hashEip1271Message(message);
+  let classical;
+  if (mode !== 'pq') {
+    const registered = await client.readContract({ address: validator, abi: ECDSAValidatorABI, functionName: 'owners', args: [accountAddress] });
+    if (registered.toLowerCase() !== ownerAddress.toLowerCase()) throw new Error('Connect the registered ECDSA owner wallet.');
+    classical = await walletClient.signMessage({ account: walletClient.account || ownerAddress, message: String(message) });
+    const signer = await recoverMessageAddress({ message: String(message), signature: classical });
+    if (signer.toLowerCase() !== registered.toLowerCase()) throw new Error('The wallet returned a signature from a different owner.');
+  }
+  if (!usesWots(mode)) return { hash, signature: classical, mode };
+  const ctx = await resolveWotsSigningContext(accountAddress, ownerAddress, chainId, validator);
+  return withWotsAccountLock(chainId, accountAddress, async () => {
+    requireSessionSeed(ctx.seedId, ctx.batchNumber, chainId);
+    if (getStoredBatch(ctx.seedId, ctx.batchNumber, chainId).merkleRoot.toLowerCase() !== ctx.merkleRoot.toLowerCase()) throw wotsRootMismatchError();
+    // Empty retry hash deliberately forces a fresh leaf for every message.
+    const pick = await selectWotsLeafForHash(accountAddress, chainId, validator, '');
+    if ((await getActiveValidator(accountAddress, chainId)).toLowerCase() !== validator.toLowerCase()) throw new Error('The validator changed before message signing.');
+    const signature = await signAndSpendMessageLeaf({ hash,
+      spend: { chainId, account: accountAddress, validator, epoch: pick.epoch, leafIndex: pick.leafIndex, batchNumber: ctx.batchNumber },
+      sign: () => {
+        const wots = signWotsUserOp(ctx.seedId, ctx.batchNumber, pick.leafIndex, hash, chainId);
+        return mode === 'hybrid' ? encodeHybridSignature(classical, wots) : wots;
+      },
+    });
+    return { hash, signature, mode, leafIndex: pick.leafIndex };
+  });
+}
+
+export async function verifyAccountMessage({ accountAddress, message, signature, chainId = DEFAULT_CHAIN_ID }) {
+  const hash = hashEip1271Message(message);
+  assertMessageSignature(signature);
+  const magic = await getPublicClient(chainId).readContract({ address: accountAddress, abi: QuantumSafeAccountABI,
+    functionName: 'isValidSignature', args: [hash, signature] });
+  return { hash, magic, valid: isEip1271Valid(magic) };
 }

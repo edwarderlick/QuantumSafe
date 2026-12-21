@@ -38,6 +38,7 @@ import {
 import {
   buildWotsBackup,
   changeWotsPassphrase,
+  normalizeBackupFilename,
   createRandomEncryptedSeed,
   getSessionPassphraseHint,
   lockWotsSession,
@@ -109,6 +110,29 @@ const PASS = 'correct-horse-battery';
 const ITER = 1000;
 const ROOT_A = `0x${'aa'.repeat(32)}`;
 const ROOT_B = `0x${'bb'.repeat(32)}`;
+
+describe('backup file names', () => {
+  it('trims names and appends the JSON extension', () => {
+    assert.equal(normalizeBackupFilename('  samir  '), 'samir.json');
+  });
+  it('preserves an existing JSON extension without duplicating it', () => {
+    assert.equal(normalizeBackupFilename('samir.json'), 'samir.json');
+    assert.equal(normalizeBackupFilename('samir.JSON'), 'samir.JSON');
+  });
+  it('strips every invalid filename character and control character', () => {
+    assert.equal(normalizeBackupFilename('a/b\\c:d*e?f"g<h>i|j\u0000\n'), 'abcdefghij.json');
+  });
+  it('uses the fallback for blank or fully stripped input', () => {
+    for (const input of ['', '   ', '/\\:*?"<>|', '.', '.json', null]) assert.equal(normalizeBackupFilename(input, 'vault-backup'), 'vault-backup.json');
+  });
+  it('sanitizes the fallback and has a safe final default', () => {
+    assert.equal(normalizeBackupFilename('', '  my/backup.json  '), 'mybackup.json');
+    assert.equal(normalizeBackupFilename('', '///'), 'quantumsafe-backup.json');
+  });
+  it('preserves Unicode names and removes trailing dots or spaces', () => {
+    assert.equal(normalizeBackupFilename('नया backup.  '), 'नया backup.json');
+  });
+});
 
 describe('encrypted Winternitz OTS seed vault', () => {
   beforeEach(() => {

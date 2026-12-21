@@ -407,7 +407,7 @@ function MegaPanel({ menu, onPick }) {
 function WotsLeafPill({ className = '' }) {
   const navigate = useNavigate();
   const { isConnected, isAccountDeployed, activeValidator, signaturesLeft } = useWallet();
-  if (!isConnected || !isAccountDeployed || activeValidator !== 'pq') return null;
+  if (!isConnected || !isAccountDeployed || !['pq', 'hybrid'].includes(activeValidator)) return null;
   const remaining = Number(signaturesLeft);
   const low = Number.isFinite(remaining) && remaining <= 4;
   return (
@@ -421,7 +421,7 @@ function WotsLeafPill({ className = '' }) {
       }
       onClick={() => navigate('/settings')}
     >
-      {remaining} / 16 PQ leaves
+      {activeValidator === 'hybrid' ? 'Hybrid (ECDSA + WOTS) ? ' : ''}{remaining} / 16 PQ leaves
     </button>
   );
 }

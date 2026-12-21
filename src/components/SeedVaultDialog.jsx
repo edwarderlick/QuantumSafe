@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Alert, Button, ErrorDetails, Icon } from './ui';
 import { humanizeUserError } from '../utils/userErrors';
 import { MAX_PASSPHRASE_HINT_LENGTH, MIN_PASSPHRASE_LENGTH, peekBackupPassphraseHint } from '../crypto/seedVault';
+import { passkeySupport } from '../crypto/passkeyVault';
 
 function PassphraseInput({ visible, onToggleVisible, disabled, ...inputProps }) {
   return (
@@ -79,6 +80,7 @@ export default function SeedVaultDialog({
   messages,
   spentLedgerMissing,
   passphraseHint = '',
+  passkeyEnrolled = false,
 }) {
   const [passphrase, setPassphrase] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -115,6 +117,7 @@ export default function SeedVaultDialog({
   }, [open, busy, onCancel]);
 
   const copy = COPY[mode] || COPY.unlock;
+  const passkey = passkeySupport();
   const restoreWarnBody = spentLedgerMissing
     ? 'This backup has no used-key record. Start a new key batch before sending. Keys already used on-chain still cannot sign.'
     : copy.body;
@@ -191,7 +194,7 @@ export default function SeedVaultDialog({
             <form className="stack-sm mt-16" onSubmit={handleSubmit}>
               {needsConfirm ? (
                 <Alert tone="warn" title="Save this passphrase — it cannot be reset">
-                  QuantumSafe never sees or stores your passphrase. There is no &ldquo;Forgot passphrase&rdquo; reset.
+                  Your passphrase encrypts the vault locally. There is no &ldquo;Forgot passphrase&rdquo; reset.
                   Losing both your passphrase and backup file locks this browser&rsquo;s Winternitz OTS keys.
                 </Alert>
               ) : null}
@@ -210,7 +213,9 @@ export default function SeedVaultDialog({
 
               {needsPass ? (
                 <label className="field">
-                  <span className="field-label">Passphrase</span>
+                  <span className="row-wrap between"><span className="field-label">Passphrase</span>
+                    {mode === 'unlock' && passkeyEnrolled && passkey.supported && <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => onSubmit({ usePasskey: true })}>Unlock with Passkey</Button>}
+                  </span>
                   <PassphraseInput
                     visible={showPass}
                     onToggleVisible={() => setShowPass((v) => !v)}
@@ -228,12 +233,13 @@ export default function SeedVaultDialog({
                 </label>
               ) : null}
 
+              {mode === 'unlock' && passkeyEnrolled && !passkey.supported && <Alert tone="info">{passkey.message}</Alert>}
               {mode === 'unlock' ? (
                 <details className="pass-forgot">
                   <summary>Forgot your passphrase?</summary>
                   <div className="pass-forgot-body">
                     <p>
-                      This passphrase cannot be reset. The backup file is locked with the same passphrase, so restoring
+                      If passkey unlock is enabled in this browser, try it before clearing site data. This passphrase cannot be reset. The backup file is locked with the same passphrase, so restoring
                       it will not help if you forgot it. You can keep trying. There is no limit on attempts.
                     </p>
                     <p>
@@ -310,7 +316,7 @@ export default function SeedVaultDialog({
                         : 'I saved my backup file in a safe place.'}
                     </span>
                   </label>
-                  <Button type="button" variant="secondary" icon="download" onClick={onDownloadAgain}>
+                  <Button type="button" variant="secondary" icon="download" disabled={busy} onClick={onDownloadAgain}>
                     Download backup again
                   </Button>
                 </>

@@ -99,6 +99,7 @@ export function readSpentMap(chainId, account, validator, epoch) {
       signature: rec.signature || '',
       at: rec.at || 0,
       batchNumber: rec.batchNumber ?? null,
+      ...(rec.purpose ? { purpose: rec.purpose } : {}),
       blocked: !!rec.blocked,
       ...(hashes.length ? { conflictHashes: hashes } : {}),
     };
@@ -140,6 +141,7 @@ export function markLeafSpent({
   userOpHash,
   signature = '',
   batchNumber = null,
+  purpose = '',
 } = {}) {
   const hash = normalizeOpHash(userOpHash);
   if (!account || !validator || hash.length < 3) {
@@ -174,6 +176,7 @@ export function markLeafSpent({
     signature: signature || existing?.signature || '',
     at: existing?.at || Date.now(),
     batchNumber: batchNumber ?? existing?.batchNumber ?? null,
+    ...(purpose || existing?.purpose ? { purpose: purpose || existing?.purpose } : {}),
   };
   if (beforeSpentWrite) beforeSpentWrite({ map, rec, leafIndex: idx });
   const latest = readSpentMap(chainId, account, validator, epoch);
@@ -197,6 +200,7 @@ export function markLeafSpent({
     signature: rec.signature || latestExisting?.signature || '',
     at: latestExisting?.at || rec.at,
     batchNumber: rec.batchNumber ?? latestExisting?.batchNumber ?? null,
+    ...(rec.purpose || latestExisting?.purpose ? { purpose: rec.purpose || latestExisting?.purpose } : {}),
   };
   writeSpentMap(chainId, account, validator, epoch, latest);
   return latest[String(idx)];
@@ -276,6 +280,7 @@ function normalizeLeafRec(rec) {
     signature: rec.signature || '',
     at: rec.at || 0,
     batchNumber: rec.batchNumber ?? null,
+    ...(rec.purpose ? { purpose: rec.purpose } : {}),
     blocked: !!rec.blocked,
     ...(hashes.length ? { conflictHashes: hashes } : {}),
   };
@@ -299,6 +304,7 @@ function blockLeafRec(a, b) {
     signature: a?.signature || b?.signature || '',
     at: a?.at || b?.at || Date.now(),
     batchNumber: a?.batchNumber ?? b?.batchNumber ?? null,
+    ...(a?.purpose || b?.purpose ? { purpose: a?.purpose || b?.purpose } : {}),
     blocked: true,
     conflictHashes: hashes,
   };
@@ -335,6 +341,7 @@ export function mergeSpentMaps(localMap, incomingMap) {
       signature: existing.signature || leaf.signature || '',
       at: existing.at || leaf.at || 0,
       batchNumber: existing.batchNumber ?? leaf.batchNumber ?? null,
+      ...(existing.purpose || leaf.purpose ? { purpose: existing.purpose || leaf.purpose } : {}),
       blocked: false,
     };
     if (preferIncomingSig) merged += 1;
@@ -413,7 +420,7 @@ export function selectLeafIndex({
   if (hash) {
     for (let i = 0; i < MAX_WOTS_LEAVES; i++) {
       const rec = spent[String(i)] || spent[i];
-      if (!rec || rec.blocked) continue;
+      if (!rec || rec.blocked || rec.purpose === 'eip1271') continue;
       if (normalizeOpHash(rec.userOpHash) !== hash) continue;
       if (used[i]) continue;
       return {
@@ -457,17 +464,24 @@ export function summarizeSpentLeaves(onChainUsed, spentByIndex) {
   const spent = spentByIndex && typeof spentByIndex === 'object' ? spentByIndex : {};
   let onChainUsedCount = 0;
   let locallyBurned = 0;
+  let messageLeaves = 0;
   let remaining = 0;
   for (let i = 0; i < MAX_WOTS_LEAVES; i++) {
     const chainUsed = !!used[i];
-    const local = !!(spent[String(i)] || spent[i]);
+    const record = spent[String(i)] || spent[i];
+    const local = !!record;
     if (chainUsed) onChainUsedCount += 1;
-    else if (local) locallyBurned += 1;
+    else if (local) {
+      locallyBurned += 1;
+      if (record.purpose === 'eip1271' && !record.blocked) messageLeaves += 1;
+    }
     if (!chainUsed && !local) remaining += 1;
   }
   return {
     remaining,
     locallyBurned,
+    messageLeaves,
+    userOpLeaves: locallyBurned - messageLeaves,
     onChainUsed: onChainUsedCount,
     onChainUnused: MAX_WOTS_LEAVES - onChainUsedCount,
   };

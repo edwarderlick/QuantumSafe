@@ -83,7 +83,7 @@ contract HashBasedValidator is IValidator {
      * @param account The smart account address.
      * @param initData ABI-encoded bytes32 public key commitment (Merkle root).
      */
-    function initAccount(address account, bytes calldata initData) external override {
+    function initAccount(address account, bytes calldata initData) public virtual override {
         require(msg.sender == account, "HashBasedValidator: caller must be account");
         bytes32 pkCommitment = abi.decode(initData, (bytes32));
         require(pkCommitment != bytes32(0), "HashBasedValidator: invalid commitment");
@@ -206,7 +206,7 @@ contract HashBasedValidator is IValidator {
         address account,
         bytes32 userOpHash,
         bytes calldata signature
-    ) external override returns (uint256 validationData) {
+    ) public virtual override returns (uint256 validationData) {
         require(msg.sender == account, "HashBasedValidator: caller must be account");
 
         bytes32 expectedPk = pqPublicKeys[account];
@@ -253,7 +253,7 @@ contract HashBasedValidator is IValidator {
         address account,
         bytes32 userOpHash,
         bytes calldata signature
-    ) external view override returns (uint256 validationData) {
+    ) public view virtual override returns (uint256 validationData) {
         bytes32 expectedPk = pqPublicKeys[account];
         if (expectedPk == bytes32(0)) {
             return 1;

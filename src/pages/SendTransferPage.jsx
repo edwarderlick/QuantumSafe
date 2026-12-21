@@ -1,3 +1,6 @@
+import BatchTransferForm from '../components/BatchTransferForm';
+import { sessionEligibility } from '../utils/sessionKeys';
+import { usesWots, validatorLabel } from '../utils/hybridValidator.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isAddress, getAddress, formatUnits, parseEther } from 'viem';
@@ -51,11 +54,18 @@ export default function SendTransferPage() {
     needsMigration,
     isFactoryAccountDeployed,
     isAccountStateLoading,
-    isPaymasterSponsored,
+    useSponsoredSends: isPaymasterSponsored,
   } = wallet;
   const symbol = nativeSymbol || chainConfig.symbol;
 
   const [recipient, setRecipient] = useState('');
+  const [sendMode, setSendMode] = useState('single');
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchRefresh, setBatchRefresh] = useState(0);
+  const [useSession, setUseSession] = useState(false);
+  const [sessionChoice, setSessionChoice] = useState('');
+  const [sessionNow, setSessionNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => { const timer = setInterval(() => setSessionNow(Math.floor(Date.now() / 1000)), 1000); return () => clearInterval(timer); }, []);
   const [amount, setAmount] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null); // { title, msg, txHash }
@@ -66,6 +76,7 @@ export default function SendTransferPage() {
   const [depositMsg, setDepositMsg] = useState(null);
   const [modalError, setModalError] = useState(null); // same error, shown in the tx modal until dismissed
   const [assetId, setAssetId] = useState(NATIVE_ASSET_ID);
+  useEffect(() => { setUseSession(false); setSessionChoice(''); }, [wallet.smartAccountAddress, activeChainId, assetId]);
   const [tokenRows, setTokenRows] = useState([]);
   const [tokensReady, setTokensReady] = useState(false);
   const [contacts, setContacts] = useState(() => listContacts(wallet.smartAccountAddress));
@@ -79,13 +90,13 @@ export default function SendTransferPage() {
     setAssetId(NATIVE_ASSET_ID);
   }, [wallet.smartAccountAddress, activeChainId]);
 
-  const isPq = activeValidator === 'pq';
+  const isPq = usesWots(activeValidator) && !(sendMode === 'single' && useSession);
   const currentGasInfo = isPq ? gasEstimates.pq : gasEstimates.ecdsa;
   const isPaymasterActive = !!isPaymasterSponsored;
   const innerFeeLabel = isPaymasterActive ? 'Sponsored (allowlisted)' : 'Paid from your smart account balance';
   const txStage = useTxStages(sending, 3, [1300, 3000]);
   const txSteps = [
-    { label: isPq ? 'Signing with Winternitz OTS' : 'Signing in your wallet', sub: isPq ? 'One-time hash-based key, generated on this device' : 'Approve the UserOp in your wallet' },
+    { label: useSession ? 'Signing with session key' : isPq ? `Signing with ${validatorLabel(activeValidator)}` : 'Signing in your wallet', sub: useSession ? 'Scoped native transfer; no PQ leaf consumed' : isPq ? 'One-time hash-based key, generated on this device' : 'Approve the UserOp in your wallet' },
     { label: 'Submitting UserOp', sub: 'handleOps to the EntryPoint' },
     { label: `Confirming on ${chainConfig.shortName}`, sub: 'Waiting for the block to include it' },
   ];
@@ -147,7 +158,7 @@ export default function SendTransferPage() {
     return () => {
       alive = false;
     };
-  }, [activeChainId, wallet.smartAccountAddress, isAccountDeployed, receipt]);
+  }, [activeChainId, wallet.smartAccountAddress, isAccountDeployed, receipt, batchRefresh]);
 
   useEffect(() => {
     if (!tokensReady) return;
@@ -188,6 +199,10 @@ export default function SendTransferPage() {
       amountParsed = false;
     }
   }
+  const sessionCheckFor = (session) => sessionEligibility({ session, account: wallet.smartAccountAddress, recipient: recTrim, value: amountWei, now: sessionNow, isNative: !isErc20 });
+  const eligibleSessions = wallet.sessionKeysSupported && amountParsed ? (wallet.sessionKeys || []).filter((key) => sessionCheckFor(key).eligible) : [];
+  const selectedSession = (wallet.sessionKeys || []).find((key) => key.keyAddress.toLowerCase() === sessionChoice.toLowerCase()) || (!sessionChoice ? eligibleSessions[0] : null);
+  const sessionReady = !!wallet.sessionKeysSupported && !!selectedSession && amountParsed && sessionCheckFor(selectedSession).eligible;
   const overBalance = isErc20
     ? amount !== '' && amountParsed && amountWei > tokenBalanceWei
     : amount !== '' && Number.isFinite(amtNum) && amtNum > currentBalance;
@@ -214,6 +229,7 @@ export default function SendTransferPage() {
     !sending &&
     !lastKeyBlocked &&
     !noCleanKeys &&
+    (!useSession || sessionReady) &&
     !tokenPending;
   const maxSendable = isPaymasterActive
     ? Math.max(0, currentBalance)
@@ -419,12 +435,17 @@ export default function SendTransferPage() {
     }
 
     const normalizedRecipient = getAddress(recTrim.toLowerCase());
+    if (useSession && !sessionReady) {
+      setError({ title: 'Session is not eligible', msg: 'Choose a valid scoped session, or turn off session signing to use your primary validator.' });
+      return;
+    }
     const sigsBefore = signaturesLeft;
 
     setSending(true);
     try {
       const result = await wallet.sendTransferAction({
         recipient: normalizedRecipient,
+        sessionKeyAddress: useSession ? selectedSession.keyAddress : null,
         amount: amt,
         usePaymaster: isPaymasterActive,
         tokenAddress: isErc20 ? selectedToken.address : null,
@@ -440,7 +461,7 @@ export default function SendTransferPage() {
         ticker,
         isErc20,
         unconfirmed: !!result.tokenBalanceUnchanged,
-        expended: isPq
+        expended: result.sessionKeyUsed ? 'Session key used - no PQ leaf consumed' : isPq
           ? 'Leaf consumed — ' + Math.max(0, sigsBefore - 1) + ' signatures remaining in Batch #' + keyBatch
           : 'Classical secp256k1 signature — unlimited remaining',
         note: result.tokenBalanceUnchanged
@@ -503,18 +524,18 @@ export default function SendTransferPage() {
           <ActionReadyBanner />
           <FundsWaitingBanner />
           <MigrateAccountBanner hideIfNothingToMove />
-          <WotsBurnNote />
+          {!(sendMode === 'single' && useSession) && <WotsBurnNote showMessages={false} />}
           <WotsRotationPrompt loading={reseedBusy} onReseed={handleReseed} />
           <PendingUserOpBanner />
           <div className="page-head row between" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <div>
               <div className="eyebrow">Step 4 of 4 · Send</div>
-              <h1>Send {ticker}</h1>
-              <p>Enter who to pay and how much. We'll sign it {isPq ? 'with your quantum-safe key' : 'with your wallet'} and show you the receipt.</p>
+              <h1>{sendMode === 'batch' ? 'Batch send' : `Send ${ticker}`}</h1>
+              <p>{sendMode === 'batch' ? 'Send to 2–10 wallets in one transaction.' : 'Choose a recipient and amount, then review your transfer.'}</p>
             </div>
             <div className="row-wrap">
-              <Badge tone={isPq ? 'green' : 'amber'} dot={isPq ? '' : 'amber'}>{isPq ? 'Quantum-safe signing' : 'Classic signing'}</Badge>
-              <Badge>{isPq ? signaturesLeft + ' signatures left' : 'Unlimited signatures'}</Badge>
+              <Badge tone={isPq ? 'green' : 'amber'} dot={isPq ? '' : 'amber'}>{sendMode === 'single' && useSession ? 'Scoped session signing' : isPq ? `${validatorLabel(activeValidator)} signing` : 'Classic signing'}</Badge>
+              <Badge>{sendMode === 'single' && useSession ? 'No PQ leaf consumed' : isPq ? signaturesLeft + ' signatures left' : 'Unlimited signatures'}</Badge>
             </div>
           </div>
 
@@ -527,10 +548,15 @@ export default function SendTransferPage() {
             </div>
           )}
 
-          <Stagger onMount className="grid grid-main" stagger={0.1}>
+          <div className="send-mode-control" role="group" aria-label="Send mode">
+            <button type="button" aria-pressed={sendMode === 'single'} disabled={sending || batchBusy || wallet.isActionLoading} onClick={() => setSendMode('single')}>Single</button>
+            <button type="button" aria-pressed={sendMode === 'batch'} disabled={sending || batchBusy || wallet.isActionLoading} onClick={() => setSendMode('batch')}>Batch</button>
+          </div>
+          <BatchTransferForm active={sendMode === 'batch'} tokens={tokenRows} contacts={contacts} onBusyChange={setBatchBusy} onComplete={() => setBatchRefresh((value) => value + 1)} />
+          {sendMode === 'single' && <Stagger onMount className="grid grid-main" stagger={0.1}>
             <StaggerItem className="stack">
               {/* Funding */}
-              <div className="card dash-balance" id="smart-account-funding-card">
+              <div className="card dash-balance wallet-hero" id="smart-account-funding-card">
                 <div>
                   <div className="label">Smart account balance</div>
                   <div className="stat-value" style={{ fontSize: 40 }} id="card-smart-balance-val">
@@ -639,7 +665,7 @@ export default function SendTransferPage() {
                   </select>
                   <span className="field-help">
                     {isErc20
-                      ? `Balance ${formatTokenAmount(tokenBalanceWei, tokenDecimals)} ${ticker}. Inner UserOp calls token.transfer.`
+                      ? `Balance ${formatTokenAmount(tokenBalanceWei, tokenDecimals)} ${ticker}. Ready to send.`
                       : `Balance ${smartAccountBalance || formatBalance(0, symbol)}.`}
                   </span>
                 </div>
@@ -772,11 +798,11 @@ export default function SendTransferPage() {
                   <span className="field-help">
                     {isErc20
                       ? isPaymasterActive
-                        ? 'Inner UserOp gas is sponsored for this allowlisted account. Max sends the full token balance.'
-                        : `Max sends the full token balance. Keep at least ${formatBalance(gasReserve, symbol)} native for UserOp gas.`
+                        ? 'Max sends your full token balance.'
+                        : `Max sends the full token balance. Keep at least ${formatBalance(gasReserve, symbol)} for fees.`
                       : isPaymasterActive
-                      ? 'Inner UserOp gas is sponsored for this allowlisted account.'
-                      : `Max leaves ${formatBalance(gasReserve, symbol)} so the send can cover UserOp gas.`}
+                      ? 'Transfer fees are sponsored.'
+                      : `Max leaves ${formatBalance(gasReserve, symbol)} for fees.`}
                   </span>
                   {overBalance && (
                     <Alert tone="warn" title={isErc20 ? 'Amount is more than your token balance' : 'Amount is more than your smart account balance'}>
@@ -824,21 +850,34 @@ export default function SendTransferPage() {
                       ) : null}
                     </span>
                   </div>
-                  <div className="kv-row"><span>Signed with</span><span id="summary-validator">{isPq ? 'Winternitz OTS (post-quantum)' : 'ECDSA (classic)'}</span></div>
+                  {wallet.sessionKeysSupported && !isErc20 && (eligibleSessions.length > 0 || useSession) && <div className="card-soft mb-16" style={{ padding: 14 }}>
+                    <label className="row-wrap"><input type="checkbox" checked={useSession} onChange={(event) => { if (event.target.checked && selectedSession) setSessionChoice(selectedSession.keyAddress); setUseSession(event.target.checked); }} /> Sign with Session Key {usesWots(activeValidator) ? '(Saves 1 PQ leaf)' : '(Scoped native transfer)'}</label>
+                    {useSession && <>
+                      <select className="input mt-8" aria-label="Session key" value={sessionChoice || selectedSession?.keyAddress || ''} onChange={(event) => setSessionChoice(event.target.value)}>
+                        {!selectedSession && <option value="">Choose an eligible session</option>}
+                        {(wallet.sessionKeys || []).filter((key) => key.active && key.hasPrivateKey).map((key) => <option key={key.keyAddress} value={key.keyAddress}>{key.keyAddress}</option>)}
+                      </select>
+                      <p className="text-muted text-sm mb-0">Your spending key must match the transfer limits. Your wallet still pays the network fee.</p>
+                      {!sessionReady && <Alert tone="warn">This session no longer matches the transfer. Adjust the transfer or turn off session signing.</Alert>}
+                    </>}
+                  </div>}
+                  <div className="kv-row"><span>Signed with</span><span id="summary-validator">{useSession ? 'Session key (scoped native)' : isPq ? validatorLabel(activeValidator) : 'ECDSA (classic)'}</span></div>
+                  <details className="disclosure send-fee-details"><summary>Fee details</summary>
                   <div className="kv-row"><span>Computation gas</span><span id="summary-gas-cost">{currentGasInfo.gasUnits} gas ({innerFeeLabel})</span></div>
                   <div className="kv-row"><span>Gas overhead</span><span id="summary-gas-overhead" className="text-sm">{currentGasInfo.overhead}</span></div>
                   <div className="kv-row"><span>Inner UserOp fee</span><span>{innerFeeLabel}</span></div>
                   <div className="kv-row"><span>Outer handleOps gas</span><span>Paid by your wallet</span></div>
+                  </details>
                   <div className="kv-row">
                     <span>Signatures left</span>
                     <span id="summary-signatures-remaining">
                       {isPq ? (
                         <>
                           {signaturesLeft} / 16 (Batch #{keyBatch}) {isKeyLowWarning && <Badge tone="red">Low</Badge>}
-                          {wallet.locallyBurnedLeaves ? ' · includes canceled attempts' : ''}
+                          {wallet.locallyBurnedLeaves > (wallet.messageSpentLeaves || 0) ? ' · includes canceled attempts' : ''}
                         </>
                       ) : (
-                        'Unlimited (Classical EVM)'
+                        useSession ? 'Scoped by session expiry and budget' : 'Unlimited (Classical EVM)'
                       )}
                     </span>
                   </div>
@@ -923,28 +962,26 @@ export default function SendTransferPage() {
                         : !amountOk
                         ? 'Enter a valid amount within your available balance.'
                         : isPq
-                        ? 'Your post-quantum signature is generated locally on this device.'
-                        : 'You will confirm the UserOp in your wallet.'
+                        ? 'Your signing key stays on this device.'
+                        : 'Confirm the transfer in your connected wallet.'
                       : isPq
-                      ? 'Your post-quantum signature is generated locally on this device.'
-                      : 'You will confirm the UserOp in your wallet.'}
+                      ? 'Your signing key stays on this device.'
+                      : 'Confirm the transfer in your connected wallet.'}
                   </p>
                 </div>
-                <p className="text-muted text-xs mt-16 mb-0">
-                  *Testnet direct relay: your wallet broadcasts handleOps (outer gas paid by the caller). Inner UserOp gas is {isPaymasterActive ? 'sponsored because this account is allowlisted' : 'paid from your smart account balance'}.
-                </p>
+
               </div>
 
               <details className="disclosure">
                 <summary>What happens when I press send?</summary>
                 <div className="disclosure-body text-body text-sm stack-sm">
-                  <div><strong>1. Sign.</strong> {isPq ? 'A one-time Winternitz OTS key signs your transfer locally.' : 'Your wallet signs the UserOp with ECDSA.'}</div>
+                  <div><strong>1. Sign.</strong> {isPq ? (activeValidator === 'hybrid' ? 'Your owner wallet and a local one-time WOTS key both sign the transfer.' : 'A one-time Winternitz OTS key signs your transfer locally.') : 'Your wallet signs the UserOp with ECDSA.'}</div>
                   <div><strong>2. Submit.</strong> The signed UserOperation goes to the EntryPoint (<AddressCopy value={contractAddresses.entryPoint} />).</div>
                   <div><strong>3. Settle.</strong> Your smart account sends the {ticker}{isErc20 ? ' via ERC-20 transfer' : ''}. Inner UserOp gas is {isPaymasterActive ? 'sponsored (allowlisted)' : 'paid from your smart account balance'}.</div>
                 </div>
               </details>
             </StaggerItem>
-          </Stagger>
+          </Stagger>}
         </div>
       </div>
 

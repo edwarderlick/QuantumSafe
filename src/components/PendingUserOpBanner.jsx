@@ -37,7 +37,7 @@ export default function PendingUserOpBanner() {
     ? findContactByAddress(activeInfo.recipient, activeInfo.account || smartAccountAddress)
     : null;
   const actionLabel =
-    activeInfo?.action === 'reseed'
+    activeInfo?.action === 'batch send' ? 'Batch send' : activeInfo?.action === 'reseed'
       ? 'Reseed'
       : activeInfo?.action === 'switch' || activeInfo?.action === 'switch validator'
       ? 'Validator switch'
@@ -119,11 +119,13 @@ export default function PendingUserOpBanner() {
       walletCue="Check your wallet popup to approve broadcasting the exact signed UserOp."
       error={resendModal.error}
       onClose={() => setResendModal({ open: false, status: 'pending', info: null, result: null, error: null })}
-      successTitle="Pending op confirmed"
+      successTitle={resendModal.result?.batchUnconfirmed ? 'Batch token movements unconfirmed' : 'Pending op confirmed'}
+      note={resendModal.result?.batchUnconfirmed ? 'The UserOp mined, but token movements could not be verified. Check the receipt before retrying.' : ''}
       successSubtitle={`The saved ${actionLabel.toLowerCase()} UserOp landed on ${chainConfig?.name || 'the network'}.`}
       rows={[
         { label: 'Action', value: actionLabel },
         ...(modalInfo?.amount ? [{ label: 'Amount', value: `${modalInfo.amount} ${modalInfo.symbol}` }] : []),
+        ...(modalInfo?.batch?.rows || []).map((row, i) => ({ label: `Recipient ${i + 1}`, value: `${row.amount} ${row.symbol} to ${row.recipient}` })),
         ...(modalInfo?.recipient ? [{ label: 'To', address: modalInfo.recipient }] : []),
         ...(modalInfo?.leafIndex != null ? [{ label: 'WOTS leaf reused', value: `#${modalInfo.leafIndex}` }] : []),
       ]}
@@ -156,6 +158,7 @@ export default function PendingUserOpBanner() {
               </span>
             </div>
           ) : null}
+          {info.batch?.rows?.length > 0 && <details className="mt-8 mb-8"><summary>{info.batch.rows.length} batch recipients</summary><div className="stack-sm mt-8">{info.batch.rows.map((row, i) => <div className="row-wrap" key={i}><span>{row.amount} {row.symbol}</span><AddressCopy value={row.recipient} /></div>)}</div></details>}
           {info.recipient ? (
             <div className="kv-row">
               <span>To</span>

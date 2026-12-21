@@ -1,3 +1,4 @@
+import { validatorLabel } from '../utils/hybridValidator.js';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useWallet } from '../context/WalletContext';
@@ -162,7 +163,7 @@ export default function WalletModal() {
               </div>
               <div className="kv-row">
                 <span>Security</span>
-                <span>{activeValidator === 'pq' ? 'Quantum-safe (Winternitz OTS)' : 'Classic (ECDSA)'}</span>
+                <span>{validatorLabel(activeValidator)}</span>
               </div>
               <div className="kv-row">
                 <span>Network</span>

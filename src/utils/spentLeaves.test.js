@@ -175,6 +175,42 @@ describe('Winternitz OTS local spent leaves', () => {
     assert.equal(summary.remaining, 14);
   });
 
+  it('counts message-only leaves separately without making them reusable', () => {
+    const spent = { 0: { userOpHash: HASH_A, purpose: 'eip1271' } };
+    const summary = summarizeSpentLeaves(unusedChain(), spent);
+    assert.equal(summary.locallyBurned, 1);
+    assert.equal(summary.messageLeaves, 1);
+    assert.equal(summary.userOpLeaves, 0);
+    assert.equal(summary.remaining, 15);
+    assert.equal(selectLeafIndex({ onChainUsed: unusedChain(), spentByIndex: spent, userOpHash: HASH_A }).leafIndex, 1);
+  });
+
+  it('separates mixed message and legacy failed-send records', () => {
+    const used = unusedChain(); used[4] = true;
+    const summary = summarizeSpentLeaves(used, {
+      0: { purpose: 'eip1271' }, 2: { userOpHash: HASH_A }, 4: { userOpHash: HASH_B },
+    });
+    assert.equal(summary.messageLeaves, 1);
+    assert.equal(summary.userOpLeaves, 1);
+    assert.equal(summary.locallyBurned, 2);
+    assert.equal(summary.onChainUsed, 1);
+    assert.equal(summary.remaining, 13);
+  });
+
+  it('does not double-count a message leaf already consumed on-chain', () => {
+    const used = unusedChain(); used[0] = true;
+    const summary = summarizeSpentLeaves(used, { 0: { purpose: 'eip1271' } });
+    assert.equal(summary.messageLeaves, 0);
+    assert.equal(summary.locallyBurned, 0);
+    assert.equal(summary.remaining, 15);
+  });
+
+  it('keeps conflicting message records in the warning count', () => {
+    const summary = summarizeSpentLeaves(unusedChain(), { 0: { purpose: 'eip1271', blocked: true } });
+    assert.equal(summary.messageLeaves, 0);
+    assert.equal(summary.userOpLeaves, 1);
+  });
+
   it('namespaces spent records by chain, account, validator, and epoch', () => {
     const a = spentLeavesKey(19480, ACCOUNT, VALIDATOR, 1);
     const b = spentLeavesKey(84532, ACCOUNT, VALIDATOR, 1);

@@ -10,6 +10,7 @@ export default function ConfirmDialog({
   open,
   title = 'Please confirm',
   summary = '',
+  children,
   steps = null,
   tone = 'info',
   note = '',
@@ -73,6 +74,7 @@ export default function ConfirmDialog({
               <p className="text-muted mt-0">{summary}</p>
             ) : null}
 
+            {children}
             {Array.isArray(steps) && steps.length > 0 ? (
               <div className="confirm-steps-wrap">
                 <div className="confirm-steps-title">What happens next</div>

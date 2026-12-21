@@ -10,6 +10,7 @@ export const ACTIVITY_TYPES = {
   deploy: { label: 'Create account', group: 'security' },
   deposit: { label: 'Deposit', group: 'deposit' },
   send: { label: 'Send', group: 'send' },
+  batch: { label: 'Batch send', group: 'send' },
   switch: { label: 'Switch validator', group: 'security' },
   reseed: { label: 'Reseed keys', group: 'security' },
   paymaster: { label: 'Paymaster top-up', group: 'protocol' },
@@ -108,6 +109,7 @@ export function mergeActivity(existing, incoming) {
       symbol: preferred.symbol || other.symbol,
       tokenAddress: preferred.tokenAddress || other.tokenAddress,
       title: preferred.title || other.title,
+      batch: preferred.batch || other.batch,
       success: preferred.success ?? other.success,
       unconfirmed: preferred.unconfirmed ?? other.unconfirmed,
       note: preferred.note || other.note,
@@ -143,6 +145,7 @@ export function recordActivity(entry) {
     symbol: entry.symbol || '',
     tokenAddress: entry.tokenAddress || '',
     title: entry.title || '',
+    batch: entry.batch || null,
     success: entry.success !== false,
     unconfirmed: !!entry.unconfirmed,
     note: entry.note || '',
@@ -178,6 +181,8 @@ export function activityTitle(item, symbol = '') {
   if (item?.title) return item.title;
   const sym = item?.symbol || symbol;
   switch (item?.type) {
+    case 'batch':
+      return item.batch?.rows?.length ? `Batch send to ${item.batch.rows.length} recipients` : 'Batch send';
     case 'send':
       return item.amount ? `Sent ${item.amount} ${sym}` : 'Sent from smart account';
     case 'deposit':

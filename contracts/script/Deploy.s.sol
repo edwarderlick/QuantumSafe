@@ -8,6 +8,7 @@ import "../src/core/QuantumSafeAccount.sol";
 import "../src/factory/QuantumSafeAccountFactory.sol";
 import "../src/validators/ECDSAValidator.sol";
 import "../src/validators/HashBasedValidator.sol";
+import "../src/validators/HybridValidator.sol";
 import "../src/paymasters/BasicPaymaster.sol";
 
 /**
@@ -66,6 +67,9 @@ contract DeployQuantumSafe is Script {
         HashBasedValidator hashValidator = new HashBasedValidator();
         console.log("[3/5] HashBasedValidator (PQ) Deployed at:", address(hashValidator));
 
+        HybridValidator hybridValidator = new HybridValidator();
+        console.log("HybridValidator Deployed at:", address(hybridValidator));
+
         // 4. Deploy Account Factory (paymaster does not sponsor factory accounts until the owner enables it)
         QuantumSafeAccountFactory factory = new QuantumSafeAccountFactory(entryPoint);
         console.log("[4/6] AccountFactory Deployed at        :", address(factory));
@@ -97,6 +101,7 @@ contract DeployQuantumSafe is Script {
         console.log("SenderCreator     :", address(entryPoint.senderCreator()));
         console.log("ECDSAValidator    :", address(ecdsaValidator));
         console.log("HashBasedValidator:", address(hashValidator));
+        console.log("HybridValidator   :", address(hybridValidator));
         console.log("BasicPaymaster    :", address(paymaster));
         console.log("AccountFactory    :", address(factory));
         console.log("SampleAccount     :", address(sampleAccount));
@@ -126,6 +131,7 @@ contract DeployQuantumSafe is Script {
         json = string.concat(json, '  "senderCreator": "', vm.toString(address(entryPoint.senderCreator())), '",\n');
         json = string.concat(json, '  "ecdsaValidator": "', vm.toString(address(ecdsaValidator)), '",\n');
         json = string.concat(json, '  "hashBasedValidator": "', vm.toString(address(hashValidator)), '",\n');
+        json = string.concat(json, '  "hybridValidator": "', vm.toString(address(hybridValidator)), '",\n');
         json = string.concat(json, '  "basicPaymaster": "', vm.toString(address(paymaster)), '",\n');
         json = string.concat(json, '  "accountFactory": "', vm.toString(address(factory)), '",\n');
         json = string.concat(json, '  "sampleAccount": "', vm.toString(address(sampleAccount)), '"\n');

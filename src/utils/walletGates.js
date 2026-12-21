@@ -1,3 +1,5 @@
+import { usesWots } from './hybridValidator.js';
+
 /** Routes that need a live ERC-4337 smart account on the active chain. */
 export const LIVE_ACCOUNT_PATHS = new Set([
   '/send-transfer',
@@ -49,7 +51,7 @@ export function getNextSetupPath({
 } = {}) {
   if (!isConnected) return '/connect-wallet';
   if (mustCreateFirst({ isAccountDeployed, needsMigration, isFactoryAccountDeployed })) return '/create-account';
-  if (activeValidator !== 'pq') return '/validator-switch';
+  if (!usesWots(activeValidator)) return '/validator-switch';
   return '/send-transfer';
 }
 
@@ -62,6 +64,6 @@ export function getNextSetupIndex({
 } = {}) {
   if (!isConnected) return 1;
   if (mustCreateFirst({ isAccountDeployed, needsMigration, isFactoryAccountDeployed })) return 2;
-  if (activeValidator !== 'pq') return 3;
+  if (!usesWots(activeValidator)) return 3;
   return 4;
 }

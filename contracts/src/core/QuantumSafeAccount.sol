@@ -5,6 +5,7 @@ import "../interfaces/IAccount.sol";
 import "../interfaces/IEntryPoint.sol";
 import "../interfaces/IValidator.sol";
 import "../interfaces/UserOperation.sol";
+import "../validators/ECDSASignature.sol";
 
 /**
  * @title QuantumSafeAccount
@@ -40,6 +41,30 @@ contract QuantumSafeAccount is IAccount {
 
     // Timelock delay before a proposed validator switch can be executed
     uint256 public constant VALIDATOR_SWITCH_DELAY = 24 hours;
+
+    uint256 public constant SESSION_KEYS_VERSION = 1;
+    uint256 public constant MAX_SESSION_DURATION = 30 days;
+    uint256 public constant MAX_BATCH_SIZE = 20;
+    bytes4 public constant SESSION_SIGNATURE_MAGIC = 0x5153534b; // QSSK
+
+    struct SessionKey {
+        bool active;
+        uint48 validAfter;
+        uint48 validUntil;
+        uint256 maxPerTx;
+        uint256 maxTotal;
+        uint256 spent;
+        address allowedTarget;
+    }
+
+    mapping(address => SessionKey) private sessionKeys;
+    // Self-funded sessions also reserve their maximum gas cost from maxTotal.
+    // Otherwise a delegated key could bypass its transfer cap through gas fees.
+    mapping(address => uint256) public sessionGasReserved;
+
+    event SessionKeyAdded(address indexed key, uint48 validAfter, uint48 validUntil,
+        uint256 maxPerTx, uint256 maxTotal, address allowedTarget);
+    event SessionKeyRevoked(address indexed key);
 
     event AccountInitialized(IEntryPoint indexed entryPoint, address indexed validator);
     event ValidatorSwitchProposed(
@@ -96,12 +121,15 @@ contract QuantumSafeAccount is IAccount {
     ) external override onlyEntryPoint returns (uint256 validationData) {
         require(activeValidator != address(0), "QuantumSafeAccount: no validator");
 
-        // Delegate signature verification to the active validator module
-        validationData = IValidator(activeValidator).validateSignature(
-            address(this),
-            userOpHash,
-            userOp.signature
-        );
+        // The session format has its own exact length and magic, disjoint from
+        // all primary formats. Session validation NEVER calls the PQ validator.
+        if (userOp.signature.length == 89) {
+            validationData = _validateSession(userOp, userOpHash);
+        } else {
+            validationData = IValidator(activeValidator).validateSignature(
+                address(this), userOpHash, userOp.signature
+            );
+        }
 
         // Pre-fund the EntryPoint deposit if needed
         if (missingAccountFunds > 0) {
@@ -110,6 +138,83 @@ contract QuantumSafeAccount is IAccount {
         }
 
         return validationData;
+    }
+
+    /** @notice Authorize a fresh key through a PRIMARY-validated UserOperation.
+     * Session UserOps cannot call this method, executeBatch, or any self-call.
+     * A key can never be re-registered, so revocation cannot revive old signatures.
+     */
+    function addSessionKey(address key, uint48 validAfter, uint48 validUntil,
+        uint256 maxPerTx, uint256 maxTotal, address allowedTarget)
+        external onlySelfOrEntryPoint
+    {
+        require(key != address(0) && key != address(this), "Session: invalid key");
+        require(sessionKeys[key].validUntil == 0, "Session: key already registered");
+        require(validUntil > validAfter && validUntil > block.timestamp &&
+            validUntil - validAfter <= MAX_SESSION_DURATION &&
+            uint256(validUntil) <= block.timestamp + MAX_SESSION_DURATION, "Session: invalid duration");
+        require(maxPerTx > 0 && maxTotal > 0 && maxPerTx <= maxTotal, "Session: invalid limits");
+        require(allowedTarget != address(this), "Session: self target");
+        sessionKeys[key] = SessionKey(true, validAfter, validUntil, maxPerTx, maxTotal, 0, allowedTarget);
+        emit SessionKeyAdded(key, validAfter, validUntil, maxPerTx, maxTotal, allowedTarget);
+    }
+
+    function revokeSessionKey(address key) external onlySelfOrEntryPoint {
+        require(sessionKeys[key].active, "Session: inactive key");
+        sessionKeys[key].active = false;
+        emit SessionKeyRevoked(key);
+    }
+
+    function getSessionKey(address key) external view returns (SessionKey memory) {
+        return sessionKeys[key];
+    }
+
+    /** @dev Signature = QSSK(4) || key(20) || r(32) || s(32) || v(1).
+     * Signs keccak256(abi.encode("QUANTUMSAFE_SESSION_V1", chainid, account, userOpHash)).
+     * Only canonical execute(dest, value, bytes("")) (132 bytes) is accepted.
+     * Failed executions conservatively retain the validation-time reservation.
+     */
+    function _validateSession(UserOperation calldata op, bytes32 opHash) internal returns (uint256) {
+        bytes calldata sig = op.signature;
+        if (sig.length != 89 || bytes4(sig[:4]) != SESSION_SIGNATURE_MAGIC || op.sender != address(this)) return 1;
+        address key = address(bytes20(sig[4:24]));
+        SessionKey storage session = sessionKeys[key];
+        if (!session.active || block.timestamp < session.validAfter || block.timestamp > session.validUntil) return 1;
+        bytes calldata callData = op.callData;
+        if (callData.length != 132 || bytes4(callData[:4]) != this.execute.selector) return 1;
+        uint256 targetWord;
+        uint256 value;
+        uint256 offset;
+        uint256 dataLength;
+        assembly {
+            targetWord := calldataload(add(callData.offset, 4))
+            value := calldataload(add(callData.offset, 36))
+            offset := calldataload(add(callData.offset, 68))
+            dataLength := calldataload(add(callData.offset, 100))
+        }
+        if (targetWord > type(uint160).max || offset != 96 || dataLength != 0) return 1;
+        address target = address(uint160(targetWord));
+        if (target == address(this) || (session.allowedTarget != address(0) && target != session.allowedTarget)) return 1;
+        if (value > session.maxPerTx || value > session.maxTotal - session.spent) return 1;
+        uint256 remaining = session.maxTotal - session.spent - value;
+        uint256 reserved = sessionGasReserved[key];
+        if (reserved > remaining) return 1;
+        remaining -= reserved;
+        uint256 gasCost;
+        if (op.paymasterAndData.length < 20) {
+            // Bound all arithmetic explicitly: malformed gas fields return failure.
+            if (op.callGasLimit > type(uint256).max - op.verificationGasLimit) return 1;
+            uint256 gasLimit = op.callGasLimit + op.verificationGasLimit;
+            if (op.preVerificationGas > type(uint256).max - gasLimit) return 1;
+            gasLimit += op.preVerificationGas;
+            if (op.maxFeePerGas != 0 && gasLimit > remaining / op.maxFeePerGas) return 1;
+            gasCost = gasLimit * op.maxFeePerGas;
+        }
+        bytes32 digest = keccak256(abi.encode("QUANTUMSAFE_SESSION_V1", block.chainid, address(this), opHash));
+        if (ECDSASignature.check(key, digest, sig[24:]) != 0) return 1;
+        session.spent += value;
+        sessionGasReserved[key] = reserved + gasCost;
+        return 0;
     }
 
     /**
@@ -207,6 +312,7 @@ contract QuantumSafeAccount is IAccount {
             targets.length == values.length && values.length == datas.length,
             "QuantumSafeAccount: array lengths mismatch"
         );
+        require(targets.length > 0 && targets.length <= MAX_BATCH_SIZE, "QuantumSafeAccount: invalid batch size");
         results = new bytes[](targets.length);
         for (uint256 i = 0; i < targets.length; i++) {
             (bool success, bytes memory result) = targets[i].call{value: values[i]}(datas[i]);
@@ -215,6 +321,14 @@ contract QuantumSafeAccount is IAccount {
                     returndatacopy(0, 0, returndatasize())
                     revert(0, returndatasize())
                 }
+            }
+            // ERC-20 transfer can report failure without reverting. Preserve
+            // generic multicall behavior for every other selector; support
+            // no-return tokens, but never commit a false/malformed transfer.
+            if (datas[i].length == 68 && bytes4(datas[i][:4]) == 0xa9059cbb) {
+                require(targets[i].code.length > 0, "QuantumSafeAccount: token has no code");
+                require(result.length == 0 || (result.length == 32 && uint256(bytes32(result)) == 1),
+                    "QuantumSafeAccount: token transfer failed");
             }
             results[i] = result;
             emit Executed(targets[i], values[i], datas[i]);

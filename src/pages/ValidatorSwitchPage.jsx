@@ -1,3 +1,5 @@
+import { usesWots, validatorLabel, hybridAvailable } from '../utils/hybridValidator.js';
+import ConfirmDialog from '../components/ConfirmDialog';
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
@@ -46,6 +48,8 @@ export default function ValidatorSwitchPage() {
   } = wallet;
   const symbol = nativeSymbol || chainConfig.symbol;
 
+  const [confirmHybrid, setConfirmHybrid] = useState(false);
+  const hybridEnabled = hybridAvailable(wallet.contractAddresses);
   const [scheme, setScheme] = useState('pq');
   const [showEngineSwitcher, setShowEngineSwitcher] = useState(false);
   const innerFeeLabel = isPaymasterSponsored ? 'Sponsored (allowlisted)' : 'Paid from your smart account balance';
@@ -74,7 +78,7 @@ export default function ValidatorSwitchPage() {
   const pendingActionStage = useTxStages(pendingActionState.status === 'pending', 3, [1400, 3200]);
   const switchSteps = [
     {
-      label: scheme === 'pq' ? 'Signing the UserOp' : 'Signing in your wallet',
+      label: `Signing with ${validatorLabel(activeValidator)}`,
       sub: isV2Account
         ? 'Approve proposeValidatorSwitch (24h timelock)'
         : 'Approve setValidator on your smart account',
@@ -107,10 +111,10 @@ export default function ValidatorSwitchPage() {
     setSwitchState((s) => (s.status === 'error' || s.status === 'info' ? { status: 'idle' } : s));
   }, [scheme]);
 
-  const isCurrentPq = activeValidator === 'pq';
-  const sameScheme = scheme === (isCurrentPq ? 'pq' : 'ecdsa');
+  const isCurrentPq = usesWots(activeValidator);
+  const sameScheme = scheme === activeValidator;
   const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
-  const showSwitcher = isCurrentPq || showEngineSwitcher;
+  const showSwitcher = isCurrentPq || showEngineSwitcher || hybridEnabled;
 
   useEffect(() => {
     if (!isCurrentPq && !showEngineSwitcher) setScheme('pq');
@@ -197,16 +201,17 @@ export default function ValidatorSwitchPage() {
       navigate('/create-account');
       return;
     }
+    if (scheme === 'hybrid' && !hybridEnabled) return;
     if (sameScheme) {
       setSwitchState({
         status: 'info',
         msg: isCurrentPq
-          ? 'Winternitz OTS is already active. Select Standard ECDSA if you want to switch.'
+          ? `${validatorLabel(activeValidator)} is already active. Select another engine to switch.`
           : 'ECDSA is already active. Select Quantum-safe Winternitz OTS if you want to switch.',
       });
       return;
     }
-    if (isCurrentPq && scheme === 'ecdsa' && isLastKeyReserved) {
+    if (isCurrentPq && !sameScheme && isLastKeyReserved) {
       setSwitchState({
         status: 'info',
         msg: 'The last one-time key is saved to start a new batch. Start a new key batch, then switch to ECDSA.',
@@ -321,7 +326,7 @@ export default function ValidatorSwitchPage() {
   const pqGas = gasEstimates?.pq;
   const ecGas = gasEstimates?.ecdsa;
   const estimate =
-    scheme === 'pq'
+    usesWots(scheme)
       ? { base: '~466,000', subsidy: innerFeeLabel, net: 'Paid by your wallet' }
       : { base: '~136,000', subsidy: innerFeeLabel, net: 'Paid by your wallet' };
 
@@ -359,7 +364,7 @@ export default function ValidatorSwitchPage() {
                 <div className="kv-row">
                   <span>Target validator</span>
                   <span>
-                    {pendingValidatorSwitch.targetScheme === 'pq'
+                    {pendingValidatorSwitch.targetScheme === 'hybrid' ? 'Hybrid (ECDSA + WOTS)' : pendingValidatorSwitch.targetScheme === 'pq'
                       ? 'Quantum-safe Winternitz OTS'
                       : pendingValidatorSwitch.targetScheme === 'ecdsa'
                       ? 'Standard ECDSA'
@@ -503,7 +508,7 @@ export default function ValidatorSwitchPage() {
                   <div>
                     <div className="row-wrap" style={{ gap: 6 }}>
                       <Badge tone="pink">Recommended</Badge>
-                      {isCurrentPq && <Badge tone="green">Active</Badge>}
+                      {activeValidator === 'pq' && <Badge tone="green">Active</Badge>}
                     </div>
                     <h3 className="mt-8">Quantum-safe Winternitz OTS</h3>
                   </div>
@@ -521,13 +526,18 @@ export default function ValidatorSwitchPage() {
                 </div>
               </button>
 
+              <button type="button" id="card-hybrid" className={'option ' + (scheme === 'hybrid' ? 'selected' : '')} disabled={!hybridEnabled} onClick={() => setScheme('hybrid')}>
+                {scheme === 'hybrid' && <motion.span layoutId="validator-sel" className="sel-ring" transition={SPRING} />}
+                <div className="option-head"><div><Badge>{hybridEnabled ? 'Both signatures required' : 'Available on v2 deploy'}</Badge>{activeValidator === 'hybrid' && <Badge tone="green">Active</Badge>}<h3 className="mt-8">Hybrid (ECDSA + WOTS)</h3></div><span className="radio" /></div>
+                <p className="text-muted mb-0">Every operation requires your connected owner wallet and one unused local Winternitz OTS leaf. Keep your encrypted seed backup.</p>
+              </button>
               <button type="button" id="card-ecdsa" className={'option ' + (scheme === 'ecdsa' ? 'selected' : '')} onClick={() => setScheme('ecdsa')}>
                 {scheme === 'ecdsa' && <motion.span layoutId="validator-sel" className="sel-ring" transition={SPRING} />}
                 <div className="option-head">
                   <div>
                     <div className="row-wrap" style={{ gap: 6 }}>
                       <Badge>Classic</Badge>
-                      {!isCurrentPq && <Badge tone="green">Active</Badge>}
+                      {activeValidator === 'ecdsa' && <Badge tone="green">Active</Badge>}
                     </div>
                     <h3 className="mt-8">Standard ECDSA</h3>
                   </div>
@@ -554,13 +564,15 @@ export default function ValidatorSwitchPage() {
               </>
             )}
 
+            {!showSwitcher && <button type="button" className="option" disabled><Badge>Available on v2 deploy</Badge><h3>Hybrid (ECDSA + WOTS)</h3><p className="text-muted mb-0">Requires both your owner wallet and a one-time quantum-safe key.</p></button>}
+
             <hr className="divider" />
             <div className="row-wrap between">
               <div>
                 <div style={{ fontWeight: 600 }}>Need fresh quantum-safe keys?</div>
                 <div className="text-muted">Reseeding creates a new batch of 16 one-time signatures.</div>
               </div>
-              <Button variant="outline" icon="refresh" id="btn-card-reseed" loading={reseedBusy || reseed.status === 'pending'} disabled={mustCreate || activeValidator !== 'pq' || reseedBusy || reseed.status === 'pending'} onClick={handleReseed}>
+              <Button variant="outline" icon="refresh" id="btn-card-reseed" loading={reseedBusy || reseed.status === 'pending'} disabled={mustCreate || !usesWots(activeValidator) || reseedBusy || reseed.status === 'pending'} onClick={handleReseed}>
                 {reseedBusy || reseed.status === 'pending' ? 'Rotating…' : 'Reseed / rotate keys'}
               </Button>
             </div>
@@ -589,19 +601,19 @@ export default function ValidatorSwitchPage() {
                 {sameScheme
                   ? 'This scheme is already active. Pick the other one to switch. No transaction is needed.'
                   : isV2Account
-                  ? scheme === 'pq'
+                  ? usesWots(scheme)
                     ? "You'll set a passphrase, save an encrypted backup, then propose the switch (24-hour timelock before execution). Your address stays the same."
                     : isLastKeyReserved
                     ? 'The last one-time key is saved to start a new batch. Start a new key batch first, then propose switching to ECDSA.'
                     : "You'll sign one UserOperation that calls proposeValidatorSwitch. After 24 hours, come back here to execute the switch."
-                  : scheme === 'pq'
+                  : usesWots(scheme)
                     ? "You'll set a passphrase, save an encrypted backup, then sign one UserOperation that calls setValidator. Your address stays the same."
                     : isLastKeyReserved
                     ? 'The last one-time key is saved to start a new batch. Start a new key batch first, then switch to ECDSA.'
                     : "You'll sign one UserOperation that calls setValidator on your smart account. Your address stays the same."}
               </p>
               <div className="kv">
-                <div className="kv-row"><span>Switch to</span><span>{scheme === 'pq' ? 'Quantum-safe Winternitz OTS' : 'Standard ECDSA'}</span></div>
+                <div className="kv-row"><span>Switch to</span><span>{validatorLabel(scheme)}</span></div>
                 <div className="kv-row"><span>Gas per signature</span><motion.span id="metric-base" key={'base' + scheme} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>{estimate.base}</motion.span></div>
                 <div className="kv-row"><span>Inner UserOp fee</span><motion.span id="metric-subsidy" key={'subsidy' + scheme} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>{estimate.subsidy}</motion.span></div>
                 <div className="kv-row"><span>Outer handleOps gas</span><motion.span id="metric-net" key={'net' + scheme} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: EASE }}>{estimate.net}</motion.span></div>
@@ -706,7 +718,7 @@ export default function ValidatorSwitchPage() {
                     <div className="text-sm mt-8">Inner UserOp fee: {innerFeeLabel}.</div>
                     {switchState.note ? <div className="text-sm mt-8">{switchState.note}</div> : null}
                     <div className="stack-sm mt-8">
-                      {scheme === 'pq' ? (
+                      {usesWots(scheme) ? (
                         <Button size="sm" variant="dark" block onClick={() => navigate('/send-transfer')}>
                           Continue to Send
                         </Button>
@@ -752,7 +764,7 @@ export default function ValidatorSwitchPage() {
                   variant={switchState.status === 'success' ? 'success' : mustCreate || sameScheme || ecdsaBlockedByLastKey ? 'secondary' : 'primary'}
                   loading={switchState.status === 'pending'}
                   disabled={switchState.status === 'success' || switchState.status === 'pending' || (isConnected && !mustCreate && sameScheme) || ecdsaBlockedByLastKey || (isConnected && !mustCreate && !sameScheme && accountNeedsDeposit)}
-                  onClick={onActivateClick}
+                  onClick={() => scheme === 'hybrid' ? setConfirmHybrid(true) : onActivateClick()}
                 >
                   {!isConnected
                     ? 'Connect wallet to continue'
@@ -763,26 +775,20 @@ export default function ValidatorSwitchPage() {
                     : switchState.status === 'success'
                     ? switchState.proposed
                       ? 'Switch proposed (24h timelock) ✓'
-                      : scheme === 'pq'
-                      ? 'Winternitz OTS is on ✓'
-                      : 'Switched to Standard ECDSA ✓'
+                      : `${validatorLabel(scheme)} is active`
                     : accountNeedsDeposit && !sameScheme
                     ? 'Deposit to the smart account first'
                     : switchState.status === 'error'
                     ? 'Try again'
                     : sameScheme
                     ? isCurrentPq
-                      ? 'Already using Winternitz OTS'
+                      ? `Already using ${validatorLabel(activeValidator)}`
                       : 'Already using ECDSA'
                     : ecdsaBlockedByLastKey
                     ? 'Start a new key batch first'
                     : isV2Account
-                    ? scheme === 'pq'
-                      ? 'Propose Winternitz OTS switch (24h delay)'
-                      : 'Propose ECDSA switch (24h delay)'
-                    : scheme === 'pq'
-                    ? 'Turn on Winternitz OTS'
-                    : 'Switch to ECDSA'}
+                    ? `Propose ${validatorLabel(scheme)} switch (24h delay)`
+                    : `Switch to ${validatorLabel(scheme)}`}
                 </Button>
                 <Button variant="secondary" block onClick={() => navigate('/dashboard')}>Keep current settings</Button>
                 {ecdsaBlockedByLastKey ? (
@@ -819,6 +825,7 @@ export default function ValidatorSwitchPage() {
 
       {ReseedModals}
 
+      <ConfirmDialog open={confirmHybrid} title="Enable Hybrid (ECDSA + WOTS)?" summary={isV2Account ? 'Propose Hybrid now, then execute the switch after the 24-hour timelock.' : 'Switch this account to require both your ECDSA owner wallet and a local WOTS leaf.'} note="Every signed operation spends a one-time leaf. Back up your encrypted quantum keys before switching." confirmLabel="Continue to Hybrid" onCancel={() => setConfirmHybrid(false)} onConfirm={() => { setConfirmHybrid(false); onActivateClick(); }} />
       <ActionTxModal
         id="validator-switch-tx-modal"
         open={switchModalOpen}
@@ -826,7 +833,7 @@ export default function ValidatorSwitchPage() {
         steps={[
           {
             label: isV2Account ? 'Preparing & backing up keys' : 'Signing & backing up keys',
-            sub: scheme === 'pq'
+            sub: usesWots(scheme)
               ? 'Save the encrypted backup JSON that downloads — wallet popup follows right after'
               : 'Encoding the validator switch UserOperation',
           },
@@ -853,8 +860,8 @@ export default function ValidatorSwitchPage() {
         }
         pendingNote={
           isV2Account
-            ? `Proposing switch to ${scheme === 'pq' ? 'Winternitz OTS' : 'ECDSA'} (24-hour timelock).`
-            : `Switching active validator to ${scheme === 'pq' ? 'Winternitz OTS' : 'ECDSA'}.`
+            ? `Proposing switch to ${validatorLabel(scheme)} (24-hour timelock).`
+            : `Switching active validator to ${validatorLabel(scheme)}.`
         }
         walletCue="Check your wallet popup to approve this action (if a backup JSON downloads first, the popup follows right after)."
         error={switchState.error}
@@ -863,10 +870,10 @@ export default function ValidatorSwitchPage() {
         successSubtitle={
           switchState.proposed && switchState.executeAfter
             ? `Come back after ${new Date(switchState.executeAfter * 1000).toLocaleString()} to execute the switch, or cancel anytime.`
-            : `Your smart account on ${chainConfig.name} now signs with ${scheme === 'pq' ? 'Winternitz OTS' : 'ECDSA'}.`
+            : `Your smart account on ${chainConfig.name} now signs with ${validatorLabel(scheme)}.`
         }
         rows={[
-          { label: 'Target validator', value: scheme === 'pq' ? 'Winternitz OTS (quantum-safe)' : 'Standard ECDSA' },
+          { label: 'Target validator', value: validatorLabel(scheme) },
           { label: 'Inner UserOp fee', value: innerFeeLabel },
           ...(switchState.proposed && switchState.executeAfter
             ? [{ label: 'Ready to execute', value: new Date(switchState.executeAfter * 1000).toLocaleString() }]
@@ -876,7 +883,7 @@ export default function ValidatorSwitchPage() {
         txHash={switchState.txHash || ''}
         userOpHash={switchState.userOpHash || ''}
         primaryAction={
-          !switchState.proposed && scheme === 'pq'
+          !switchState.proposed && usesWots(scheme)
             ? { label: 'Continue to Send', onClick: () => { setSwitchModalOpen(false); navigate('/send-transfer'); } }
             : { label: 'Go to dashboard', onClick: () => { setSwitchModalOpen(false); navigate('/dashboard'); } }
         }

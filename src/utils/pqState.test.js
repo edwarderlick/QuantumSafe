@@ -62,6 +62,33 @@ describe('on-chain vs local PQ state', () => {
     assert.equal(missing.action, 'restore');
   });
 
+  it('reports an expected message-only difference in a neutral tone', () => {
+    const result = comparePqState({ onChain: pq({ used: 2 }), local: local({ spent: 3, extra: { messageLeaves: 1 } }) });
+    assert.equal(result.code, 'offchain-messages');
+    assert.equal(result.tone, 'info');
+    assert.match(result.message, /1 signature was used for off-chain message signing/);
+    assert.doesNotMatch(result.message, /pending|failed|resend/i);
+    assert.equal(result.remainingLocal, 13);
+  });
+
+  it('retains the pending-send warning for a mixed local difference', () => {
+    const result = comparePqState({ onChain: pq({ used: 1 }), local: local({ spent: 4, extra: { messageLeaves: 1 } }) });
+    assert.equal(result.code, 'leaf-count-mismatch');
+    assert.match(result.message, /including 1 for off-chain message signing/);
+    assert.match(result.message, /pending/i);
+  });
+
+  it('does not let message leaves hide missing on-chain transaction records', () => {
+    const result = comparePqState({ onChain: pq({ used: 3 }), local: local({ spent: 3, extra: { messageLeaves: 1 } }) });
+    assert.equal(result.code, 'leaf-count-mismatch');
+    assert.equal(result.action, 'restore');
+  });
+
+  it('does not subtract message leaves already recorded on-chain', () => {
+    const result = comparePqState({ onChain: pq({ used: 3 }), local: local({ spent: 3, extra: { messageSpentCount: 1, messageLeaves: 0 } }) });
+    assert.equal(result.code, 'in-sync');
+  });
+
   it('reports incomplete-ledger for a damaged or missing used-key log', () => {
     const damaged = comparePqState({
       onChain: pq(),

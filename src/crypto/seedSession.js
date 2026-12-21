@@ -1,3 +1,4 @@
+import { invalidatePasskeys } from './passkeyVault.js';
 /** In-memory unlocked Winternitz OTS seeds. Cleared on lock, disconnect, idle, and tab close. */
 
 import {
@@ -475,13 +476,21 @@ async function extrasFromBackup(doc, pass) {
   };
 }
 
+export function normalizeBackupFilename(input, fallback = 'quantumsafe-backup') {
+  const clean = (value) => String(value ?? '').replace(/[\/\\:*?"<>|\u0000-\u001f\u007f]/g, '').trim().replace(/[. ]+$/g, '');
+  let name = clean(input);
+  if (!name || /^\.json$/i.test(name)) name = clean(fallback);
+  if (!name || /^\.json$/i.test(name)) name = 'quantumsafe-backup';
+  return /\.json$/i.test(name) ? name : `${name}.json`;
+}
+
 export function downloadWotsBackup(doc, filename) {
   if (typeof document === 'undefined') return;
   const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename || `quantumsafe-wots-backup-${doc.chainId}.json`;
+  a.download = normalizeBackupFilename(filename, `quantumsafe-wots-backup-${doc.chainId}.json`);
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -761,6 +770,9 @@ export async function changeWotsPassphrase({
     if (hint) blob.passphraseHint = hint;
     reEncrypted.push({ ...entry, blob });
   }
+
+  // Invalidate before the first write; partial commits must not retain stale wrappers.
+  invalidatePasskeys({ candidateIds: ids, chainId });
 
   // Phase 3: commit all re-encrypted blobs and update in-memory session.
   for (const entry of reEncrypted) {

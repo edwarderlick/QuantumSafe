@@ -40,9 +40,14 @@ export function isV2AccountVersion(version) {
   return Number(match[1]) >= 2;
 }
 
+// Version alone is insufficient: early v2 deployments predate session keys.
+export function supportsSessionKeys(version, capability) {
+  return isV2AccountVersion(version) && String(capability) === '1';
+}
+
 export function normalizePendingValidatorSwitch(
   raw,
-  { hashBasedValidator = '', ecdsaValidator = '' } = {}
+  { hashBasedValidator = '', ecdsaValidator = '', hybridValidator = '' } = {}
 ) {
   if (!raw) return null;
   const newValidator = Array.isArray(raw) ? raw[0] : raw.newValidator;
@@ -58,7 +63,9 @@ export function normalizePendingValidatorSwitch(
   }
 
   let targetScheme = 'unknown';
-  if (hashBasedValidator && sameAddr(newValidator, hashBasedValidator)) {
+  if (hybridValidator && sameAddr(newValidator, hybridValidator)) {
+    targetScheme = 'hybrid';
+  } else if (hashBasedValidator && sameAddr(newValidator, hashBasedValidator)) {
     targetScheme = 'pq';
   } else if (ecdsaValidator && sameAddr(newValidator, ecdsaValidator)) {
     targetScheme = 'ecdsa';

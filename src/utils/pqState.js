@@ -3,7 +3,7 @@
  * RPC reads live in accountService.fetchPqStateSnapshot.
  */
 
-import { MAX_WOTS_LEAVES, isIncompleteSpentLedger, readSpentMap } from './spentLeaves.js';
+import { MAX_WOTS_LEAVES, isIncompleteSpentLedger, readSpentMap, summarizeSpentLeaves } from './spentLeaves.js';
 import { findWotsBatchForRoot } from '../crypto/wots.js';
 import { MAX_WOTS_BATCH } from '../crypto/seedStore.js';
 import { hasBackupConfirmed } from '../crypto/seedSession.js';
@@ -26,6 +26,7 @@ export function collectLocalPqLedger({
   epoch = 0,
   onChainRoot = '',
   extraIds = [],
+  onChainUsedFlags,
 } = {}) {
   let ledgerDamaged = false;
   let spentByIndex = {};
@@ -36,6 +37,8 @@ export function collectLocalPqLedger({
     spentByIndex = {};
   }
   const spentCount = spentCountFromMap(spentByIndex);
+  const messageSpentCount = Object.values(spentByIndex).filter((rec) => rec?.purpose === 'eip1271' && !rec.blocked).length;
+  const summary = Array.isArray(onChainUsedFlags) ? summarizeSpentLeaves(onChainUsedFlags, spentByIndex) : null;
   const ids = [account, ...(extraIds || [])].filter(Boolean);
   const match = onChainRoot ? findWotsBatchForRoot(onChainRoot, ids, MAX_WOTS_BATCH, chainId) : null;
   const localRoot = normRoot(match?.merkleRoot);
@@ -43,6 +46,8 @@ export function collectLocalPqLedger({
     batchNumber: match?.batchNumber ?? null,
     merkleRoot: localRoot || null,
     spentCount,
+    messageSpentCount,
+    ...(summary ? { messageLeaves: summary.messageLeaves, userOpLeaves: summary.userOpLeaves } : {}),
     remaining: Math.max(0, MAX_WOTS_LEAVES - spentCount),
     ledgerDamaged,
     spentLedgerMissing: isIncompleteSpentLedger(chainId, account),
@@ -61,6 +66,7 @@ export function comparePqState({ onChain = {}, local = {} } = {}) {
   const localRoot = normRoot(local.merkleRoot);
   const usedLeaves = Number(onChain.usedLeaves) || 0;
   const spentCount = Number(local.spentCount) || 0;
+  const messageLeaves = Math.min(spentCount, Math.max(0, Number(local.messageLeaves ?? local.messageSpentCount) || 0));
   const remainingOnChain =
     onChain.remainingLeaves == null ? MAX_WOTS_LEAVES - usedLeaves : Number(onChain.remainingLeaves);
   const remainingLocal = local.remaining == null ? MAX_WOTS_LEAVES - spentCount : Number(local.remaining);
@@ -68,6 +74,7 @@ export function comparePqState({ onChain = {}, local = {} } = {}) {
   const base = {
     onChainUsed: usedLeaves,
     localSpent: spentCount,
+    messageLeaves,
     remainingOnChain,
     remainingLocal,
     chainRoot,
@@ -77,7 +84,7 @@ export function comparePqState({ onChain = {}, local = {} } = {}) {
     backupConfirmed: !!local.backupConfirmed,
   };
 
-  if (mode !== 'pq') {
+  if (mode !== 'pq' && mode !== 'hybrid') {
     return {
       ...base,
       status: 'in-sync',
@@ -142,8 +149,16 @@ export function comparePqState({ onChain = {}, local = {} } = {}) {
     };
   }
 
-  if (spentCount !== usedLeaves) {
-    const extraLocal = spentCount > usedLeaves;
+  if (messageLeaves > 0 && spentCount - messageLeaves === usedLeaves) {
+    return {
+      ...base, status: 'attention', code: 'offchain-messages', tone: 'info', title: 'Off-chain message signing',
+      message: `${messageLeaves} signature${messageLeaves === 1 ? ' was' : 's were'} used for off-chain message signing. These leaves stay spent locally; view verification leaves the on-chain count unchanged.`,
+      action: local.backupConfirmed ? null : 'backup',
+    };
+  }
+
+  if (spentCount - messageLeaves !== usedLeaves) {
+    const extraLocal = spentCount - messageLeaves > usedLeaves;
     return {
       ...base,
       status: 'mismatch',
@@ -151,8 +166,8 @@ export function comparePqState({ onChain = {}, local = {} } = {}) {
       tone: 'red',
       title: 'Mismatch detected',
       message: extraLocal
-        ? `This browser marked ${spentCount} leaves spent, but the chain has used ${usedLeaves}. A pending signed UserOp may not have mined yet — resend it, or re-check after it lands.`
-        : `The chain has used ${usedLeaves} leaves, but this browser only recorded ${spentCount}. Restore a backup that includes the used-key record.`,
+        ? `This browser marked ${spentCount} leaves spent${messageLeaves ? `, including ${messageLeaves} for off-chain message signing` : ''}, but the chain has used ${usedLeaves}. A pending signed UserOp may not have mined yet — resend it, or re-check after it lands.`
+        : `The chain has used ${usedLeaves} leaves, but this browser only recorded ${spentCount - messageLeaves} corresponding transaction leaves. Restore a backup that includes the used-key record.`,
       action: extraLocal ? 'refresh' : 'restore',
     };
   }

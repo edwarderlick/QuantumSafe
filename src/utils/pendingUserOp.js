@@ -87,6 +87,7 @@ export function writePendingUserOp({
   leafIndex,
   userOpHash,
   action = '',
+  batch = null,
   nextBatch = null,
   nextKeyRoot = null,
   amount = '',
@@ -108,6 +109,7 @@ export function writePendingUserOp({
     leafIndex: leafIndex == null ? null : Number(leafIndex),
     userOpHash: String(userOpHash || '').toLowerCase(),
     action: String(action || ''),
+    batch,
     nextBatch: nextBatch == null ? null : Number(nextBatch),
     nextKeyRoot: nextKeyRoot ? String(nextKeyRoot).toLowerCase() : null,
     amount: amount == null ? '' : String(amount),
@@ -187,6 +189,7 @@ export function describePendingUserOp(pending, nativeSymbol = 'ETH') {
   }
   return {
     action: String(pending.action || 'send'),
+    batch: pending.batch || null,
     recipient,
     amount,
     symbol,

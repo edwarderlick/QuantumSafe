@@ -1,3 +1,4 @@
+import { usesWots } from '../utils/hybridValidator.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
@@ -13,7 +14,7 @@ export default function CreateAccountPage() {
   const navigate = useNavigate();
   const wallet = useWallet();
   const { smartAccountAddress, isConnected, address, openModal, isAccountDeployed, isCorrectChain, isLegacyBricked, stuckFallback, chainConfig, nativeSymbol, contractAddresses, needsMigration, factoryPredictedAddress, activeChainId, isAccountStateLoading, activeValidator } = wallet;
-  const otsOn = activeValidator === 'pq';
+  const otsOn = usesWots(activeValidator);
   const symbol = nativeSymbol || chainConfig.symbol;
   const factory = contractAddresses.accountFactory;
 

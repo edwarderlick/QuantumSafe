@@ -1,3 +1,17 @@
+import { parseAbi } from 'viem';
+
+export const SessionKeyABI = parseAbi([
+  'function SESSION_KEYS_VERSION() view returns (uint256)',
+  'function MAX_SESSION_DURATION() view returns (uint256)',
+  'function SESSION_SIGNATURE_MAGIC() view returns (bytes4)',
+  'function addSessionKey(address key, uint48 validAfter, uint48 validUntil, uint256 maxPerTx, uint256 maxTotal, address allowedTarget)',
+  'function revokeSessionKey(address key)',
+  'function getSessionKey(address key) view returns ((bool active, uint48 validAfter, uint48 validUntil, uint256 maxPerTx, uint256 maxTotal, uint256 spent, address allowedTarget))',
+  'function sessionGasReserved(address key) view returns (uint256)',
+  'event SessionKeyAdded(address indexed key, uint48 validAfter, uint48 validUntil, uint256 maxPerTx, uint256 maxTotal, address allowedTarget)',
+  'event SessionKeyRevoked(address indexed key)',
+]);
+
 /**
  * Contract ABIs for QuantumSafe on QMS Testnet
  */
@@ -1730,6 +1744,8 @@ export const QuantumSafeAccountFactoryABI = [
 ];
 
 export const QuantumSafeAccountABI = [
+  { type: 'function', name: 'MAX_BATCH_SIZE', inputs: [], outputs: [{ type: 'uint256' }], stateMutability: 'view' },
+  ...SessionKeyABI,
   {
     "type": "constructor",
     "inputs": [
@@ -2189,3 +2205,6 @@ export const QuantumSafeAccountABI = [
   }
 ];
 
+
+/** Hybrid inherits the WOTS state/read/rotation API and the ECDSA owner API. */
+export const HybridValidatorABI = [...HashBasedValidatorABI, ...ECDSAValidatorABI.filter((item) => item.name === 'owners' || item.name === 'OwnerSet')];

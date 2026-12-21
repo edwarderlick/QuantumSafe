@@ -7,6 +7,7 @@ import "../src/core/QuantumSafeAccount.sol";
 import "../src/factory/QuantumSafeAccountFactory.sol";
 import "../src/validators/ECDSAValidator.sol";
 import "../src/validators/HashBasedValidator.sol";
+import "../src/validators/HybridValidator.sol";
 import "../src/paymasters/BasicPaymaster.sol";
 import "../src/core/SenderCreator.sol";
 import "../src/interfaces/UserOperation.sol";
@@ -60,6 +61,28 @@ contract ReenterHandleOps {
         ops[0].sender = address(this);
         ep.handleOps(ops, payable(address(this)));
         return 0;
+    }
+}
+
+
+contract BatchRevertingRecipient {
+    receive() external payable { revert("batch recipient rejected"); }
+}
+
+contract BatchTestToken {
+    mapping(address => uint256) public balanceOf;
+    bool public returnFalse;
+    bool public noReturn;
+    function mint(address to, uint256 amount) external { balanceOf[to] += amount; }
+    function setReturnFalse(bool value) external { returnFalse = value; }
+    function setNoReturn(bool value) external { noReturn = value; }
+    function transfer(address to, uint256 value) external returns (bool) {
+        if (returnFalse) return false;
+        require(balanceOf[msg.sender] >= value, "batch token balance low");
+        balanceOf[msg.sender] -= value;
+        balanceOf[to] += value;
+        if (noReturn) { assembly { return(0, 0) } }
+        return true;
     }
 }
 
@@ -1776,5 +1799,417 @@ contract QuantumSafeTest is Test {
         assertEq(hashValidator.recoveryEpochs(address(account)), 1);
         assertEq(hashValidator.recoveryRoots(attacker), evilRoot);
         assertEq(hashValidator.recoveryEpochs(attacker), 1);
+    }
+
+    function _hybridFixture() internal returns (HybridValidator hybrid, QuantumSafeAccount account, bytes32[16] memory roots) {
+        hybrid = new HybridValidator();
+        roots = _merkleOtsRoots();
+        account = factory.createAccount(address(hybrid), abi.encode(ownerAddress, hashValidator.computeMerkleRoot(roots)), 30001);
+    }
+
+    function _hybridSig(bytes32 hash, bytes32[16] memory roots, uint256 index, uint256 key, bytes32 nextRoot)
+        internal view returns (bytes memory)
+    {
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, hash);
+        bytes32 digest = nextRoot == bytes32(0) ? hash : keccak256(abi.encode(hash, nextRoot));
+        bytes32[67] memory ots = _signOtsLeaf(index, digest);
+        bytes32[4] memory proof = hashValidator.getMerkleProof(roots, index);
+        if (nextRoot != bytes32(0)) return abi.encodePacked(r, s, v, index, ots, proof, nextRoot);
+        return abi.encodePacked(r, s, v, index, ots, proof);
+    }
+
+    function test_Hybrid_ValidBurnsExactlyOneAndRejectsReplay() public {
+        (HybridValidator hybrid, QuantumSafeAccount account, bytes32[16] memory roots) = _hybridFixture();
+        bytes32 hash = keccak256("hybrid-valid");
+        bytes memory sig = _hybridSig(hash, roots, 7, ownerPrivateKey, bytes32(0));
+        assertEq(account.isValidSignature(hash, sig), bytes4(0x1626ba7e));
+        assertEq(hybrid.getRemainingSignatures(address(account)), 16, "view must not burn");
+        vm.prank(address(account));
+        assertEq(hybrid.validateSignature(address(account), hash, sig), 0);
+        assertEq(hybrid.totalConsumed(address(account)), 1);
+        assertEq(hybrid.getRemainingSignatures(address(account)), 15);
+        assertTrue(hybrid.isLeafUsed(address(account), 7));
+        vm.prank(address(account));
+        assertEq(hybrid.validateSignature(address(account), hash, sig), 1);
+        assertEq(account.isValidSignature(hash, sig), bytes4(0xffffffff));
+    }
+
+    function test_Hybrid_InvalidEcdsaNeverBurnsValidWots() public {
+        (HybridValidator hybrid, QuantumSafeAccount account, bytes32[16] memory roots) = _hybridFixture();
+        bytes32 hash = keccak256("hybrid-invalid-owner");
+        bytes memory bad = _hybridSig(hash, roots, 0, 0xb0b, bytes32(0));
+        vm.prank(address(account));
+        assertEq(hybrid.validateSignature(address(account), hash, bad), 1);
+        assertFalse(hybrid.isLeafUsed(address(account), 0));
+        assertEq(hybrid.totalConsumed(address(account)), 0);
+        bytes memory good = _hybridSig(hash, roots, 0, ownerPrivateKey, bytes32(0));
+        vm.prank(address(account));
+        assertEq(hybrid.validateSignature(address(account), hash, good), 0);
+    }
+
+    function test_Hybrid_ValidEcdsaInvalidWotsDoesNotBurn() public {
+        (HybridValidator hybrid, QuantumSafeAccount account, bytes32[16] memory roots) = _hybridFixture();
+        bytes32 hash = keccak256("hybrid-invalid-wots");
+        bytes memory sig = _hybridSig(hash, roots, 0, ownerPrivateKey, bytes32(0));
+        sig[100] = bytes1(uint8(sig[100]) ^ 1);
+        vm.prank(address(account));
+        assertEq(hybrid.validateSignature(address(account), hash, sig), 1);
+        assertEq(hybrid.totalConsumed(address(account)), 0);
+    }
+
+    function test_Hybrid_MalformedPayloadsAndBounds() public {
+        (HybridValidator hybrid, QuantumSafeAccount account, bytes32[16] memory roots) = _hybridFixture();
+        bytes32 hash = keccak256("hybrid-bounds");
+        uint256[10] memory lengths = [uint256(0), 64, 65, 2209, 2368, 2370, 2400, 2402, 2433, 3000];
+        for (uint256 j; j < lengths.length; ++j) {
+            bytes memory malformed = new bytes(lengths[j]);
+            vm.prank(address(account));
+            assertEq(hybrid.validateSignature(address(account), hash, malformed), 1);
+            assertEq(hybrid.checkSignature(address(account), hash, malformed), 1);
+        }
+        bytes memory outOfBounds = _hybridSig(hash, roots, 0, ownerPrivateKey, bytes32(0));
+        // Leaf index begins immediately after the 65-byte ECDSA prefix.
+        outOfBounds[96] = bytes1(uint8(16));
+        vm.prank(address(account));
+        assertEq(hybrid.validateSignature(address(account), hash, outOfBounds), 1);
+        assertEq(hybrid.totalConsumed(address(account)), 0);
+    }
+
+    function test_Hybrid_UnauthorizedCallerCannotBurnOrInitialize() public {
+        (HybridValidator hybrid, QuantumSafeAccount account, bytes32[16] memory roots) = _hybridFixture();
+        bytes32 hash = keccak256("hybrid-caller");
+        bytes memory sig = _hybridSig(hash, roots, 0, ownerPrivateKey, bytes32(0));
+        vm.expectRevert("HybridValidator: caller must be account");
+        hybrid.validateSignature(address(account), hash, sig);
+        vm.expectRevert("ECDSAValidator: caller must be account");
+        hybrid.initAccount(address(account), abi.encode(ownerAddress, bytes32(uint256(1))));
+        assertEq(hybrid.totalConsumed(address(account)), 0);
+    }
+
+    function test_Hybrid_AtomicRotationRequiresBothFactors() public {
+        (HybridValidator hybrid, QuantumSafeAccount account, bytes32[16] memory roots) = _hybridFixture();
+        bytes32 hash = keccak256("hybrid-rotation");
+        bytes32 nextRoot = keccak256("fresh-hybrid-tree");
+        bytes memory bad = _hybridSig(hash, roots, 0, 0xb0b, nextRoot);
+        vm.prank(address(account));
+        assertEq(hybrid.validateSignature(address(account), hash, bad), 1);
+        assertEq(hybrid.currentEpoch(address(account)), 1);
+        bytes memory good = _hybridSig(hash, roots, 0, ownerPrivateKey, nextRoot);
+        vm.prank(address(account));
+        assertEq(hybrid.validateSignature(address(account), hash, good), 0);
+        assertEq(hybrid.currentEpoch(address(account)), 2);
+        assertEq(hybrid.pqPublicKeys(address(account)), nextRoot);
+        assertTrue(hybrid.usedLeaves(address(account), 1, 0));
+        assertEq(hybrid.totalConsumed(address(account)), 1);
+    }
+
+    function test_Hybrid_PersonalSignAndMalformedEcdsa() public {
+        (HybridValidator hybrid, QuantumSafeAccount account, bytes32[16] memory roots) = _hybridFixture();
+        bytes32 hash = keccak256("hybrid-personal-sign");
+        bytes memory sig = _hybridSig(hash, roots, 0, ownerPrivateKey, bytes32(0));
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(ownerPrivateKey, keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", hash)));
+        bytes memory personal = bytes.concat(abi.encodePacked(r, s, v), _sliceHybridWots(sig));
+        assertEq(hybrid.checkSignature(address(account), hash, personal), 0);
+        personal[64] = bytes1(uint8(29));
+        assertEq(hybrid.checkSignature(address(account), hash, personal), 1);
+        assertEq(hybrid.totalConsumed(address(account)), 0);
+    }
+
+    function _sliceHybridWots(bytes memory sig) internal pure returns (bytes memory result) {
+        result = new bytes(sig.length - 65);
+        for (uint256 j; j < result.length; ++j) result[j] = sig[j + 65];
+    }
+
+    function test_Hybrid_EcdsaToHybridToPqTimelockedUserOps() public {
+        // Hybrid verification + initializing the next validator exceeds the default per-op cost cap.
+        paymaster.setCaps(0.002 ether, 1_200_000);
+        HybridValidator hybrid = new HybridValidator();
+        bytes32[16] memory roots = _merkleOtsRoots();
+        bytes memory hybridInit = abi.encode(ownerAddress, hashValidator.computeMerkleRoot(roots));
+        QuantumSafeAccount account = factory.createAccount(address(ecdsaValidator), abi.encode(ownerAddress), 30002);
+        UserOperation[] memory ops = new UserOperation[](1);
+        UserOperation memory op = _ecdsaSponsoredOp(address(account), abi.encodeCall(account.proposeValidatorSwitch, (address(hybrid), hybridInit)));
+        op.callGasLimit = 300000;
+        _signEcdsaOp(op);
+        ops[0] = op;
+        entryPoint.handleOps(ops, beneficiary);
+        vm.prank(address(entryPoint));
+        vm.expectRevert("QuantumSafeAccount: validator switch timelocked");
+        account.executeValidatorSwitch(address(hybrid), hybridInit);
+        vm.warp(block.timestamp + 24 hours);
+        op = _ecdsaSponsoredOp(address(account), abi.encodeCall(account.executeValidatorSwitch, (address(hybrid), hybridInit)));
+        op.callGasLimit = 400000;
+        _signEcdsaOp(op);
+        ops[0] = op;
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(account.activeValidator(), address(hybrid));
+        // New mode gets a fresh tree, independent from the Hybrid keys.
+        bytes32[16] memory pqRoots = _merkleOtsRootsTagged(keccak256("hybrid-to-pq"));
+        bytes memory pqInit = abi.encode(hashValidator.computeMerkleRoot(pqRoots));
+        op = _pqUserOp(address(account), abi.encodeCall(account.proposeValidatorSwitch, (address(hashValidator), pqInit)));
+        op.callGasLimit = 300000;
+        op.verificationGasLimit = 650000;
+        op.signature = _hybridSig(entryPoint.getUserOpHash(op), roots, 0, ownerPrivateKey, bytes32(0));
+        ops[0] = op;
+        entryPoint.handleOps(ops, beneficiary);
+        vm.warp(block.timestamp + 24 hours);
+        op = _pqUserOp(address(account), abi.encodeCall(account.executeValidatorSwitch, (address(hashValidator), pqInit)));
+        op.callGasLimit = 400000;
+        op.verificationGasLimit = 650000;
+        op.signature = _hybridSig(entryPoint.getUserOpHash(op), roots, 1, ownerPrivateKey, bytes32(0));
+        ops[0] = op;
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(account.activeValidator(), address(hashValidator));
+        assertEq(hybrid.totalConsumed(address(account)), 2);
+        op = _pqUserOp(address(account), _incrementCallData());
+        _signMerkleOpTagged(op, 0, pqRoots, bytes32(0), keccak256("hybrid-to-pq"));
+        ops[0] = op;
+        entryPoint.handleOps(ops, beneficiary);
+        assertEq(target.count(), 1);
+    }
+
+    function _nativeBatchData(uint256 count) internal pure returns (bytes memory) {
+        address[] memory recipients = new address[](count);
+        uint256[] memory values = new uint256[](count);
+        bytes[] memory datas = new bytes[](count);
+        for (uint256 j; j < count; ++j) {
+            recipients[j] = address(uint160(0xb000 + j));
+            values[j] = (j + 1) * 0.01 ether;
+        }
+        return abi.encodeWithSelector(QuantumSafeAccount.executeBatch.selector, recipients, values, datas);
+    }
+
+    function _batchOp(address account, bytes memory callData) internal view returns (UserOperation memory op) {
+        op = _pqUserOp(account, callData);
+        op.paymasterAndData = "";
+        op.callGasLimit = 800000;
+        op.verificationGasLimit = 650000;
+    }
+
+    function _submitBatchOp(UserOperation memory op) internal {
+        UserOperation[] memory ops = new UserOperation[](1);
+        ops[0] = op;
+        entryPoint.handleOps(ops, beneficiary);
+    }
+
+    function test_Batch_PqThreeRecipientsOneLeaf() public {
+        (QuantumSafeAccount account, bytes32[16] memory roots) = _deployMerkleAccount(40001);
+        vm.deal(address(account), 5 ether);
+        UserOperation memory op = _batchOp(address(account), _nativeBatchData(3));
+        _signMerkleOp(op, 0, roots, bytes32(0));
+        _submitBatchOp(op);
+        for (uint256 j; j < 3; ++j) assertEq(address(uint160(0xb000 + j)).balance, (j + 1) * 0.01 ether);
+        assertEq(hashValidator.totalConsumed(address(account)), 1);
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 15);
+    }
+
+    function test_Batch_HybridFourRecipientsOneLeaf() public {
+        (HybridValidator hybrid, QuantumSafeAccount account, bytes32[16] memory roots) = _hybridFixture();
+        vm.deal(address(account), 5 ether);
+        UserOperation memory op = _batchOp(address(account), _nativeBatchData(4));
+        op.signature = _hybridSig(entryPoint.getUserOpHash(op), roots, 0, ownerPrivateKey, bytes32(0));
+        _submitBatchOp(op);
+        for (uint256 j; j < 4; ++j) assertEq(address(uint160(0xb000 + j)).balance, (j + 1) * 0.01 ether);
+        assertEq(hybrid.totalConsumed(address(account)), 1);
+        assertEq(hybrid.getRemainingSignatures(address(account)), 15);
+    }
+
+    function _mixedBatch(QuantumSafeAccount account, BatchTestToken token, address last)
+        internal pure returns (bytes memory)
+    {
+        address[] memory targets = new address[](3);
+        uint256[] memory values = new uint256[](3);
+        bytes[] memory datas = new bytes[](3);
+        targets[0] = address(0xb001); values[0] = 0.1 ether;
+        targets[1] = address(token); datas[1] = abi.encodeCall(token.transfer, (address(0xb002), 25));
+        targets[2] = last; values[2] = 0.2 ether;
+        // account is intentionally unused: preserve exact executeBatch ABI.
+        account;
+        return abi.encodeWithSelector(QuantumSafeAccount.executeBatch.selector, targets, values, datas);
+    }
+
+    function test_Batch_MixedNativeAndTokenOneLeaf() public {
+        (QuantumSafeAccount account, bytes32[16] memory roots) = _deployMerkleAccount(40002);
+        vm.deal(address(account), 5 ether);
+        BatchTestToken token = new BatchTestToken();
+        token.mint(address(account), 100);
+        UserOperation memory op = _batchOp(address(account), _mixedBatch(account, token, address(0xb003)));
+        _signMerkleOp(op, 0, roots, bytes32(0));
+        _submitBatchOp(op);
+        assertEq(address(0xb001).balance, 0.1 ether);
+        assertEq(address(0xb003).balance, 0.2 ether);
+        assertEq(token.balanceOf(address(0xb002)), 25);
+        assertEq(token.balanceOf(address(account)), 75);
+        assertEq(hashValidator.totalConsumed(address(account)), 1);
+    }
+
+    function test_Batch_UserOpFailureRollsBackAllTransfersButRetainsValidationLeaf() public {
+        (QuantumSafeAccount account, bytes32[16] memory roots) = _deployMerkleAccount(40003);
+        vm.deal(address(account), 5 ether);
+        BatchTestToken token = new BatchTestToken();
+        token.mint(address(account), 100);
+        BatchRevertingRecipient rejector = new BatchRevertingRecipient();
+        UserOperation memory op = _batchOp(address(account), _mixedBatch(account, token, address(rejector)));
+        _signMerkleOp(op, 0, roots, bytes32(0));
+        _submitBatchOp(op);
+        assertEq(address(0xb001).balance, 0);
+        assertEq(token.balanceOf(address(0xb002)), 0);
+        assertEq(token.balanceOf(address(account)), 100);
+        assertEq(hashValidator.totalConsumed(address(account)), 1, "execution failure retains the validation leaf");
+    }
+
+    function test_Batch_RevertReasonBubblesAndNativeTransfersRollback() public {
+        QuantumSafeAccount account = factory.createAccount(address(ecdsaValidator), abi.encode(ownerAddress), 40004);
+        vm.deal(address(account), 5 ether);
+        BatchTestToken token = new BatchTestToken();
+        token.mint(address(account), 100);
+        BatchRevertingRecipient rejector = new BatchRevertingRecipient();
+        bytes memory callData = _mixedBatch(account, token, address(rejector));
+        vm.prank(address(entryPoint));
+        (bool success, bytes memory reason) = address(account).call(callData);
+        assertFalse(success);
+        assertEq(reason, abi.encodeWithSignature("Error(string)", "batch recipient rejected"));
+        assertEq(address(0xb001).balance, 0);
+        assertEq(token.balanceOf(address(account)), 100);
+    }
+
+    function test_Batch_EmptyMismatchedAndOverCapRevert() public {
+        QuantumSafeAccount account = factory.createAccount(address(ecdsaValidator), abi.encode(ownerAddress), 40005);
+        address[] memory targets = new address[](0);
+        uint256[] memory values = new uint256[](0);
+        bytes[] memory datas = new bytes[](0);
+        vm.startPrank(address(entryPoint));
+        vm.expectRevert("QuantumSafeAccount: invalid batch size");
+        account.executeBatch(targets, values, datas);
+        targets = new address[](1);
+        vm.expectRevert("QuantumSafeAccount: array lengths mismatch");
+        account.executeBatch(targets, values, datas);
+        targets = new address[](21); values = new uint256[](21); datas = new bytes[](21);
+        vm.expectRevert("QuantumSafeAccount: invalid batch size");
+        account.executeBatch(targets, values, datas);
+        vm.stopPrank();
+    }
+
+    function test_Batch_MaxCapAndUnauthorizedCaller() public {
+        QuantumSafeAccount account = factory.createAccount(address(ecdsaValidator), abi.encode(ownerAddress), 40006);
+        vm.deal(address(account), 5 ether);
+        bytes memory data = _nativeBatchData(20);
+        (bool success, bytes memory reason) = address(account).call(data);
+        assertFalse(success);
+        assertEq(reason, abi.encodeWithSignature("Error(string)", "QuantumSafeAccount: unauthorized execution"));
+        vm.prank(address(entryPoint));
+        (success, ) = address(account).call(data);
+        assertTrue(success);
+        assertEq(address(0xb013).balance, 0.2 ether);
+    }
+
+    function test_Batch_FalseTokenRollsBackNativeAndNoReturnTokenAccepted() public {
+        QuantumSafeAccount account = factory.createAccount(address(ecdsaValidator), abi.encode(ownerAddress), 40007);
+        vm.deal(address(account), 5 ether);
+        BatchTestToken token = new BatchTestToken();
+        token.mint(address(account), 100);
+        token.setReturnFalse(true);
+        bytes memory data = _mixedBatch(account, token, address(0xb003));
+        vm.prank(address(entryPoint));
+        (bool success, bytes memory reason) = address(account).call(data);
+        assertFalse(success);
+        assertEq(reason, abi.encodeWithSignature("Error(string)", "QuantumSafeAccount: token transfer failed"));
+        assertEq(address(0xb001).balance, 0);
+        token.setReturnFalse(false);
+        token.setNoReturn(true);
+        vm.prank(address(entryPoint));
+        (success, ) = address(account).call(data);
+        assertTrue(success);
+        assertEq(token.balanceOf(address(0xb002)), 25);
+    }
+
+    function _messageHash() internal pure returns (bytes32) {
+        return keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n5", "hello"));
+    }
+
+    function _messageEcdsa(bytes32 digest) internal view returns (bytes memory) {
+        (uint8 v, bytes32 r, bytes32 ss) = vm.sign(ownerPrivateKey, digest);
+        return abi.encodePacked(r, ss, v);
+    }
+
+    function _messageWots(bytes32 hash, bytes32[16] memory roots, uint256 index) internal view returns (bytes memory) {
+        return abi.encodePacked(index, _signOtsLeaf(index, hash), hashValidator.getMerkleProof(roots, index));
+    }
+
+    function test_Eip1271_EcdsaMessageAndTampering() public {
+        QuantumSafeAccount account = factory.createAccount(address(ecdsaValidator), abi.encode(ownerAddress), 50001);
+        bytes32 hash = _messageHash();
+        bytes memory sig = _messageEcdsa(hash);
+        assertEq(account.isValidSignature(hash, sig), bytes4(0x1626ba7e));
+        assertEq(account.isValidSignature(keccak256("changed message"), sig), bytes4(0xffffffff));
+        sig[0] = bytes1(uint8(sig[0]) ^ 1);
+        assertEq(account.isValidSignature(hash, sig), bytes4(0xffffffff));
+        bytes32 prefixed = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", hash));
+        assertEq(account.isValidSignature(hash, _messageEcdsa(prefixed)), bytes4(0x1626ba7e));
+    }
+
+    function test_Eip1271_PqRepeatedViewNeverConsumesAndSpentLeafRejects() public {
+        (QuantumSafeAccount account, bytes32[16] memory roots) = _deployMerkleAccount(50002);
+        bytes32 hash = _messageHash();
+        bytes memory sig = _messageWots(hash, roots, 3);
+        uint256 epoch = hashValidator.currentEpoch(address(account));
+        bytes32 root = hashValidator.pqPublicKeys(address(account));
+        for (uint256 i; i < 3; i++) assertEq(account.isValidSignature(hash, sig), bytes4(0x1626ba7e));
+        assertFalse(hashValidator.isLeafUsed(address(account), 3));
+        assertEq(hashValidator.totalConsumed(address(account)), 0);
+        assertEq(hashValidator.currentEpoch(address(account)), epoch);
+        assertEq(hashValidator.pqPublicKeys(address(account)), root);
+        assertEq(account.isValidSignature(keccak256("changed message"), sig), bytes4(0xffffffff));
+        bytes memory changed = bytes.concat(sig);
+        changed[35] = bytes1(uint8(changed[35]) ^ 1);
+        assertEq(account.isValidSignature(hash, changed), bytes4(0xffffffff));
+        assertEq(hashValidator.getRemainingSignatures(address(account)), 16);
+        vm.prank(address(account));
+        assertEq(hashValidator.validateSignature(address(account), hash, sig), 0);
+        assertEq(account.isValidSignature(hash, sig), bytes4(0xffffffff));
+        assertEq(hashValidator.totalConsumed(address(account)), 1);
+    }
+
+    function test_Eip1271_HybridBothFactorsAndReadOnlyState() public {
+        (HybridValidator hybrid, QuantumSafeAccount account, bytes32[16] memory roots) = _hybridFixture();
+        bytes32 hash = _messageHash();
+        bytes memory sig = _hybridSig(hash, roots, 4, ownerPrivateKey, bytes32(0));
+        assertEq(account.isValidSignature(hash, sig), bytes4(0x1626ba7e));
+        assertEq(account.isValidSignature(hash, sig), bytes4(0x1626ba7e));
+        assertEq(account.isValidSignature(keccak256("changed"), sig), bytes4(0xffffffff));
+        assertEq(account.isValidSignature(hash, _hybridSig(hash, roots, 4, 0xb0b, bytes32(0))), bytes4(0xffffffff));
+        sig[100] = bytes1(uint8(sig[100]) ^ 1);
+        assertEq(account.isValidSignature(hash, sig), bytes4(0xffffffff));
+        assertFalse(hybrid.isLeafUsed(address(account), 4));
+        assertEq(hybrid.totalConsumed(address(account)), 0);
+        assertEq(hybrid.currentEpoch(address(account)), 1);
+        assertEq(hybrid.getRemainingSignatures(address(account)), 16);
+    }
+
+    function test_Eip1271_MalformedAcrossAllValidatorsReturnsInvalid() public {
+        QuantumSafeAccount classical = factory.createAccount(address(ecdsaValidator), abi.encode(ownerAddress), 50003);
+        (QuantumSafeAccount pq, ) = _deployMerkleAccount(50004);
+        (, QuantumSafeAccount hybrid, ) = _hybridFixture();
+        uint256[8] memory lengths = [uint256(0), 1, 64, 65, 89, 2303, 2368, 2402];
+        for (uint256 i; i < lengths.length; i++) {
+            bytes memory sig = new bytes(lengths[i]);
+            assertEq(classical.isValidSignature(_messageHash(), sig), bytes4(0xffffffff));
+            assertEq(pq.isValidSignature(_messageHash(), sig), bytes4(0xffffffff));
+            assertEq(hybrid.isValidSignature(_messageHash(), sig), bytes4(0xffffffff));
+        }
+    }
+
+    function test_Eip1271_GrantedSessionKeyRejectedAcrossAllValidators() public {
+        QuantumSafeAccount classical = factory.createAccount(address(ecdsaValidator), abi.encode(ownerAddress), 50005);
+        (QuantumSafeAccount pq, ) = _deployMerkleAccount(50006);
+        (, QuantumSafeAccount hybrid, ) = _hybridFixture();
+        QuantumSafeAccount[3] memory accounts = [classical, pq, hybrid];
+        bytes32 hash = _messageHash();
+        for (uint256 i; i < accounts.length; i++) {
+            vm.prank(address(accounts[i]));
+            accounts[i].addSessionKey(ownerAddress, uint48(block.timestamp), uint48(block.timestamp + 1 days), 1 ether, 2 ether, address(0));
+            bytes memory sig = abi.encodePacked(bytes4(0x5153534b), ownerAddress, _messageEcdsa(hash));
+            assertEq(accounts[i].isValidSignature(hash, sig), bytes4(0xffffffff));
+        }
     }
 }

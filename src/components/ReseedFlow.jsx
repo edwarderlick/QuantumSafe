@@ -1,3 +1,4 @@
+import { usesWots } from '../utils/hybridValidator.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWallet } from '../context/WalletContext';
@@ -48,7 +49,7 @@ export function useReseedFlow({ onSuccess, onError, onBlocked } = {}) {
       navigate('/create-account');
       return;
     }
-    if (activeValidator !== 'pq') {
+    if (!usesWots(activeValidator)) {
       navigate('/validator-switch');
       return;
     }

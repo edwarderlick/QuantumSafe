@@ -43,6 +43,7 @@ const FILTERS = [
 
 function typeMeta(type) {
   switch (type) {
+    case 'batch':
     case 'send':
       return { icon: 'send', tone: 'pink', mark: 'mark-send' };
     case 'deposit':
@@ -64,6 +65,7 @@ function matchesFilter(item, filter) {
   if (filter === 'all') return true;
   if (filter === 'security') return ['deploy', 'switch', 'reseed'].includes(item.type);
   if (filter === 'userop') return item.type === 'userop' || !!item.userOpHash;
+  if (filter === 'send') return item.type === 'send' || item.type === 'batch';
   return item.type === filter;
 }
 
@@ -114,6 +116,12 @@ export function ActivityRow({ item, symbol, chainId, explorerName }) {
           {item.nonce != null ? <span className="text-muted">Nonce {item.nonce}</span> : null}
           {item.note ? <span className="text-muted">{item.note}</span> : null}
         </div>
+        {Array.isArray(item.batch?.rows) && item.batch.rows.length > 0 && <details className="mt-8"><summary>{item.batch.rows.length} recipients in one UserOp</summary>
+          <div className="stack-sm mt-8">
+            {item.batch.rows.map((row, i) => <div className="row-wrap" key={i}><span>{i + 1}. {formatExactAmount(row.amount, row.symbol)}</span><AddressCopy value={row.recipient} />{row.tokenAddress && <span className="text-muted">Token <AddressCopy value={row.tokenAddress} /></span>}</div>)}
+            <strong>Total: {(item.batch.totals || []).map((total) => formatExactAmount(total.amount, total.symbol)).join(' + ')}</strong>
+          </div>
+        </details>}
         <div className="activity-foot">
           {item.txHash ? (
             <span className="row" style={{ gap: 6 }}>

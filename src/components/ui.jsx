@@ -1,3 +1,4 @@
+import { usesWots } from '../utils/hybridValidator.js';
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWallet } from '../context/WalletContext';
@@ -419,15 +420,15 @@ export function SetupStepper({ current, onGo }) {
       done={[
         isConnected,
         createDone,
-        createDone && activeValidator === 'pq',
+        createDone && usesWots(activeValidator),
         false,
       ]}
     />
   );
 }
 
-export function WotsBurnNote() {
-  const { locallyBurnedLeaves, signaturesLeft, activeValidator, wotsLedgerDamaged } = useWallet();
+export function WotsBurnNote({ showMessages = false }) {
+  const { locallyBurnedLeaves, messageSpentLeaves = 0, signaturesLeft, activeValidator, wotsLedgerDamaged } = useWallet();
   if (wotsLedgerDamaged) {
     return (
       <div style={{ marginBottom: 16 }} id="wots-ledger-damaged">
@@ -437,18 +438,23 @@ export function WotsBurnNote() {
       </div>
     );
   }
-  if (activeValidator !== 'pq' || !locallyBurnedLeaves) return null;
-  const n = Number(locallyBurnedLeaves) || 0;
+  if (!usesWots(activeValidator) || !locallyBurnedLeaves) return null;
+  const messages = Number(messageSpentLeaves) || 0;
+  const n = Math.max(0, (Number(locallyBurnedLeaves) || 0) - messages);
+  if (!showMessages && n === 0) return null;
   const title =
     n === 1
       ? 'One signature was used on a send that did not go through'
       : n + ' signatures were used on sends that did not go through';
   return (
-    <div style={{ marginBottom: 16 }} id="wots-burn-note">
-      <Alert tone="warn" title={title}>
+    <div className="stack-sm" style={{ marginBottom: 16 }} id="wots-burn-note">
+      {showMessages && messages > 0 && <Alert tone="info" title={`${messages} signature${messages === 1 ? ' was' : 's were'} used for off-chain message signing`}>
+        These one-time keys stay spent locally. View verification leaves the on-chain leaf count unchanged. {signaturesLeft} signatures remain in this batch.
+      </Alert>}
+      {n > 0 && <Alert tone="warn" title={title}>
         Each Winternitz OTS key can sign only once, even if you canceled in the wallet or the transaction failed.
-        This count is {signaturesLeft} left in the current batch.
-      </Alert>
+        {signaturesLeft} signatures remain in the current batch.
+      </Alert>}
     </div>
   );
 }
@@ -458,14 +464,15 @@ export function WotsRotationPrompt({ loading, onReseed }) {
     activeValidator,
     signaturesLeft,
     locallyBurnedLeaves,
+    messageSpentLeaves = 0,
     keyBatch,
     isLastKeyReserved,
     wotsLedgerDamaged,
   } = useWallet();
-  if (activeValidator !== 'pq') return null;
+  if (!usesWots(activeValidator)) return null;
   if (wotsLedgerDamaged) return null;
   const left = Number(signaturesLeft) || 0;
-  const burned = Number(locallyBurnedLeaves) || 0;
+  const burned = Math.max(0, (Number(locallyBurnedLeaves) || 0) - (Number(messageSpentLeaves) || 0));
   if (left === 0) {
     return (
       <div style={{ marginBottom: 16 }} id="wots-rotation-prompt">

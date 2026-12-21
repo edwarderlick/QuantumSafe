@@ -1,3 +1,4 @@
+import { usesWots, validatorLabel } from '../utils/hybridValidator.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
@@ -64,7 +65,7 @@ export default function DashboardPage() {
   const [addError, setAddError] = useState(null);
   const [tokenTick, setTokenTick] = useState(0);
 
-  const isPq = activeValidator === 'pq';
+  const isPq = usesWots(activeValidator);
   const sigPct = Math.max(0, Math.min(100, (Number(signaturesLeft) / 16) * 100));
   const mustCreate = !isAccountDeployed || (needsMigration && !isFactoryAccountDeployed);
 
@@ -148,21 +149,21 @@ export default function DashboardPage() {
         : 'Next: create your smart account',
       text: waitingFunds
         ? `${waitingFunds.amount} is already at your new address. Create the account to start using it.`
-        : `Deploy your ERC-4337 smart account on ${chainName}. Your wallet pays the factory transaction. Later UserOp gas is sponsored if this account is allowlisted; otherwise it is paid from your smart account balance.`,
+        : `Create your wallet on ${chainName}. Your connected wallet pays the setup fee.`,
       cta: 'Create smart account',
       onClick: () => navigate('/create-account'),
     };
   } else if (!isPq) {
     main = {
       title: 'Next: turn on Winternitz OTS',
-      text: 'Your account is live with classic signatures. Turn on Winternitz OTS so sends use one-time hash-based keys. Your address stays the same.',
+      text: 'Add quantum-safe signing while keeping the same wallet address.',
       cta: 'Turn on Winternitz OTS',
       onClick: () => navigate('/validator-switch'),
     };
   } else {
     main = {
       title: 'Next: send',
-      text: 'Your smart account is live with Winternitz OTS. Send a transfer signed with your quantum-safe key.',
+      text: 'Your wallet is ready. Choose a recipient to make your first transfer.',
       cta: 'Send',
       onClick: () => navigate('/send-transfer'),
     };
@@ -228,7 +229,7 @@ export default function DashboardPage() {
           <div className="grid grid-main">
             <div className="stack">
               {/* Balance */}
-              <StaggerItem className="card dash-balance">
+              <StaggerItem className="card dash-balance wallet-hero">
                 <div className="card-title">
                   <span className="label">Smart account balance</span>
                   <Badge tone={isConnected && isFactoryAccountDeployed ? 'green' : ''} dot={isConnected && isFactoryAccountDeployed ? '' : 'grey'}>
@@ -452,7 +453,7 @@ export default function DashboardPage() {
                 <TiltCard as="button" type="button" className="action-tile" id="btn-history" onClick={() => navigate('/history')}>
                   <span className="mega-mark mark-clock"><Icon name="clock" size={18} /></span>
                   <span className="t">Activity</span>
-                  <span className="s">Sends and UserOps</span>
+                  <span className="s">Recent transfers</span>
                 </TiltCard>
                 <TiltCard as="button" type="button" className="action-tile" id="btn-settings" onClick={() => navigate('/settings')}>
                   <span className="mega-mark mark-gear"><Icon name="settings" size={18} /></span>
@@ -472,7 +473,7 @@ export default function DashboardPage() {
                   <p className="text-muted mb-0">
                     {isAccountDeployed
                       ? 'No sends or deposits recorded yet. After you transfer, they show up here and on the activity page.'
-                      : 'Create your smart account, then every send and UserOp from it lands in activity.'}
+                      : 'Create your wallet to see transfers here.'}
                   </p>
                 ) : (
                   <ul className="dash-activity-list">
@@ -547,7 +548,7 @@ export default function DashboardPage() {
                 <div className="card-title">
                   <h3>Security</h3>
                   <Badge tone={isPq ? 'green' : 'amber'} dot={isPq ? 'pulse' : 'amber'}>
-                    <span id="dash-quantum-badge">{isPq ? 'Post-Quantum Winternitz OTS Active' : 'Classic ECDSA (quantum-vulnerable)'}</span>
+                    <span id="dash-quantum-badge">{isPq ? `${validatorLabel(activeValidator)} Active` : 'Classic ECDSA (quantum-vulnerable)'}</span>
                   </Badge>
                 </div>
                 <div className="row">
@@ -555,7 +556,7 @@ export default function DashboardPage() {
                   <div>
                     <div className="label">Active validator</div>
                     <div style={{ fontWeight: 600 }} id="dash-validator-name">
-                      {isPq ? 'Post-Quantum Guard (Winternitz OTS)' : 'Standard EVM (ECDSA secp256k1)'}
+                      {isPq ? validatorLabel(activeValidator) : 'Standard EVM (ECDSA secp256k1)'}
                     </div>
                   </div>
                 </div>
@@ -624,8 +625,8 @@ export default function DashboardPage() {
                 </div>
                 <p className="text-body mt-0">
                   {isPaymasterSponsored
-                    ? 'The BasicPaymaster sponsors this smart account’s UserOp execution because it is allowlisted. Your wallet still pays the small outer handleOps gas.'
-                    : 'This account is not on the paymaster allowlist, so inner UserOp gas is paid from your smart account balance. Your wallet still pays the small outer handleOps gas.'}
+                    ? 'Sponsorship is available. Your connected wallet still pays the submission fee.'
+                    : 'Keep some native token in this wallet and your connected wallet for fees.'}
                 </p>
                 <div className="kv">
                   <div className="kv-row">
