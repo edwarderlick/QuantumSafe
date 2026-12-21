@@ -1,113 +1,90 @@
-# QuantumSafe Smart Account System (ERC-4337 on QMS Testnet)
+# QuantumSafe v2 contracts
 
-Modular ERC-4337 Account Abstraction smart contract suite featuring post-quantum hash-based validation (Winternitz OTS Merkle Tree batching), classical ECDSA validation, and gas sponsorship paymaster on **QMS Testnet** (`Chain ID: 19480`).
+The live suite targets **QMS Testnet (19480)**. Base Sepolia and Arbitrum Sepolia remain configured as coming soon and are disabled in the frontend. See the [root README](../README.md) for wallet UI and vault features.
 
----
+## Live QMS v2 addresses
 
-## 🏗️ Architecture & Security Model
+Cross-checked against [addresses.js](../src/contracts/addresses.js) and [deployed_addresses.json](deployed_addresses.json). Deployment block: **182588**. RPC: `https://rpc.testnet.qms.finance`.
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                       ERC-4337 EntryPoint                       │
-│                   (Coordinates UserOperations)                  │
-└───────────────┬─────────────────────────────────┬───────────────┘
-                │                                 │
-                ▼ (validatePaymasterUserOp)       ▼ (validateUserOp)
-      ┌──────────────────┐              ┌───────────────────────────┐
-      │  BasicPaymaster  │              │    QuantumSafeAccount     │
-      │ (Sponsored Gas)  │              │   (Modular Smart Wallet)  │
-      └──────────────────┘              └─────────────┬─────────────┘
-                                                      │
-                       Delegates Signature Validation │
-                                                      ▼
-                       ┌──────────────────────────────┴──────────────────────────────┐
-                       │                                                             │
-                       ▼                                                             ▼
-              ┌──────────────────┐                                          ┌──────────────────┐
-              │  ECDSAValidator  │                                          │HashBasedValidator│
-              │  (secp256k1/EVM) │                                          │(Winternitz OTS 16-Key MT)│
-              └──────────────────┘                                          └──────────────────┘
-```
-
-### Security Considerations & Technical Notes
-1. **Custom EntryPoint**: `EntryPoint.sol` is a custom lightweight ERC-4337 EntryPoint implementation optimized for QMS Testnet. It is not the canonical ERC-4337 v0.6/v0.7 contract, and standard commercial bundlers will not operate against it directly without configuration.
-2. **Account Initialization Security**: `QuantumSafeAccount.initialize` can only be invoked once. In production, accounts are deployed and initialized atomically in a single transaction via `QuantumSafeAccountFactory.createAccount` using `CREATE2`, preventing front-running.
-3. **One-Time Key Reuse Protection**: `HashBasedValidator` tracks consumed OTS leaves in contract storage (`usedLeaves[account][epoch][leafIndex]`). Attempting to submit a second signature with an expended leaf will fail validation on-chain, preventing Winternitz key-leakage attacks.
-4. **Caller Authorization (`msg.sender == account`)**: In `HashBasedValidator`, `validateSignature` strictly requires `msg.sender == account`. Third parties cannot call `validateSignature` directly on the validator to grief accounts by burning OTS leaves.
-5. **Mempool Hijacking Prevention (`nextKeyCommitment` Cryptographic Binding)**: When atomic root rotation is used via `nextKeyCommitment`, the signature digest verified on-chain is `keccak256(abi.encode(userOpHash, nextCommitment))`. An attacker in the mempool cannot alter or inject an evil root without invalidating the Winternitz OTS signature.
-6. **EIP-1271**: `QuantumSafeAccount.isValidSignature` uses `staticcall` on `checkSignature`, a view function that verifies a Winternitz signature without writing `usedLeaves`. A valid signature returns the ERC-1271 magic `0x1626ba7e`. Consuming a one-time leaf still happens only in `validateSignature` during a UserOp.
-
----
-
-## ⚡ Active Implementation Scope
-
-| Cryptographic Scheme | Status | Details |
+| Contract | Address | Explorer |
 | :--- | :--- | :--- |
-| **Winternitz OTS (Merkle Tree Batch)** | **Implemented & Live** | Winternitz One-Time Signatures ($w=16$, 67 hash chains) arranged in a 16-leaf Merkle Tree (depth 4) over `keccak256`. Enforces on-chain one-time leaf consumption. |
-| **ECDSA (secp256k1)** | **Implemented & Live** | Classical EVM digital signature scheme (`ecrecover`). Compatible with MetaMask and WalletConnect. |
-| **ML-DSA (Dilithium)** | *Roadmap (FIPS 204)* | Module-Lattice-Based Digital Signature Standard. |
-| **SLH-DSA (SPHINCS+)** | *Roadmap (FIPS 205)* | Stateless Hash-Based Digital Signature Standard. |
+| EntryPoint | `0x03afbAee23525d3eC11790912ef3C05f41DB7fae` | [QMSScan](https://testnet.qmsscan.io/address/0x03afbAee23525d3eC11790912ef3C05f41DB7fae) |
+| SenderCreator | `0xA41aBE550085d5fA6FC45786F5151B4733bD6e27` | [QMSScan](https://testnet.qmsscan.io/address/0xA41aBE550085d5fA6FC45786F5151B4733bD6e27) |
+| ECDSAValidator | `0xF8A81767e52DFdBfA96F2e89628b6068a7996567` | [QMSScan](https://testnet.qmsscan.io/address/0xF8A81767e52DFdBfA96F2e89628b6068a7996567) |
+| HashBasedValidator | `0x4540148D88a1D7dB5811824b05d4d10132bf406D` | [QMSScan](https://testnet.qmsscan.io/address/0x4540148D88a1D7dB5811824b05d4d10132bf406D) |
+| HybridValidator | `0xB24f55907aa5A43e772B1Ea0d3955c802767adE5` | [QMSScan](https://testnet.qmsscan.io/address/0xB24f55907aa5A43e772B1Ea0d3955c802767adE5) |
+| AccountFactory | `0x251E9521bE6B4A42A8F424a0778e13f85FE9FB1E` | [QMSScan](https://testnet.qmsscan.io/address/0x251E9521bE6B4A42A8F424a0778e13f85FE9FB1E) |
+| BasicPaymaster | `0x027985143467e4B5b9A5F808E98Dea80c14eA5d0` | [QMSScan](https://testnet.qmsscan.io/address/0x027985143467e4B5b9A5F808E98Dea80c14eA5d0) |
+| SampleAccount | `0xDffd04eD14cB4BAa7AF653a7dCED05615cE03af3` | [QMSScan](https://testnet.qmsscan.io/address/0xDffd04eD14cB4BAa7AF653a7dCED05615cE03af3) |
 
----
+Retired v1 QMS suites remain in the frontend's previous-generation catalog only for **Move all funds**. Every old account must validate through its original EntryPoint. Do not replace retired catalog entries or submit those accounts through the current EntryPoint. Historical L2 manifests are not the active QMS v2 deployment.
 
-## 🧪 Testing with Foundry
+## Contracts and authorization
 
-The test suite thoroughly verifies:
-1. Deterministic CREATE2 account deployment
-2. ECDSA signature validation and UserOp execution
-3. Post-Quantum Winternitz OTS signature validation and UserOp execution
-4. Strict on-chain one-time leaf consumption enforcement (replaying a consumed leaf fails)
-5. 16-leaf Merkle tree batch verification and remaining signature counter tracking
-6. Key batch reseeding and epoch rotation
-7. Real-time validator switching on an active account
-8. Gas sponsorship via `BasicPaymaster`
+| Contract | Role |
+| :--- | :--- |
+| `QuantumSafeAccount` | `VERSION = 2.0.0-quantum-safe`, `SESSION_KEYS_VERSION = 1`. Immutable EntryPoint; atomic factory initialization; primary validation, scoped session keys, single/batch execution, timelocked validator management, and read-only EIP-1271 verification. |
+| `QuantumSafeAccountFactory` | CREATE2 address prediction and atomic deployment/initialization. The frontend starts with ECDSA owner init data; later validator changes preserve that account address. |
+| `EntryPoint` | Custom lightweight ERC-4337 coordinator, nonce/prefund accounting, optional paymaster validation, and execution. `handleOps` and `withdrawTo` reject reentrancy. This is not the canonical v0.6/v0.7 EntryPoint. |
+| `SenderCreator` | EntryPoint-only initCode helper; factory calls do not inherit the EntryPoint's caller privileges. |
+| `ECDSAValidator` | Registered secp256k1 owner, 65-byte signatures, raw digest and EIP-191 support. |
+| `HashBasedValidator` | Winternitz OTS, 16 Merkle leaves per batch, `usedLeaves[account][epoch][index]`, `usedRoots`, atomic next-root rotation, and offline PQ recovery roots/leaves. |
+| `HybridValidator` | Inherits WOTS/recovery behavior and requires a registered ECDSA owner **and** valid unused WOTS leaf. ECDSA verifies first, before leaf consumption. WOTS state is independent from the PQ-only module. |
+| `BasicPaymaster` | Allowlist-only inner UserOp gas sponsorship with per-op, gas, and per-account caps. Outer transaction fees remain the connected wallet's responsibility. |
 
-Run tests:
-```bash
-forge test -vv
+## v2 security flows
+
+### Timelocked engine switching
+
+1. Submit a primary-authorized `proposeValidatorSwitch(newValidator, initData)` UserOperation. The account stores the target, init-data hash, and execution time.
+2. Wait **24 hours**. `executeValidatorSwitch(newValidator, initData)` must match the stored proposal.
+3. `cancelValidatorSwitch()` can cancel it; another proposal replaces it and restarts the delay.
+
+Legacy `setValidator` reverts on v2. The frontend retains instant-switch compatibility for v1 accounts where applicable, while retired-account rescue remains routed to the original suite.
+
+### WOTS and Hybrid
+
+A normal PQ/Hybrid UserOp consumes one leaf. The final unused daily leaf is reserved for rotation and a fresh root cannot reuse an installed `usedRoots` entry. `rotateKey` and its next-root commitment follow the existing atomic rotation flow. Validator `validateSignature` accepts calls from the account only. Installing another WOTS engine requires a fresh tree; do not share exposed secrets across independent validator state.
+
+Hybrid init data is `abi.encode(address owner, bytes32 merkleRoot)` (64 bytes). Its signature is the **65-byte ECDSA prefix plus 2304-byte Merkle WOTS payload**, optionally followed by the 32-byte next-root commitment: exactly **2369 or 2401 bytes**. Both factors authorize the operation; invalid ECDSA cannot burn the PQ leaf.
+
+### Spending/session keys
+
+The primary validator authorizes `addSessionKey` and `revokeSessionKey`. Keys have a time window up to **30 days**, per-transfer and total limits, and an optional recipient lock. Session signatures authorize only the canonical 132-byte native `execute` call. Tokens, batches, self-calls, and management calls are excluded. Self-funded gas is reserved against the total cap. A failed execution can conservatively retain its session spend/gas reservation.
+
+### Atomic batch sends and ERC-20
+
+The ABI is `executeBatch(address[] dest, uint256[] value, bytes[] func)`: matching non-empty arrays and at most **20 calls**, callable by EntryPoint/self. Revert reasons bubble and all sub-call effects roll back on failure. ERC-20 `transfer` calls reject false/malformed returns while accepting no-return tokens. The frontend supports 2-10 recipient rows and preflights balances, transfers, and gas. One PQ/Hybrid batch UserOperation consumes one WOTS leaf across all recipients. A validation-time leaf remains spent if only inner execution fails.
+
+### Offline PQ recovery and EIP-1271
+
+`setRecoveryRoot` installs a separate recovery Merkle tree through the account. `recoverMerkleRoot(account, newRoot, recoverySignature)` uses an unused, domain-bound offline recovery leaf to replace the daily root. The UI exports a distinct encrypted offline recovery backup; ordinary daily-key backups serve a different purpose.
+
+`isValidSignature` staticcalls `checkSignature` and returns `0x1626ba7e` for a valid signature or `0xffffffff` otherwise. View verification does not consume on-chain leaves. The UI marks a PQ/Hybrid leaf locally spent when signing a message, preventing later reuse for a UserOp. Session keys are rejected for EIP-1271 signing.
+
+### Paymaster defaults
+
+- `sponsorAll = false`; `sponsorFactoryAccounts = false`.
+- `maxOpCost = 0.001` QMS; `maxSponsoredGas = 1,200,000`.
+- `maxCostPerAccount = 0.002` QMS; `maxOpsPerAccount = 10`.
+
+These defaults are owner-configurable. Depositing funds does not make an account eligible. There is no claim of free outer transactions or universal sponsorship.
+
+## Build and tests
+
+From `contracts/`:
+
+```sh
+forge build
+forge test
 ```
 
----
+**75 Foundry tests pass:** `QuantumSafeTest` has 60 and `SessionKeysTest` has 15. They cover creation, ECDSA/PQ/Hybrid UserOps, malformed and replayed signatures, griefing protection, root rotation/reuse, timelock/cancel flows, recovery leaves, EIP-1271 view behavior, mixed atomic batches and rollback, restricted session policies, sponsorship caps, and EntryPoint/SenderCreator guards.
 
-## 🚀 Deployment to QMS Testnet
+Compiler settings in `foundry.toml`: Solidity **0.8.24**, **Shanghai**, optimizer **200 runs**, and **via IR**.
 
-### 1. Fund the Deployer Address
-Configure `contracts/.env` (use `contracts/.env.example` as a template):
-```env
-DEPLOYER_PRIVATE_KEY=0xYOUR_TESTNET_PRIVATE_KEY
-QMS_RPC_URL=https://rpc.testnet.qms.finance
-CHAIN_ID=19480
-EXPLORER_URL=https://testnet.qmsscan.io
-```
+## Deployment operations
 
-Ensure the deployer account has at least 0.05 QMS for gas and the paymaster deposit from [https://faucet.testnet.qms.finance/](https://faucet.testnet.qms.finance/).
+Follow the [v2 QMS redeploy checklist](../docs/redeploy-checklist.md). Run scripts from `contracts/` so Foundry loads the gitignored credentials. Never print, log, or commit private keys or environment-file contents. A simulation can overwrite the address JSON with unbroadcast addresses: back up and restore manifests after dry-runs.
 
-### 2. Broadcast Deployment
-```powershell
-.\deploy.ps1
-```
-
-All deployed addresses are logged and exported to `deployed_addresses.json`.
-
----
-
-## 🌐 Live Deployed Addresses on QMS Testnet
-
-This deploy includes the Finding 5 last-key fix and the EIP-1271 fix. Older accounts can use **Move all funds**.
-
-| Contract | Address | Explorer Link |
-| :--- | :--- | :--- |
-| **`EntryPoint`** | `0x27a510a274A7D2ede2A11a6929b60A406d7f326D` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0x27a510a274A7D2ede2A11a6929b60A406d7f326D) |
-| **`SenderCreator`** | `0x9a988b128b7AC2Ed9E9160976cCE2894BB60Dd06` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0x9a988b128b7AC2Ed9E9160976cCE2894BB60Dd06) |
-| **`ECDSAValidator`** | `0xFD75F719e7d8C7fC3ACc4a54E6d9F10453Dc89b2` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0xFD75F719e7d8C7fC3ACc4a54E6d9F10453Dc89b2) |
-| **`HashBasedValidator` (PQ)** | `0x23b23B34BabD152FB4af9e4e83ebD1Bbc62B02E5` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0x23b23B34BabD152FB4af9e4e83ebD1Bbc62B02E5) |
-| **`BasicPaymaster`** | `0x6960D44539cb600D780D2C08199CE13809F31610` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0x6960D44539cb600D780D2C08199CE13809F31610) |
-| **`QuantumSafeAccountFactory`** | `0xBB92204312007d08A1568Ed67AfB877034e9023A` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0xBB92204312007d08A1568Ed67AfB877034e9023A) |
-| **Reference Smart Account** | `0x7516e71Ab06084D4e21c76458C4486134738ffe5` | [View on QMSSCAN](https://testnet.qmsscan.io/address/0x7516e71Ab06084D4e21c76458C4486134738ffe5) |
-
-Base Sepolia and Arbitrum Sepolia use the addresses in `deployed_addresses_base_sepolia.json` and `deployed_addresses_arbitrum_sepolia.json` (same CREATE2 on those two L2s): EntryPoint `0x6a0DaD332E9d847D6742550B3fb11903770EeA5e`, SenderCreator `0x860e511e7E5E68bbFf34B03b0354D62E67F31809`, ECDSAValidator `0x41B471c63206047876C168Ae902E202a998De683`, HashBasedValidator `0xf5b94636Bd2C8A5A5c035555cEEf7724A8319D22`, BasicPaymaster `0xFD75F719e7d8C7fC3ACc4a54E6d9F10453Dc89b2`, Factory `0x27a510a274A7D2ede2A11a6929b60A406d7f326D`, sample `0xE11f6aB6e00ab27fDd8FdeD9E7c730e914503037`.
-
-### Verified Live Sponsored PQ UserOp
-- **Tx Hash**: [`0x522e62dae1f545eacac8328a11c9cee60fa71743c4d4e3e8ce898351d94fa84c`](https://testnet.qmsscan.io/tx/0x522e62dae1f545eacac8328a11c9cee60fa71743c4d4e3e8ce898351d94fa84c)
-- **Status**: Success (`0x1`) in Block `#281943`
-- **Result**: Leaf 0 consumed, remaining signatures decremented on-chain from 16 to 15.
+`script/Deploy.s.sol:DeployQuantumSafe` deploys EntryPoint, its SenderCreator, all three validators, factory, BasicPaymaster, and a sample account. Paymaster funding is separate through `script/FundPaymaster.s.sol:FundPaymaster`. Leave retired deposits alone; the old withdrawal script is historical.

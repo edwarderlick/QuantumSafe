@@ -1,5 +1,7 @@
 # QuantumSafe Security Review
 
+> Historical v1 review at commit `50a7af1`. The findings and deployment references below describe that retired generation, not the current v2 suite or a v2 audit certification. See the root README and redeploy checklist for current addresses and flows.
+
 This review covers the repository `edwarderlick/QuantumSafe` at commit `50a7af1` and the contracts deployed on QMS testnet (chain ID 19480). The attacks in findings 1 and 4 were reproduced with `eth_simulateV1` against the live contracts. A simulation executes a call on current chain state and discards the result, so nothing was sent to the chain.
 
 | # | Severity | Finding |

@@ -1,4 +1,34 @@
-# Redeploy checklist (Finding 5 last-leaf + EIP-1271)
+# QMS Testnet v2 deployment reference
+
+The active suite is **QMS Testnet (19480) v2**. See the [root README](../README.md#live-qms-testnet-v2-deployment-19480), [contract README](../contracts/README.md), [frontend config](../src/contracts/addresses.js), and [QMS manifest](../contracts/deployed_addresses.json) for the exact eight live addresses, including HybridValidator. HashBasedValidator deployment block: **182588**. Base Sepolia and Arbitrum Sepolia are disabled and coming soon.
+
+## Current v2 procedure
+
+1. Work from `contracts/` with Solidity 0.8.24, Shanghai, optimizer 200 runs, and via IR. Keep credentials local and gitignored; never print, log, paste, or commit private keys or environment-file contents.
+2. Confirm the RPC chain ID is **19480**. Check only the deployer's public address, balance, and estimated gas cost. Stop if the balance cannot cover deployment plus gas margin.
+3. Back up all three `deployed_addresses*.json` manifests before simulation. **Deploy.s.sol writes manifests even without broadcast.** Restore changed manifests after dry-runs so unbroadcast addresses cannot reach funding or frontend config.
+4. Simulate the QMS deployment with the command below. Broadcast only after explicit deployment authorization. Do not deploy Base or Arbitrum as part of a QMS update.
+
+```sh
+forge script script/Deploy.s.sol:DeployQuantumSafe --rpc-url https://rpc.testnet.qms.finance
+# After authorization, repeat with --broadcast.
+```
+
+5. Record all eight addresses: EntryPoint, its SenderCreator, ECDSAValidator, HashBasedValidator, **HybridValidator**, AccountFactory, BasicPaymaster, and SampleAccount. Compare the QMS manifest with broadcast receipts. Restore unrelated L2 manifests if changed. Use `cast code <ADDRESS> --rpc-url https://rpc.testnet.qms.finance` for every address and require non-empty bytecode. Check factory/account/paymaster EntryPoint links, paymaster owner, account `VERSION = 2.0.0-quantum-safe`, and `SESSION_KEYS_VERSION = 1`. Bytecode presence does not establish explorer source verification; use Blockscout with exact compiler settings and constructor arguments separately.
+6. Retain the previous active QMS suite in the retired-generation catalog before replacing `CHAINS_CONFIG[19480].contracts`. Preserve every existing historical entry for **Move all funds**. Old accounts must use their original immutable EntryPoint. Update all eight active QMS fields, including the Hybrid default with its optional environment override, and the HashBasedValidator creation block. Leave Base/Arbitrum addresses and disabled flags unchanged.
+7. Fund separately only if the public balance covers deposit plus gas. Confirm the manifest lists live addresses, and check the new paymaster's owner and EntryPoint. Set `PAYMASTER_DEPOSIT` locally, simulate `script/FundPaymaster.s.sol:FundPaymaster` against the QMS RPC, then add `--broadcast` only when funding is authorized. Confirm `getDeposit()` increased. Funding does not enable sponsorship: defaults are allowlist-only, `sponsorAll=false`, `sponsorFactoryAccounts=false`, `maxOpCost=0.001` QMS, `maxSponsoredGas=1,200,000`, `maxCostPerAccount=0.002` QMS, and `maxOpsPerAccount=10`. Outer gas is still paid by the connected wallet. Leave retired deposits alone; the old withdrawal script targets historical addresses.
+8. Run `forge test` from `contracts/`, then `npm test`, `npm run build`, and `git diff --check` from the root. Current totals: **75 Foundry tests** (60 QuantumSafeTest + 15 SessionKeysTest) and **274 frontend tests across 32 suites**.
+9. Check localhost creation/readiness, native/ERC-20 sends, PQ/Hybrid signing, the 24-hour propose/execute/cancel switch flow, and replacement proposals restarting the delay. Verify mixed batches (UI 2-10 recipients; contract maximum 20 calls), one-leaf signing, and atomic rollback. Check Spending Key time/cap/recipient restrictions and native-only single-transfer enforcement, offline recovery, EIP-1271 view verification, passphrase/passkey unlock, backups carrying spent leaves, Pending UserOp Resend/Abandon, Receive QR, Address Book, three Settings tabs, and retired-v1 rescue through the original EntryPoint.
+
+Update the READMEs alongside confirmed deployment data. Review changes for simulated addresses, secrets, and unrelated-network edits before publishing.
+
+---
+
+## Archived v1 / Finding 5 checklist
+
+**Historical record only.** Everything below describes an earlier generation. Its all-three-chain commands, address lists, instant-switch QA assumptions, and instructions not to extend the migration catalog are superseded by the v2 procedure above. Do not use the archived commands as the current deployment runbook.
+
+### Original Finding 5 last-leaf + EIP-1271 notes
 
 Do these in order. Dry-run first (no `--broadcast`). You run the live commands. Do not git push until localhost tests pass.
 
