@@ -506,7 +506,7 @@ export default function ValidatorSwitchPage() {
               <>
             <h3>1. Select a security engine</h3>
             <p className="text-muted mt-0">You can switch at any time, with no downtime.</p>
-            <div className="stack-sm">
+            <div className="validator-engine-grid">
               <button type="button" id="card-mldsa" className={'option ' + (scheme === 'pq' ? 'selected' : '')} onClick={() => setScheme('pq')}>
                 {scheme === 'pq' && <motion.span layoutId="validator-sel" className="sel-ring" transition={SPRING} />}
                 <div className="option-head">
@@ -533,8 +533,9 @@ export default function ValidatorSwitchPage() {
 
               <button type="button" id="card-hybrid" className={'option ' + (scheme === 'hybrid' ? 'selected' : '')} disabled={!hybridEnabled} onClick={() => setScheme('hybrid')}>
                 {scheme === 'hybrid' && <motion.span layoutId="validator-sel" className="sel-ring" transition={SPRING} />}
-                <div className="option-head"><div><Badge>{hybridEnabled ? 'Both signatures required' : 'Available on v2 deploy'}</Badge>{activeValidator === 'hybrid' && <Badge tone="green">Active</Badge>}<h3 className="mt-8">Hybrid (ECDSA + WOTS)</h3></div><span className="radio" /></div>
+                <div className="option-head"><div><div className="row-wrap" style={{ gap: 6 }}><Badge>{hybridEnabled ? 'Both signatures required' : 'Available on v2 deploy'}</Badge>{activeValidator === 'hybrid' && <Badge tone="green">Active</Badge>}</div><h3 className="mt-8">Hybrid (ECDSA + WOTS)</h3></div><span className="radio" /></div>
                 <p className="text-muted mb-0">Every operation requires your connected owner wallet and one unused local Winternitz OTS leaf. Keep your encrypted seed backup.</p>
+                <div className="option-meta"><Badge>{innerFeeBadge}</Badge><Badge>Protection: both signatures</Badge></div>
               </button>
               <button type="button" id="card-ecdsa" className={'option ' + (scheme === 'ecdsa' ? 'selected' : '')} onClick={() => setScheme('ecdsa')}>
                 {scheme === 'ecdsa' && <motion.span layoutId="validator-sel" className="sel-ring" transition={SPRING} />}
@@ -555,6 +556,10 @@ export default function ValidatorSwitchPage() {
                 </div>
               </button>
 
+            </div>
+            <details className="disclosure mt-16">
+              <summary>Future security engines</summary>
+              <div className="disclosure-body">
               <button type="button" id="card-sphincs" className="option" disabled title="Coming soon">
                 <div className="option-head">
                   <div>
@@ -565,7 +570,8 @@ export default function ValidatorSwitchPage() {
                 </div>
                 <p className="text-muted mb-0">Stateless hash signatures for long-term cold storage. On the roadmap.</p>
               </button>
-            </div>
+              </div>
+            </details>
               </>
             )}
 

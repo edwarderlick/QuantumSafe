@@ -534,6 +534,30 @@ strong { font-weight: 600; }
 .option.selected .radio::after { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--pink); }
 .option-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
 
+.validator-engine-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.validator-engine-grid > .option {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  height: 100%;
+  padding: 18px;
+}
+.validator-engine-grid .option-head { width: 100%; gap: 10px; }
+.validator-engine-grid .option-head > div { flex: 1; min-width: 0; }
+.validator-engine-grid h3 { margin-bottom: 0; font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; }
+.validator-engine-grid p { margin-top: 0; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.validator-engine-grid .option-meta { margin-top: auto; padding-top: 4px; }
+.validator-engine-grid .badge { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+@media (max-width: 900px) {
+  .validator-engine-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* stepper */
 .stepper-wrap { margin-bottom: 28px; width: fit-content; max-width: 100%; }
 .stepper {
