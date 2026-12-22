@@ -11,6 +11,7 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const CreateAccountPage = lazy(() => import('./pages/CreateAccountPage'));
 const ValidatorSwitchPage = lazy(() => import('./pages/ValidatorSwitchPage'));
 const SendTransferPage = lazy(() => import('./pages/SendTransferPage'));
+const SwapPage = lazy(() => import('./pages/SwapPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const HistoryPage = lazy(() => import('./pages/HistoryPage'));
 
@@ -51,6 +52,7 @@ export default function App() {
               <Route path="/security" element={<ValidatorSwitchPage />} />
               <Route path="/send-transfer" element={<SendTransferPage />} />
               <Route path="/send" element={<SendTransferPage />} />
+              <Route path="/swap" element={<SwapPage />} />
               <Route path="/history" element={<HistoryPage />} />
               <Route path="/activity" element={<HistoryPage />} />
               <Route path="/settings" element={<SettingsPage />} />

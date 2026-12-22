@@ -1,5 +1,6 @@
 import { createReadCache } from '../utils/readCache.js';
-import { enrichChainUserOps } from '../utils/chainActivity.js';
+import { enrichChainUserOps, decodeNativeActivity } from '../utils/chainActivity.js';
+import { normalizeAccountCalls, encodeAccountCalls, decodeAccountCalls, preflightAccountCalls } from '../utils/accountCalls.js';
 import { hashEip1271Message, isEip1271Valid, assertMessageSignature, signAndSpendMessageLeaf } from '../utils/eip1271.js';
 import { recoverMessageAddress } from 'viem';
 import { accountUsesEntryPoint, assertAccountRoute } from '../utils/accountRouting.js';
@@ -54,7 +55,7 @@ import {
   gasReserveWei,
   readTokenBalance,
   simulateErc20Transfer,
-  listCustomTokens,
+  listWalletTokens,
   readTokenMeta,
   validateTokenSendFunds,
   parseTokenAmount,
@@ -1117,6 +1118,11 @@ export async function resubmitPendingUserOp({
   }
   const userOp = deserializeUserOp(pending.userOp);
   let batchCheck = null;
+  if (pending.action === 'contract calls') {
+    const calls = decodeAccountCalls(userOp.callData);
+    await assertContractCallsPrefund(userOp, calls, chainId, pending.entryPoint);
+    await preflightAccountCalls({ client: getPublicClient(chainId), accountAddress, entryPoint: pending.entryPoint, calls });
+  }
   if (pending.action === 'batch send') {
     batchCheck = await preflightBatchTransfer({ client: getPublicClient(chainId), accountAddress, entryPoint: pending.entryPoint, callData: userOp.callData });
     await assertBatchNativePrefund(userOp, chainId, pending.entryPoint);
@@ -1138,6 +1144,7 @@ export async function resubmitPendingUserOp({
   const batchUnconfirmed = batchCheck ? !(await verifyMinedBatchTokens(getPublicClient(chainId), batchCheck.checks, receipt.blockNumber)) : false;
   return {
     batch: pending.batch || null,
+    activity: pending.action === 'contract calls' ? decodeNativeActivity(userOp.callData, getChainConfig(chainId).symbol, { chainId, tokens: listWalletTokens(chainId, accountAddress) }) : null,
     batchUnconfirmed,
     txHash: hash,
     receipt,
@@ -2654,7 +2661,7 @@ export async function sendBatchTransfer({ walletClient, accountAddress, ownerAdd
   if (sessionKeyAddress) throw new Error('Session keys support single native transfers only.');
   await assertLiveSmartAccount({ ownerAddress, accountAddress, salt, chainId });
   const { client, addrs, cfg } = chainCtx(chainId);
-  const tokens = listCustomTokens(chainId, accountAddress);
+  const tokens = listWalletTokens(chainId, accountAddress);
   const legs = normalizeBatchRows(rows, { tokens, nativeSymbol: cfg.symbol, accountAddress });
   const totals = aggregateBatchTotals(legs);
   const tokenTotals = totals.filter((t) => t.tokenAddress);
@@ -2702,6 +2709,50 @@ export async function sendBatchTransfer({ walletClient, accountAddress, ownerAdd
   const batchUnconfirmed = !(await verifyMinedBatchTokens(client, checked.checks, receipt.blockNumber));
   return { txHash: hash, userOpHash: prepared.userOpHash, receipt, batch: metadata, batchUnconfirmed,
     actualGasUsed: Number(outcome.actualGasUsed || receipt.gasUsed), previousKeyUsed: prepared.previousKeyUsed };
+}
+
+async function assertContractCallsPrefund(userOp, calls, chainId, entryPoint) {
+  const client = getPublicClient(chainId);
+  const value = calls.reduce((sum, call) => sum + call.value, 0n);
+  const balance = await client.getBalance({ address: userOp.sender });
+  let missing = 0n;
+  if (!userOp.paymasterAndData || userOp.paymasterAndData === '0x') {
+    const deposit = await client.readContract({ address: entryPoint, abi: EntryPointABI, functionName: 'balanceOf', args: [userOp.sender] });
+    const required = userOpMaxCost(userOp);
+    missing = required > deposit ? required - deposit : 0n;
+  }
+  if (value + missing > balance) throw new Error('Add QMS for these calls and their gas fee. No new one-time signature was used.');
+}
+
+export async function executeAccountCalls({ walletClient, accountAddress, ownerAddress, calls, chainId = DEFAULT_CHAIN_ID, salt = 0n, usePaymaster = true, onBeforeEcdsaSign, sessionKeyAddress = null }) {
+  if (!walletClient) throw new Error('Connect your wallet first.');
+  if (sessionKeyAddress) throw new Error('Spending keys cannot authorize swaps or token approvals.');
+  await assertLiveSmartAccount({ ownerAddress, accountAddress, salt, chainId });
+  const { client, addrs, cfg } = chainCtx(chainId);
+  const plan = normalizeAccountCalls(calls), callData = encodeAccountCalls(plan);
+  const pending = readPendingUserOp(chainId, accountAddress);
+  if (pending && !pendingNonceUsed(pending.userOp?.nonce, await getNonceOrThrow(accountAddress, chainId)) && String(pending.userOp?.callData).toLowerCase() !== callData.toLowerCase()) throw new Error('Resolve or abandon the pending signed operation first. No new one-time signature was used.');
+  const validator = await getActiveValidator(accountAddress, chainId);
+  const isPq = usesWots(detectValidatorMode(validator, addrs));
+  const estimated = await client.estimateGas({ account: addrs.entryPoint, to: accountAddress, data: callData });
+  const callGasLimit = estimated * 12n / 10n + 30000n;
+  if (callGasLimit > 3000000n) throw new Error('These calls exceed the gas limit. Try a smaller operation.');
+  let checked = false;
+  const beforeSign = async (userOp) => {
+    await assertContractCallsPrefund(userOp, plan, chainId, addrs.entryPoint);
+    await preflightAccountCalls({ client, accountAddress, entryPoint: addrs.entryPoint, calls: plan });
+    checked = true;
+  };
+  const prepared = await prepareAndSignUserOp({ walletClient, accountAddress, ownerAddress, isPq, callData,
+    callGasLimit, verificationGasLimit: isPq ? PQ_VERIFICATION_GAS : ECDSA_VERIFICATION_GAS,
+    preVerificationGas: 60000n + BigInt((callData.length - 2) / 2 + (isPq ? 2401 : 65)) * 16n,
+    paymasterAndData: usePaymaster ? addrs.basicPaymaster : '0x', chainId, actionName: 'contract calls',
+    onBeforeEcdsaSign, onBeforeSign: beforeSign, skipPaymasterCheck: !usePaymaster });
+  if (!checked) await beforeSign(prepared.userOp);
+  const { hash, receipt, outcome } = await submitSignedUserOp({ walletClient, userOp: prepared.userOp, userOpHash: prepared.userOpHash,
+    ownerAddress, chainId, entryPoint: prepared.entryPoint, accountAddress, reusedPending: prepared.reusedPending });
+  return { txHash: hash, userOpHash: prepared.userOpHash, receipt, actualGasUsed: Number(outcome.actualGasUsed || receipt.gasUsed),
+    activity: decodeNativeActivity(callData, cfg.symbol, { chainId, tokens: listWalletTokens(chainId, accountAddress) }) || { type: 'userop', title: 'Executed contract calls' } };
 }
 
 async function resolveRetiredContracts(accountAddress, chainId = DEFAULT_CHAIN_ID) {
@@ -3848,7 +3899,7 @@ async function fetchExplorerActivity({ accountAddress, chainId, addrs, cfg }) {
     }
   }
 
-  return mergeActivity([], await enrichChainUserOps({ items, client: chainCtx(chainId).client, entryPoint: addrs.entryPoint, symbol: cfg.symbol }));
+  return mergeActivity([], await enrichChainUserOps({ items, client: chainCtx(chainId).client, entryPoint: addrs.entryPoint, symbol: cfg.symbol, tokens: listWalletTokens(chainId, accountAddress) }));
 }
 
 function rpcLogChunk(chainId) {
@@ -3968,7 +4019,7 @@ export async function fetchAccountUserOps({
     };
   });
 
-  const enriched = await enrichChainUserOps({ items, client, entryPoint: addrs.entryPoint, symbol: cfg.symbol });
+  const enriched = await enrichChainUserOps({ items, client, entryPoint: addrs.entryPoint, symbol: cfg.symbol, tokens: listWalletTokens(chainId, accountAddress) });
   return { items: enriched, scannedFrom: start, scannedTo: latest, source: 'rpc' };
 }
 

@@ -1,5 +1,7 @@
 import { mustCreateFirst } from '../utils/walletGates.js';
 import BatchTransferForm from '../components/BatchTransferForm';
+import SwapTokenPicker from '../components/SwapTokenPicker';
+import TransactionTokenFlow from '../components/TransactionTokenFlow';
 import { sessionEligibility, activeSpendingKeys } from '../utils/sessionKeys';
 import SpendingKeySelector from '../components/SpendingKeySelector';
 import { usesWots, validatorLabel } from '../utils/hybridValidator.js';
@@ -473,6 +475,7 @@ export default function SendTransferPage() {
         recipient: normalizedRecipient,
         ticker,
         isErc20,
+        token: { address: isErc20 ? selectedToken.address : 'native', symbol: ticker },
         unconfirmed: !!result.tokenBalanceUnchanged,
         expended: result.sessionKeyUsed ? 'Session key used - no PQ leaf consumed' : isPq
           ? 'Leaf consumed — ' + Math.max(0, sigsBefore - 1) + ' signatures remaining in Batch #' + keyBatch
@@ -664,19 +667,14 @@ export default function SendTransferPage() {
               <div className="card">
                 <div className="field">
                   <label className="field-label" htmlFor="send-asset-select">Asset</label>
-                  <select
+                  <SwapTokenPicker
                     id="send-asset-select"
-                    className="input"
-                    value={assetId}
-                    onChange={(e) => selectAsset(e.target.value)}
-                  >
-                    <option value={NATIVE_ASSET_ID}>{symbol} · native</option>
-                    {tokenRows.map((t) => (
-                      <option key={t.address} value={t.address}>
-                        {t.symbol} · {formatTokenAmount(t.balance, t.decimals)} available
-                      </option>
-                    ))}
-                  </select>
+                    label="Send asset"
+                    token={selectedToken || (assetId === NATIVE_ASSET_ID ? { address: 'native', symbol, decimals: 18 } : null)}
+                    assets={[{ address: 'native', symbol, name: 'Native token', decimals: 18, balance: wallet.smartAccountBalanceWei ?? 0n }, ...tokenRows]}
+                    disabled={sending || batchBusy}
+                    onChange={selectAsset}
+                  />
                   <span className="field-help">
                     {isErc20
                       ? `Balance ${formatTokenAmount(tokenBalanceWei, tokenDecimals)} ${ticker}. Ready to send.`
@@ -1005,6 +1003,7 @@ export default function SendTransferPage() {
         {receipt && (
           <>
               <div className="center">
+                <TransactionTokenFlow tokens={[receipt.token]} />
                 <h2 id="receipt-title" style={{ fontSize: 28, margin: 0 }}>
                   {receipt.unconfirmed ? 'Unconfirmed token send' : 'Sent!'}
                 </h2>

@@ -1,6 +1,7 @@
 import Eip1271Card from '../components/Eip1271Card';
 import PasskeyVaultControls from '../components/PasskeyVaultControls';
 import SessionKeysCard from '../components/SessionKeysCard';
+import TokenApprovalsCard from '../components/TokenApprovalsCard';
 import { usesWots, validatorLabel } from '../utils/hybridValidator.js';
 import { keyHealthAction, mustCreateSecurityAccount } from '../utils/securityUi.js';
 import React, { useEffect, useRef, useState } from 'react';
@@ -1001,6 +1002,7 @@ export default function SettingsPage() {
           <section id="settings-panel-permissions" className="settings-panel" role="tabpanel" aria-labelledby="settings-tab-permissions" data-settings-tab="permissions" hidden={settingsTab !== 'permissions'} tabIndex={0}>
           <div className="settings-card-grid">
             <SessionKeysCard />
+            <TokenApprovalsCard />
           <div className="card" id="pq-recovery">
             <div className="card-title">
               <h3>Emergency recovery</h3>

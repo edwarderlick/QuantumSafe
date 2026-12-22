@@ -9,6 +9,9 @@ import { humanizeUserError } from '../utils/userErrors';
 import { loadActivity, activityTitle, relativeTime } from '../utils/activityLog';
 import { getExplorerTxUrl, getExplorerAddressUrl } from '../contracts/addresses';
 import { getPublicClient } from '../contracts/accountService';
+import { formatUnits } from 'viem';
+import { SwapTokenLogo } from '../components/SwapTokenPicker';
+import { fetchQwapUsdPrices, isQwapSupportedChain } from '../utils/qwap';
 import ReceiveModal from '../components/ReceiveModal';
 import PendingUserOpBanner from '../components/PendingUserOpBanner';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -66,6 +69,20 @@ export default function DashboardPage() {
   const [addBusy, setAddBusy] = useState(false);
   const [addError, setAddError] = useState(null);
   const [tokenTick, setTokenTick] = useState(0);
+  const [usdPrices, setUsdPrices] = useState({});
+  useEffect(() => {
+    let alive = true;
+    setUsdPrices({});
+    const refresh = () => fetchQwapUsdPrices(getPublicClient(chainConfig.chainId), chainConfig.chainId).then((prices) => { if (alive) setUsdPrices(prices); });
+    refresh();
+    const timer = setInterval(refresh, 60000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [chainConfig.chainId]);
+  const usdEstimate = (amount, decimals, address) => {
+    const price = usdPrices[address.toLowerCase()];
+    const value = Number(formatUnits(amount ?? 0n, decimals)) * price;
+    return price != null && Number.isFinite(value) ? `~$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : null;
+  };
 
   const isPq = usesWots(activeValidator);
   const sigPct = Math.max(0, Math.min(100, (Number(signaturesLeft) / 16) * 100));
@@ -250,8 +267,9 @@ export default function DashboardPage() {
                   Wallet (owner) balance: <strong>{isConnected ? balance || <Skeleton w={90} h={14} /> : '—'}</strong>. Transfers are paid from the smart
                   account, so fund it first if it's empty.
                 </p>
-                <div className="row-wrap mt-24">
+                <div className="row-wrap wallet-action-row mt-24">
                   <Button icon="send" id="btn-send" onClick={() => (isConnected ? navigate(mustCreate ? '/create-account' : '/send-transfer') : openModal())}>Send</Button>
+                  <Button variant="secondary" icon="swap" id="btn-swap" disabled={!isQwapSupportedChain(chainConfig.chainId)} onClick={() => isConnected ? navigate(mustCreate ? '/create-account' : '/swap') : openModal()}>Swap</Button>
                   <Button
                     variant="secondary"
                     icon="qr"
@@ -294,12 +312,15 @@ export default function DashboardPage() {
                 </div>
                 <ul className="token-list">
                   <li className="token-row">
-                    <div className="token-row-copy">
-                      <strong>{symbol}</strong>
-                      <span className="text-muted">Native · {chainName}</span>
+                    <div className="asset-row-identity">
+                      <SwapTokenLogo token={{ address: 'native', symbol }} />
+                      <div className="token-row-copy"><strong>{symbol}</strong>
+                      <span className="text-muted">Native · {chainName}</span></div>
                     </div>
                     <div className="token-row-meta">
                       <span className="token-bal">{formatBalance(balanceAmt, symbol)}</span>
+                      {usdEstimate(wallet.smartAccountBalanceWei, 18, 'native') && <span className="token-usd">{usdEstimate(wallet.smartAccountBalanceWei, 18, 'native')}</span>}
+                      {isQwapSupportedChain(chainConfig.chainId) && <Button size="sm" variant="secondary" onClick={() => navigate(mustCreate ? '/create-account' : '/swap?from=native')}>Swap</Button>}
                       <Button
                         size="sm"
                         variant="outline"
@@ -312,13 +333,15 @@ export default function DashboardPage() {
                   </li>
                   {tokenRows.map((t) => (
                     <li key={t.address} className="token-row">
-                      <div className="token-row-copy">
-                        <strong>{t.symbol}</strong>{' '}
-                        <Badge tone="amber">Custom token</Badge>
-                        <span className="text-muted">{t.name || 'ERC-20'} · <AddressCopy value={t.address} /></span>
+                      <div className="asset-row-identity">
+                        <SwapTokenLogo token={t} />
+                        <div className="token-row-copy"><strong>{t.symbol}</strong>{' '}
+                        <Badge tone={t.builtIn ? 'violet' : 'amber'}>{t.builtIn ? 'QWAP test token' : 'Custom token'}</Badge>
+                        <span className="text-muted">{t.name || 'ERC-20'} · <AddressCopy value={t.address} /></span></div>
                       </div>
                       <div className="token-row-meta">
                         <span className="token-bal">{formatTokenAmount(t.balance, t.decimals)} {t.symbol}</span>
+                        {usdEstimate(t.balance, t.decimals, t.address) && <span className="token-usd">{usdEstimate(t.balance, t.decimals, t.address)}</span>}
                         <Button
                           size="sm"
                           variant="outline"
@@ -327,7 +350,8 @@ export default function DashboardPage() {
                         >
                           Send
                         </Button>
-                        <button
+                        {isQwapSupportedChain(chainConfig.chainId) && <Button size="sm" variant="secondary" onClick={() => navigate(`/swap?from=${t.address}`)}>Swap</Button>}
+                        {!t.builtIn && <button
                           type="button"
                           className="link-btn text-sm"
                           onClick={() => {
@@ -336,7 +360,7 @@ export default function DashboardPage() {
                           }}
                         >
                           Remove
-                        </button>
+                        </button>}
                       </div>
                     </li>
                   ))}

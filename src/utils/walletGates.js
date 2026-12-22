@@ -4,6 +4,7 @@ import { usesWots } from './hybridValidator.js';
 export const LIVE_ACCOUNT_PATHS = new Set([
   '/send-transfer',
   '/send',
+  '/swap',
   '/validator-switch',
   '/switch-validator',
   '/security',

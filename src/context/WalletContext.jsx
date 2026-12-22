@@ -2,6 +2,8 @@ import BackupFilenameDialog from '../components/BackupFilenameDialog';
 import { signAccountMessage, verifyAccountMessage } from '../contracts/accountService.js';
 import { enrollPasskey, readPasskeyEntry, unlockWithPasskey } from '../crypto/passkeyVault.js';
 import { sendBatchTransfer } from '../contracts/accountService.js';
+import { executeAccountCalls } from '../contracts/accountService.js';
+import { QWAP_APPROVAL_ABI, isQwapSupportedChain } from '../utils/qwap.js';
 import { createLocalSessionKey, clearLocalSessionKey, validateSessionPolicy } from '../utils/sessionKeys.js';
 import { skipSigningExplanation } from '../utils/signingPreferences.js';
 import { fetchSessionKeysSnapshot, getSessionKeysSupport, manageSessionKey } from '../contracts/accountService.js';
@@ -16,7 +18,7 @@ import {
   useBalance,
   useWalletClient,
 } from 'wagmi';
-import { formatEther } from 'viem';
+import { formatEther, encodeFunctionData, getAddress } from 'viem';
 import {
   DEFAULT_CHAIN_ID,
   QMS_CHAIN_ID,
@@ -2454,6 +2456,29 @@ export function WalletProvider({ children }) {
     }
   };
 
+  const executeAccountCallsAction = async ({ calls, usePaymaster = true, sessionKeyAddress = null }) => {
+    if (sessionKeyAddress) throw new Error('Use your primary key for swaps and approvals.');
+    requireLiveAccount();
+    if (usesWots(activeValidator)) await ensureWotsPrepared('sign');
+    setIsActionLoading(true); setLastError('');
+    try {
+      const result = await executeAccountCalls({ walletClient, accountAddress: smartAccountAddress, ownerAddress: address,
+        calls, chainId: activeChainId, salt: accountSalt, usePaymaster: usePaymaster && sponsorSendsEnabled, onBeforeEcdsaSign: promptEcdsaSignExplain });
+      setLastTxHash(result.txHash); setLastUserOpHash(result.userOpHash);
+      logActivity({ ...result.activity, txHash: result.txHash, userOpHash: result.userOpHash });
+      consumeSignature(); refetchBalance?.(); refetchSmartBalance?.();
+      return result;
+    } catch (err) {
+      if (!isCanceledByUser(err)) setLastError(err?.shortMessage || err?.message || 'Contract action failed');
+      throw err;
+    } finally { setIsActionLoading(false); refreshWotsBudget(); refreshPendingUserOp(); }
+  };
+  const revokeTokenApprovalAction = async ({ tokenAddress, spender }) => {
+    if (!isQwapSupportedChain(activeChainId)) throw new Error('Token approvals are available on QMS Testnet only.');
+    return executeAccountCallsAction({ calls: [{ to: getAddress(tokenAddress), value: 0n,
+      data: encodeFunctionData({ abi: QWAP_APPROVAL_ABI, functionName: 'approve', args: [getAddress(spender), 0n] }) }] });
+  };
+
   const resendPendingUserOpAction = async () => {
     requireLiveAccount();
     setIsActionLoading(true);
@@ -2470,7 +2495,8 @@ export function WalletProvider({ children }) {
       if (result?.txHash) {
         const sendSymbol = result.tokenSymbol || nativeSymbol;
         logActivity({
-          type: result.batch ? 'batch' : 'send',
+          type: result.activity?.type || (result.batch ? 'batch' : 'send'),
+          note: result.activity?.note || '',
           batch: result.batch || null,
           unconfirmed: !!result.batchUnconfirmed,
           success: !result.batchUnconfirmed,
@@ -2480,9 +2506,9 @@ export function WalletProvider({ children }) {
           to: result.recipientAddress || '',
           symbol: sendSymbol,
           tokenAddress: result.tokenAddress || '',
-          title: result.batch ? (result.batchUnconfirmed ? 'Batch token movements unconfirmed' : 'Batch sent to ' + result.batch.rows.length + ' recipients') : result.amountQms
+          title: result.activity?.title || (result.batch ? (result.batchUnconfirmed ? 'Batch token movements unconfirmed' : 'Batch sent to ' + result.batch.rows.length + ' recipients') : result.amountQms
             ? `Sent ${result.amountQms} ${sendSymbol}`
-            : 'Resent signed UserOp',
+            : 'Resent signed UserOp'),
         });
       }
       refetchBalance?.();
@@ -2529,6 +2555,7 @@ export function WalletProvider({ children }) {
     setSponsorSendsEnabled,
     enablePasskeyUnlockAction, signAccountMessageAction, verifyAccountMessageAction,
     sendBatchTransferAction,
+    executeAccountCallsAction, revokeTokenApprovalAction,
     createSessionKeyAction, revokeSessionKeyAction, clearSessionKeyLocallyAction, refreshSessionKeysAction,
     consumeSignature,
     reseedKeyAction,
@@ -2650,6 +2677,8 @@ export function WalletProvider({ children }) {
       refreshSessionKeysAction: call('refreshSessionKeysAction'),
       sendTransferAction: call('sendTransferAction'),
       sendBatchTransferAction: call('sendBatchTransferAction'),
+      executeAccountCallsAction: call('executeAccountCallsAction'),
+      revokeTokenApprovalAction: call('revokeTokenApprovalAction'),
       resendPendingUserOpAction: call('resendPendingUserOpAction'),
       abandonPendingUserOpAction: call('abandonPendingUserOpAction'),
       pendingUserOp: scopedPendingUserOp,

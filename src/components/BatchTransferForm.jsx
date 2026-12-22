@@ -4,6 +4,8 @@ import { useWallet } from '../context/WalletContext';
 import { AddressCopy, Alert, Badge, Button, ErrorDetails } from './ui';
 import ConfirmDialog from './ConfirmDialog';
 import ActionTxModal from './ActionTxModal';
+import SwapTokenPicker from './SwapTokenPicker';
+import TransactionTokenFlow from './TransactionTokenFlow';
 import { useTxStages } from '../motion';
 import { usesWots } from '../utils/hybridValidator';
 import { normalizeBatchRow, normalizeBatchRows, aggregateBatchTotals, validateBatchBalances, pqBatchSavings, batchMetadata } from '../utils/batchTransfer';
@@ -99,10 +101,10 @@ export default function BatchTransferForm({ active, tokens = [], contacts = [], 
                   {saved && <Badge tone="green">Saved contact: {saved.name}</Badge>}
                   {lookalike && <Alert tone="warn" title="This address looks like a saved contact">It matches the first and last characters of <strong>{lookalike.name}</strong> (<AddressCopy value={lookalike.address} />) but is a different address. Check the middle characters before sending.</Alert>}
                   <div className="grid grid-2 mt-12">
-                    <label>Asset<select className="input" disabled={busy} value={row.assetId} onChange={(event) => update(row.id, { assetId: event.target.value, amount: '' })}>
-                      <option value={NATIVE_ASSET_ID}>{nativeSymbol} (native)</option>
-                      {tokens.map((token) => <option key={token.address} value={token.address}>{token.symbol} · {token.address}</option>)}
-                    </select></label>
+                    <div className="batch-asset-field"><label htmlFor={`batch-asset-${row.id}`}>Asset</label><SwapTokenPicker id={`batch-asset-${row.id}`} label={`Recipient ${index + 1} asset`} disabled={busy}
+                      token={row.assetId === NATIVE_ASSET_ID ? { address: 'native', symbol: nativeSymbol, decimals: 18 } : tokens.find((token) => token.address.toLowerCase() === row.assetId.toLowerCase())}
+                      assets={[{ address: 'native', symbol: nativeSymbol, name: 'Native token', decimals: 18, balance: smartAccountBalanceWei ?? 0n }, ...tokens]}
+                      onChange={(assetId) => update(row.id, { assetId, amount: '' })} /></div>
                     <label>Amount<input className="input" disabled={busy} value={row.amount} inputMode="decimal" autoComplete="off" placeholder="0.00" onChange={(event) => update(row.id, { amount: event.target.value })} /></label>
                   </div>
                   {(row.recipient || row.amount) && parsed[index].error && <p className="text-red text-sm">{parsed[index].error}</p>}
@@ -136,6 +138,7 @@ export default function BatchTransferForm({ active, tokens = [], contacts = [], 
         pendingTitle="Sending batch" pendingNote="Checking the ordered batch and signing one UserOperation." walletCue="Approve any primary-signature prompt, then approve handleOps in your wallet."
         steps={[{ label: 'Checking and signing batch', sub: 'Preflight before a new PQ leaf is revealed' }, { label: 'Submitting one UserOp', sub: 'Approve handleOps in your wallet' }, { label: 'Confirming all transfers', sub: 'Waiting for the receipt' }]}
         successTitle={modal.result?.batchUnconfirmed ? 'Batch token movements unconfirmed' : 'Batch sent'}
+        successVisual={<TransactionTokenFlow tokens={(modal.batch?.totals || []).map((total) => ({ address: total.tokenAddress || 'native', symbol: total.symbol }))} />}
         note={modal.result?.batchUnconfirmed ? 'The UserOp mined, but token movements could not be verified. Check the receipt before retrying.' : ''}
         rows={(modal.batch?.rows || []).map((row, i) => ({ label: `Recipient ${i + 1}`, value: `${row.amount} ${row.symbol} to ${row.recipient}` }))}
         txHash={modal.result?.txHash} userOpHash={modal.result?.userOpHash} onClose={() => setModal({ open: false, status: 'idle' })} />

@@ -59,6 +59,7 @@ function getMenus(cfg) {
         { t: 'Connect wallet', d: 'MetaMask, Rabby, WalletConnect, Coinbase.', to: '/connect-wallet', mark: 'wallet' },
         { t: 'Create account', d: `Deploy an ERC-4337 smart account on ${cfg.shortName}.`, to: '/create-account', mark: 'plus' },
         { t: 'Send', d: 'One Winternitz OTS key, one transfer.', to: '/send-transfer', mark: 'send' },
+        { t: 'Swap', d: 'Trade tokens or wrap QMS with QWAP.', to: '/swap', mark: 'layers' },
         { t: 'Activity', d: 'Sends, deposits, and UserOps from this smart account.', to: '/history', mark: 'clock' },
         { t: 'Turn on Winternitz OTS', d: 'ECDSA or Winternitz OTS. Same address either way.', to: '/validator-switch', mark: 'shield' },
         { t: 'Keys & settings', d: 'Batches, owner wallet, reseed.', to: '/settings', mark: 'gear' },
@@ -662,6 +663,7 @@ export function Footer() {
           <button type="button" onClick={() => navigate('/dashboard')}>Dashboard</button>
           <button type="button" onClick={() => navigate('/create-account')}>Create account</button>
           <button type="button" onClick={() => navigate(gate('/send-transfer'))}>Send</button>
+          <button type="button" onClick={() => navigate(gate('/swap'))}>Swap</button>
           <button type="button" onClick={() => navigate('/history')}>Activity</button>
           <button type="button" onClick={() => navigate('/settings')}>Settings</button>
         </div>

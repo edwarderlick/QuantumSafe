@@ -21,6 +21,7 @@ export default function ActionTxModal({
   id,
   successTitle = 'Confirmed!',
   successSubtitle = '',
+  successVisual = null,
   rows = [],
   txHash = '',
   userOpHash = '',
@@ -50,6 +51,7 @@ export default function ActionTxModal({
       {status === 'success' ? (
         <>
           <div className="center">
+            {successVisual}
             <h2 id={titleId} style={{ fontSize: 26, margin: '4px 0 6px' }}>
               {successTitle}
             </h2>

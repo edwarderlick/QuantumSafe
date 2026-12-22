@@ -3,6 +3,7 @@
  * Tokens are stored in localStorage, scoped by chainId and smart account address.
  */
 
+import { QWAP_TOKENS, isQwapSupportedChain } from './qwapConfig.js';
 import {
   encodeFunctionData,
   formatUnits,
@@ -133,6 +134,13 @@ function writeList(chainId, items, account) {
 export function listCustomTokens(chainId, account) {
   if (!tokenStoreKey(chainId, account)) return [];
   return readList(chainId, account).filter((t) => t && t.address);
+}
+
+// Keep custom-registry APIs/backups unchanged; wallet views add built-ins.
+export function listWalletTokens(chainId, account) {
+  const tokens = new Map(listCustomTokens(chainId, account).map((token) => [token.address.toLowerCase(), token]));
+  if (isQwapSupportedChain(chainId)) for (const token of QWAP_TOKENS) tokens.set(token.address.toLowerCase(), token);
+  return [...tokens.values()];
 }
 
 export function findCustomToken(chainId, address, account) {
@@ -533,7 +541,7 @@ export async function fetchCustomTokenBalances(client, chainId, accountAddress) 
   if (!accountAddress || !isAddress(accountAddress, { strict: false })) {
     return [];
   }
-  const tokens = listCustomTokens(chainId, accountAddress);
+  const tokens = listWalletTokens(chainId, accountAddress);
   const rows = await Promise.all(
     tokens.map(async (t) => ({
       ...t,
