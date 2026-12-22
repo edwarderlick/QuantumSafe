@@ -203,7 +203,9 @@ export default function SendTransferPage() {
       amountParsed = false;
     }
   }
-  const sessionCheckFor = (session) => sessionEligibility({ session, account: wallet.smartAccountAddress, recipient: recTrim, value: amountWei, now: sessionNow, isNative: !isErc20 });
+  // Fee estimates are denominated in wei; display-only gasUnits are not a fee.
+  const sessionGasCost = isPaymasterActive ? 0n : (currentGasInfo?.gasCost ?? 0n);
+  const sessionCheckFor = (session) => sessionEligibility({ session, account: wallet.smartAccountAddress, recipient: recTrim, value: amountWei, gasCost: sessionGasCost, now: sessionNow, isNative: !isErc20 });
   const availableSessions = wallet.sessionKeysSupported ? activeSpendingKeys(wallet.sessionKeys, sessionNow) : [];
   useEffect(() => {
     if (useSession && (!wallet.sessionKeysSupported || !activeSpendingKeys(wallet.sessionKeys, sessionNow).some((key) => key.keyAddress.toLowerCase() === sessionChoice.toLowerCase()))) {
@@ -862,7 +864,7 @@ export default function SendTransferPage() {
                       ) : null}
                     </span>
                   </div>
-                  {useSession && !sessionReady && <Alert tone="warn">This spending key does not match the transfer. Check its limits and recipient, or choose Primary key.</Alert>}
+                  {useSession && !sessionReady && (recTrim || amount) && <Alert tone="warn">{sessionCheckFor(selectedSession).reason || 'This spending key does not match the transfer. Check its limits and recipient, or choose Primary key.'}</Alert>}
                   <div className="kv-row"><span>Signed with</span><span id="summary-validator">{useSession ? 'Session key (scoped native)' : isPq ? validatorLabel(activeValidator) : 'ECDSA (classic)'}</span></div>
                   <details className="disclosure send-fee-details"><summary>Fee details</summary>
                   <div className="kv-row"><span>Computation gas</span><span id="summary-gas-cost">{currentGasInfo.gasUnits} gas ({innerFeeLabel})</span></div>

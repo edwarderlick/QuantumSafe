@@ -360,7 +360,20 @@ export function humanizeUserError(err) {
       raw,
     };
   }
-  if (err?.isUserOpReverted || hit(/userop inner call failed|inner call failed|execution reverted|aa13|aa21|aa23|aa24|aa25/i)) {
+  const serverStatuses = [err?.status, err?.statusCode, err?.response?.status, err?.cause?.status, err?.cause?.statusCode];
+  if (err?.cause?.code === 'SERVER_ERROR' || serverStatuses.some((status) => [500, 502, 503, 504].includes(Number(status))) ||
+      hit(/\bSERVER_ERROR\b|temporary internal error|internal server error|could not coalesce error|bad gateway|service unavailable|gateway timeout|\b(?:http(?:\/[\d.]+)?(?:\s+status)?|status(?:\s*code)?)\s*["']?\s*[:=]?\s*(?:500|502|503|504)\b/i)) {
+    return {
+      title: 'Network temporarily unavailable',
+      message: 'The QMS RPC node returned a temporary error.',
+      next: 'Wait a few seconds and try again.',
+      raw,
+    };
+  }
+  if (hit(/\bnonce (?:is )?too (?:low|high)\b|\binvalid nonce\b|\bnonce (?:has )?already (?:been )?used\b|\balready known\b|\breplacement transaction underpriced\b|\baa25\b|\bNONCE_EXPIRED\b|\bREPLACEMENT_UNDERPRICED\b/i)) {
+    return { title: 'This request is out of date', message: 'A nonce was already used or the account changed.', next: 'Refresh the page and try once more.', raw };
+  }
+  if (err?.isUserOpReverted || hit(/userop inner call failed|inner call failed|execution reverted|aa13|aa21|aa23|aa24/i)) {
     return {
       title: 'This request did not go through',
       message: 'The network saw the UserOperation, but the inner call was reversed.',
@@ -383,9 +396,6 @@ export function humanizeUserError(err) {
       next: 'Lower the amount, use Max, or deposit more, then try again.',
       raw,
     };
-  }
-  if (hit(/nonce/i)) {
-    return { title: 'This request is out of date', message: 'A nonce was already used or the account changed.', next: 'Refresh the page and try once more.', raw };
   }
   if (code === 'FALLBACK_ACCOUNT' || code === 'INFRA_MISSING' || hit(/guessed fallback|factory was offline/i)) {
     return {

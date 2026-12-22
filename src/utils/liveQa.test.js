@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { encodeFunctionData, parseEther } from 'viem';
 import { EntryPointABI, QuantumSafeAccountABI } from '../contracts/abis.js';
 import { decodeNativeActivity, decodeUserOpActivity, enrichChainUserOps } from './chainActivity.js';
-import { activeSpendingKeys, ZERO_ADDRESS } from './sessionKeys.js';
+import { activeSpendingKeys, sessionEligibility, ZERO_ADDRESS } from './sessionKeys.js';
 import { activityStats, mergeActivity, normalizeActivity, ACTIVITY_TYPES } from './activityLog.js';
 import { createReadCache } from './readCache.js';
 import { rememberSigningExplanation, skipSigningExplanation } from './signingPreferences.js';
@@ -31,6 +31,15 @@ const key = { keyAddress: '0x1111111111111111111111111111111111111111', active: 
 const render = (props = {}) => renderToStaticMarkup(React.createElement(SpendingKeySelector, { keys: [key], value: '', symbol: 'QMS', onChange() {}, ...props }));
 
 describe('live QA spending-key selector', () => {
+  it('includes the upcoming gas fee in the remaining spending budget', () => {
+    const session = { ...key, maxTotal: parseEther('0.03') };
+    const transfer = { session, account: '0x2222222222222222222222222222222222222222', recipient: '0x3333333333333333333333333333333333333333', value: parseEther('0.01'), now: 150 };
+    assert.equal(sessionEligibility(transfer).eligible, true);
+    assert.equal(sessionEligibility({ ...transfer, gasCost: parseEther('0.005') }).eligible, true);
+    const check = sessionEligibility({ ...transfer, gasCost: parseEther('0.005') + 1n });
+    assert.equal(check.eligible, false);
+    assert.match(check.reason, /fees.*remaining total limit/);
+  });
   it('shows active keys before an amount or recipient exists', () => {
     assert.equal(activeSpendingKeys([key], 150).length, 1);
     assert.match(render(), /Primary key/);
@@ -95,6 +104,28 @@ describe('chain-synced native transfer activity', () => {
   const transaction = (ops) => ({ to: entryPoint, input: encodeFunctionData({ abi: EntryPointABI, functionName: 'handleOps', args: [ops, recipient] }) });
   const event = (patch = {}) => ({ id: txHash, txHash, userOpHash: opHash, account, nonce: '0', success: true, source: 'chain', type: 'userop', ...patch });
   const sync = (items, tx) => enrichChainUserOps({ items, client: { getTransaction: async () => tx }, entryPoint, symbol: 'QMS' });
+
+  it('decodes spending-key authorization as Security activity without transfer volume', () => {
+    const callData = encodeFunctionData({ abi: QuantumSafeAccountABI, functionName: 'addSessionKey', args: [recipient, 100, 200, parseEther('0.01'), parseEther('0.05'), ZERO_ADDRESS] });
+    const item = decodeUserOpActivity(event(), transaction([operation(callData)]), entryPoint, 'QMS');
+    assert.equal(item.type, 'session');
+    assert.equal(item.title, 'Authorized spending key');
+    assert.ok(item.note.includes(recipient));
+    assert.equal(ACTIVITY_TYPES[item.type].group, 'security');
+    assert.equal(activityStats([item]).sends, 0);
+    assert.equal(activityStats([item]).volume, 0);
+  });
+
+  it('decodes spending-key revocation without changing send or batch counters', () => {
+    const callData = encodeFunctionData({ abi: QuantumSafeAccountABI, functionName: 'revokeSessionKey', args: [recipient] });
+    const item = decodeUserOpActivity(event(), transaction([operation(callData)]), entryPoint, 'QMS');
+    assert.equal(item.type, 'session');
+    assert.equal(item.title, 'Revoked spending key');
+    assert.ok(item.note.includes(recipient));
+    const sent = { type: 'send', amount: '0.1', success: true };
+    assert.equal(activityStats([sent, item]).sends, 1);
+    assert.equal(activityStats([sent, item]).volume, 0.1);
+  });
 
   it('counts a native execute synced without local storage and preserves exact wei precision', async () => {
     const items = mergeActivity([], await sync([event()], transaction([operation(call(recipient, '1.000000000000000001'))])));

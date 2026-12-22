@@ -3,6 +3,39 @@ import { describe, it } from 'node:test';
 import { humanizeUserError } from './userErrors.js';
 
 describe('humanizeUserError', () => {
+  it('reports temporary RPC errors ahead of nonce fields in raw request payloads', () => {
+    const payload = JSON.stringify({ method: 'eth_sendTransaction', params: [{ nonce: '0x5', value: '0x500' }] });
+    for (const error of [
+      { code: 'SERVER_ERROR', message: `HTTP 500: Temporary internal error. Request: ${payload}` },
+      { message: `Temporary internal error. Request: ${payload}` },
+      { message: `Internal Server Error. Request: ${payload}` },
+      { message: `could not coalesce error. Request: ${payload}` },
+      { cause: { code: 'SERVER_ERROR' }, message: `Request failed. ${payload}` },
+      ...[500, 502, 503, 504].flatMap((status) => [
+        { message: `HTTP ${status}. Request: ${payload}` },
+        { status, message: `Request failed. ${payload}` },
+        { message: `Request failed. ${payload}`, details: JSON.stringify({ statusCode: status }) },
+      ]),
+    ]) {
+      const info = humanizeUserError(error);
+      assert.equal(info.title, 'Network temporarily unavailable');
+      assert.match(info.message, /QMS RPC node.*temporary error/);
+      assert.match(info.next, /few seconds/);
+    }
+  });
+
+  it('keeps real nonce and replacement errors classified as stale requests', () => {
+    for (const message of ['nonce too low', 'invalid nonce', 'already known', 'replacement transaction underpriced', 'AA25 invalid account nonce', 'execution reverted: AA25']) {
+      assert.equal(humanizeUserError(new Error(message)).title, 'This request is out of date');
+    }
+  });
+
+  it('does not infer a nonce error merely from transaction request fields', () => {
+    const info = humanizeUserError(new Error('Unknown request failure: {"nonce":"0x0","value":"0x500"}'));
+    assert.notEqual(info.title, 'This request is out of date');
+    assert.notEqual(info.title, 'Network temporarily unavailable');
+  });
+
   it('explains a retired-account routing failure even when marked as a missing UserOp', () => {
     const err = new Error('execution reverted: QuantumSafeAccount: only EntryPoint');
     err.isUserOpMissing = true;

@@ -13,6 +13,7 @@ export const ACTIVITY_TYPES = {
   batch: { label: 'Batch send', group: 'send' },
   switch: { label: 'Switch validator', group: 'security' },
   recovery: { label: 'Recovery', group: 'security' },
+  session: { label: 'Spending key', group: 'security' },
   reseed: { label: 'Reseed keys', group: 'security' },
   paymaster: { label: 'Paymaster top-up', group: 'protocol' },
   userop: { label: 'UserOp', group: 'userop' },

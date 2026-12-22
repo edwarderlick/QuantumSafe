@@ -10,10 +10,18 @@ function nativeRow(recipient, value, data, symbol) {
 }
 
 // Decode display metadata only; never infer transfer amounts from gas or the
-// outer transaction's value. Unknown/non-transfer calls remain generic.
+// outer transaction's value. Known key-management calls are security activity;
+// other unknown calls remain generic.
 export function decodeNativeActivity(callData, symbol) {
   try {
     const { functionName, args } = decodeFunctionData({ abi: QuantumSafeAccountABI, data: callData });
+    if (functionName === 'addSessionKey' || functionName === 'revokeSessionKey') {
+      return {
+        type: 'session',
+        title: functionName === 'addSessionKey' ? 'Authorized spending key' : 'Revoked spending key',
+        note: `Spending key: ${args[0]}`,
+      };
+    }
     if (functionName === 'execute') {
       const row = nativeRow(args[0], args[1], args[2], symbol);
       return row ? { type: 'send', amount: row.amount, to: row.recipient, symbol, tokenAddress: null } : null;

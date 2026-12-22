@@ -52,6 +52,7 @@ function typeMeta(type) {
     case 'deploy':
       return { icon: 'plus', tone: 'violet', mark: 'mark-plus' };
     case 'recovery':
+    case 'session':
     case 'switch':
       return { icon: 'swap', tone: 'violet', mark: 'mark-layers' };
     case 'reseed':
@@ -65,7 +66,7 @@ function typeMeta(type) {
 
 function matchesFilter(item, filter) {
   if (filter === 'all') return true;
-  if (filter === 'security') return ['deploy', 'switch', 'reseed', 'recovery'].includes(item.type);
+  if (filter === 'security') return ['deploy', 'switch', 'reseed', 'recovery', 'session'].includes(item.type);
   if (filter === 'userop') return item.type === 'userop' || !!item.userOpHash;
   if (filter === 'send') return item.type === 'send' || item.type === 'batch';
   return item.type === filter;
