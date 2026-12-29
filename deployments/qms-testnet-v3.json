@@ -1,0 +1,535 @@
+{
+  "schemaVersion": 1,
+  "network": "QMS Testnet",
+  "chainId": 19480,
+  "rpc": "https://rpc.testnet.qms.finance",
+  "explorer": "https://testnet.qmsscan.io",
+  "deployer": "0xc3cF7A6fbbf39cb04353fb4ba2F13A76854e1bdf",
+  "startedAt": "2026-12-29T04:49:45.611Z",
+  "status": "deployed-and-smoke-tested",
+  "simulation": {
+    "chainId": 19480,
+    "estimatedGas": 13423586,
+    "estimatedGasCostQms": "0.001444701523105632",
+    "paymasterFundingQms": "0.02",
+    "smokeReserveQms": "0.01",
+    "requiredWithReservesQms": 0.031444701523105634,
+    "balanceQms": 0.06691578653382277,
+    "sufficient": true
+  },
+  "contracts": {
+    "EntryPoint": {
+      "address": "0x80b02dfad89fbf69b69c4ffcccf218a3aaad7396",
+      "deployTxHash": "0x1084dd62c5a0eeaceb4b0422c3bad34cd6d8c021002fed35cf2009799bc151dd",
+      "blockNumber": 247152,
+      "bytecodeBytes": 6545,
+      "internalCreation": false,
+      "wiring": {},
+      "verification": {
+        "status": "verified",
+        "provider": "QMSScan Blockscout",
+        "checkedAt": "2026-12-29T05:01:11.268Z",
+        "contractName": "EntryPoint",
+        "commandExitCode": 1,
+        "summary": "\tResponse: `OK`\n\tGUID: `80b02dfad89fbf69b69c4ffcccf218a3aaad73966b333e8f`\nResponse: `OK`\nResponse: `OK`\nResponse: `OK`\nError: Checking verification result failed\n- Error #0: Failed to request verification status\n- Error #1: Received error response: status=0,message=Too many requests. Increase limits now at https://dev.blockscout.com, result=None",
+        "explorerHttpStatus": 200,
+        "finalCheckedAt": "2026-12-29T05:03:36.798Z",
+        "finalExplorerCheck": "Verified source returned by QMSScan API v2"
+      },
+      "bytecodeAndWiringVerified": true,
+      "compiledRuntimeMatches": true
+    },
+    "SenderCreator": {
+      "address": "0x6947a23c13d6f0222dd5277c724cfbfedebc1b22",
+      "deployTxHash": "0x1084dd62c5a0eeaceb4b0422c3bad34cd6d8c021002fed35cf2009799bc151dd",
+      "blockNumber": 247152,
+      "bytecodeBytes": 790,
+      "internalCreation": true,
+      "wiring": {
+        "entryPoint": "0x80b02dfad89fbf69b69c4ffcccf218a3aaad7396"
+      },
+      "verification": {
+        "status": "failed",
+        "provider": "QMSScan Blockscout",
+        "checkedAt": "2026-12-29T05:01:32.339Z",
+        "contractName": null,
+        "commandExitCode": 1,
+        "summary": "Warning: Failed to submit Etherscan contract verification; Received error response: status=0,message=Too many requests. Increase limits now at https://dev.blockscout.com, result=None; waiting 3 seconds before trying again (2 tries remaining)\nWarning: Failed to submit Etherscan contract verification; Received error response: status=0,message=Too many requests. Increase limits now at https://dev.blockscout.com, result=None; waiting 3 seconds before trying again (1 tries remaining)\nWarning: Failed to submit Etherscan contract verification; Received error response: status=0,message=Too many requests. Increase limits now at https://dev.blockscout.com, result=None; waiting 3 seconds before trying again (0 tries remaining)\nError: Failed to submit Etherscan contract verification\n- Received error response: status=0,message=Too many requests. Increase limits now at https://dev.blockscout.com, result=None",
+        "explorerHttpStatus": 404,
+        "finalCheckedAt": "2026-12-29T05:03:37.492Z"
+      },
+      "bytecodeAndWiringVerified": true,
+      "compiledRuntimeMatches": true
+    },
+    "ECDSAValidator": {
+      "address": "0x69e001645d57da9e8422c90ac2041bd70cacce5a",
+      "deployTxHash": "0xcdb0abbda9082a822d8bb91df8ecc36c3e70fed3966fbf35491369d92fd3d5b8",
+      "blockNumber": 247154,
+      "bytecodeBytes": 1294,
+      "internalCreation": false,
+      "wiring": {},
+      "verification": {
+        "status": "failed",
+        "provider": "QMSScan Blockscout",
+        "checkedAt": "2026-12-29T05:01:55.037Z",
+        "contractName": null,
+        "commandExitCode": 1,
+        "summary": "Warning: Failed to submit Etherscan contract verification; Received error response: status=0,message=Too many requests. Increase limits now at https://dev.blockscout.com, result=None; waiting 3 seconds before trying again (2 tries remaining)\nWarning: Failed to submit Etherscan contract verification; Received error response: status=0,message=Too many requests. Increase limits now at https://dev.blockscout.com, result=None; waiting 3 seconds before trying again (1 tries remaining)\nWarning: Failed to submit Etherscan contract verification; Received error response: status=0,message=Too many requests. Increase limits now at https://dev.blockscout.com, result=None; waiting 3 seconds before trying again (0 tries remaining)\nError: Failed to submit Etherscan contract verification\n- Received error response: status=0,message=Too many requests. Increase limits now at https://dev.blockscout.com, result=None",
+        "explorerHttpStatus": 200,
+        "finalCheckedAt": "2026-12-29T05:03:38.278Z"
+      },
+      "bytecodeAndWiringVerified": true,
+      "compiledRuntimeMatches": true
+    },
+    "HashBasedValidator": {
+      "address": "0xe9fc870d131421e9f32d3cb48bbc397b73f07c65",
+      "deployTxHash": "0x76839c771daa06858f0e0bfba3fda6b477035ffce906c77c5411278a0835709e",
+      "blockNumber": 247157,
+      "bytecodeBytes": 8812,
+      "internalCreation": false,
+      "wiring": {
+        "merkleDepth": 6,
+        "maxKeys": 64
+      },
+      "verification": {
+        "status": "verified",
+        "provider": "QMSScan Blockscout",
+        "checkedAt": "2026-12-29T05:02:17.233Z",
+        "contractName": "HashBasedValidator",
+        "commandExitCode": 0,
+        "summary": "\tResponse: `OK`\n\tGUID: `e9fc870d131421e9f32d3cb48bbc397b73f07c656b333ed1`\nResponse: `OK`\nResponse: `OK`\nResponse: `OK`\nResponse: `OK`\nDetails: `Pass - Verified`\nContract successfully verified",
+        "explorerHttpStatus": 200,
+        "finalCheckedAt": "2026-12-29T05:03:39.327Z",
+        "finalExplorerCheck": "Verified source returned by QMSScan API v2"
+      },
+      "bytecodeAndWiringVerified": true,
+      "compiledRuntimeMatches": true
+    },
+    "HybridValidator": {
+      "address": "0x35b2ff179177934c2734b5e2f42f0238d0260044",
+      "deployTxHash": "0x2712a05c0399e0afcb2b44e3eab06c1fe5aadbb1852c30a335f02254c9160abe",
+      "blockNumber": 247160,
+      "bytecodeBytes": 10034,
+      "internalCreation": false,
+      "wiring": {
+        "merkleDepth": 6,
+        "maxKeys": 64
+      },
+      "verification": {
+        "status": "verified",
+        "provider": "QMSScan Blockscout",
+        "checkedAt": "2026-12-29T05:02:39.176Z",
+        "contractName": "HybridValidator",
+        "commandExitCode": 1,
+        "summary": "\tResponse: `OK`\n\tGUID: `35b2ff179177934c2734b5e2f42f0238d02600446b333ee7`\nResponse: `OK`\nResponse: `OK`\nResponse: `OK`\nResponse: `OK`\nError: Checking verification result failed",
+        "explorerHttpStatus": 200,
+        "finalCheckedAt": "2026-12-29T05:03:40.199Z",
+        "finalExplorerCheck": "Verified source returned by QMSScan API v2"
+      },
+      "bytecodeAndWiringVerified": true,
+      "compiledRuntimeMatches": true
+    },
+    "AccountFactory": {
+      "address": "0x0f3df29caa2ceb10f3c5e078962339b0c053ec17",
+      "deployTxHash": "0x1298887806da6678d18983786931cf94582c069c311f5ed55ae61236c84a6a9b",
+      "blockNumber": 247162,
+      "bytecodeBytes": 12940,
+      "internalCreation": false,
+      "wiring": {
+        "entryPoint": "0x80b02dfad89fbf69b69c4ffcccf218a3aaad7396",
+        "validatorSelection": "Validator is provided per account at creation; no global validator slots",
+        "smokeAccountValidator": "0x69e001645d57da9e8422c90ac2041bd70cacce5a"
+      },
+      "verification": {
+        "status": "verified",
+        "provider": "QMSScan Blockscout",
+        "checkedAt": "2026-12-29T05:03:01.155Z",
+        "contractName": "QuantumSafeAccountFactory",
+        "commandExitCode": 1,
+        "summary": "\tResponse: `OK`\n\tGUID: `0f3df29caa2ceb10f3c5e078962339b0c053ec176b333efd`\nResponse: `OK`\nResponse: `OK`\nResponse: `OK`\nResponse: `OK`\nError: Checking verification result failed",
+        "explorerHttpStatus": 200,
+        "finalCheckedAt": "2026-12-29T05:03:41.061Z",
+        "finalExplorerCheck": "Verified source returned by QMSScan API v2"
+      },
+      "bytecodeAndWiringVerified": true,
+      "compiledRuntimeMatches": true
+    },
+    "BasicPaymaster": {
+      "address": "0x4a24c2f1e1bda0f767898749747bdd0c82f15413",
+      "deployTxHash": "0xceb7c761432b890f67d43c1d639b01e8ad9960bd296502c5fc7df2e380d9634c",
+      "blockNumber": 247165,
+      "bytecodeBytes": 4681,
+      "internalCreation": false,
+      "wiring": {
+        "entryPoint": "0x80b02dfad89fbf69b69c4ffcccf218a3aaad7396",
+        "factory": "0x0f3df29caa2ceb10f3c5e078962339b0c053ec17",
+        "owner": "0xc3cf7a6fbbf39cb04353fb4ba2f13a76854e1bdf",
+        "sponsorAll": false,
+        "sponsorFactoryAccounts": false
+      },
+      "verification": {
+        "status": "verified",
+        "provider": "QMSScan Blockscout",
+        "checkedAt": "2026-12-29T05:03:13.530Z",
+        "contractName": "BasicPaymaster",
+        "commandExitCode": 0,
+        "summary": "Contract source code already verified",
+        "explorerHttpStatus": 200,
+        "finalCheckedAt": "2026-12-29T05:03:41.766Z",
+        "finalExplorerCheck": "Verified source returned by QMSScan API v2"
+      },
+      "bytecodeAndWiringVerified": true,
+      "compiledRuntimeMatches": true
+    },
+    "QuantumSafeAccount": {
+      "address": "0x146f16662fba2033b8b4EecF349B8273dFea7135",
+      "deployTxHash": "0x0afcf81596fc1e5a3764b4a37a4bb2fe15a17602817aa2eb46a79684b6dd12bf",
+      "blockNumber": 247183,
+      "bytecodeBytes": 10931,
+      "internalCreation": true,
+      "bytecodeAndWiringVerified": true,
+      "wiring": {
+        "entryPoint": "0x80b02dfad89fbf69b69c4ffcccf218a3aaad7396",
+        "activeValidator": "0x69e001645d57da9e8422c90ac2041bd70cacce5a",
+        "owner": "0x8c5b5b00c09ebe8006e2474aacdb37aafdf92874"
+      },
+      "verification": {
+        "status": "verified",
+        "provider": "QMSScan Blockscout",
+        "checkedAt": "2026-12-29T05:00:10.277Z",
+        "contractName": "QuantumSafeAccount",
+        "commandExitCode": 0,
+        "summary": "\tResponse: `OK`\n\tGUID: `146f16662fba2033b8b4eecf349b8273dfea71356b333e52`\nResponse: `OK`\nResponse: `OK`\nResponse: `OK`\nResponse: `OK`\nDetails: `Pass - Verified`\nContract successfully verified",
+        "explorerHttpStatus": 200,
+        "finalCheckedAt": "2026-12-29T05:03:42.467Z",
+        "finalExplorerCheck": "Verified source returned by QMSScan API v2"
+      },
+      "compiledRuntimeMatches": true
+    }
+  },
+  "transactions": [
+    {
+      "stage": "EntryPoint",
+      "hash": "0x1084dd62c5a0eeaceb4b0422c3bad34cd6d8c021002fed35cf2009799bc151dd",
+      "blockNumber": 247152,
+      "gasUsed": "1693368",
+      "effectiveGasPriceWei": "107624105",
+      "valueWei": "0"
+    },
+    {
+      "stage": "ECDSAValidator",
+      "hash": "0xcdb0abbda9082a822d8bb91df8ecc36c3e70fed3966fbf35491369d92fd3d5b8",
+      "blockNumber": 247154,
+      "gasUsed": "333110",
+      "effectiveGasPriceWei": "107624105",
+      "valueWei": "0"
+    },
+    {
+      "stage": "HashBasedValidator",
+      "hash": "0x76839c771daa06858f0e0bfba3fda6b477035ffce906c77c5411278a0835709e",
+      "blockNumber": 247157,
+      "gasUsed": "1958896",
+      "effectiveGasPriceWei": "107624105",
+      "valueWei": "0"
+    },
+    {
+      "stage": "HybridValidator",
+      "hash": "0x2712a05c0399e0afcb2b44e3eab06c1fe5aadbb1852c30a335f02254c9160abe",
+      "blockNumber": 247160,
+      "gasUsed": "2223112",
+      "effectiveGasPriceWei": "107624105",
+      "valueWei": "0"
+    },
+    {
+      "stage": "AccountFactory",
+      "hash": "0x1298887806da6678d18983786931cf94582c069c311f5ed55ae61236c84a6a9b",
+      "blockNumber": 247162,
+      "gasUsed": "2851078",
+      "effectiveGasPriceWei": "107624105",
+      "valueWei": "0"
+    },
+    {
+      "stage": "BasicPaymaster",
+      "hash": "0xceb7c761432b890f67d43c1d639b01e8ad9960bd296502c5fc7df2e380d9634c",
+      "blockNumber": 247165,
+      "gasUsed": "1205018",
+      "effectiveGasPriceWei": "107624105",
+      "valueWei": "0"
+    },
+    {
+      "stage": "PaymasterFunding",
+      "hash": "0x4c639863ccbd3f934f5764953ee55e238eac70648d5e8c7d34af88fea53bc3cd",
+      "blockNumber": 247168,
+      "gasUsed": "57653",
+      "effectiveGasPriceWei": "107624105",
+      "valueWei": "20000000000000000"
+    }
+  ],
+  "paymasterFunding": {
+    "amountQms": "0.02",
+    "txHash": "0x4c639863ccbd3f934f5764953ee55e238eac70648d5e8c7d34af88fea53bc3cd",
+    "blockNumber": 247168,
+    "verified": true
+  },
+  "smokeTest": {
+    "status": "passed",
+    "owner": "0x8c5B5B00C09EBE8006e2474aaCDB37AafDF92874",
+    "smartAccount": "0x146f16662fba2033b8b4EecF349B8273dFea7135",
+    "salt": "5649811583685803886",
+    "fundingQms": "0.005",
+    "nativeTransferQms": "0.000001",
+    "recipient": "0x8c5B5B00C09EBE8006e2474aaCDB37AafDF92874",
+    "simulation": {
+      "estimatedGas": 3939104,
+      "estimatedGasCostQms": "0.000423942570075648",
+      "conservativeBudgetQms": 0.005847885140151296
+    },
+    "transactions": [
+      {
+        "action": "CreateSmokeAccount",
+        "txHash": "0x0afcf81596fc1e5a3764b4a37a4bb2fe15a17602817aa2eb46a79684b6dd12bf",
+        "blockNumber": 247183,
+        "gasUsed": "2412566",
+        "effectiveGasPriceWei": "107624105",
+        "valueWei": "0"
+      },
+      {
+        "action": "FundSmokeAccount",
+        "txHash": "0xbeda6389829b43a7773c5a63ed9788889587de90290db1e9118f476931696f0d",
+        "blockNumber": 247186,
+        "gasUsed": "21062",
+        "effectiveGasPriceWei": "107624105",
+        "valueWei": "5000000000000000"
+      },
+      {
+        "action": "TinyNativeTransferAttemptFailed",
+        "txHash": "0xea1844f228fee0cc9333de80685e7ef1b515484f56718887531ca80a09a6cb50",
+        "blockNumber": 247188,
+        "gasUsed": "110117",
+        "effectiveGasPriceWei": "107624105",
+        "valueWei": "0",
+        "status": "reverted",
+        "reason": "EntryPoint: insufficient execution gas",
+        "outerGasLimit": "237959"
+      },
+      {
+        "action": "TinyNativeTransfer",
+        "txHash": "0x39cc2b8b3cbb4d8da50ed821e608d28d2c49f7f9e7fcdf95bea8eed0c61969f2",
+        "blockNumber": 247209,
+        "gasUsed": "172279",
+        "effectiveGasPriceWei": "107624105",
+        "outerGasLimit": "1000000",
+        "valueWei": "0",
+        "userOpHash": "0x4c927571c657f1845f38eb80070544d9aeace193e7fe527c453c692efc330726",
+        "userOpNonce": "0",
+        "innerCallSucceeded": true,
+        "actualUserOpGasCostWei": "17878195775923"
+      },
+      {
+        "action": "ProposeProtectionSwitch",
+        "txHash": "0x802034dbabaef6a7221e096505d2cde3d5feab4ac6d870acf3a887eca3db6175",
+        "blockNumber": 247211,
+        "gasUsed": "156535",
+        "effectiveGasPriceWei": "107624105",
+        "outerGasLimit": "1000000",
+        "valueWei": "0",
+        "userOpHash": "0xae1856b536a81269fd98e403a9ceac63d9579363b01e5c1d5fe090a6bfb62fe7",
+        "userOpNonce": "1",
+        "innerCallSucceeded": true,
+        "actualUserOpGasCostWei": "17982806419591"
+      },
+      {
+        "action": "CancelProtectionSwitch",
+        "txHash": "0xa0959533d76ee38243b1a27db457ee1ee5246e93f81530b39a637cf9a22f330e",
+        "blockNumber": 247212,
+        "gasUsed": "84435",
+        "effectiveGasPriceWei": "107624105",
+        "outerGasLimit": "1000000",
+        "valueWei": "0",
+        "userOpHash": "0x330c14ad5ebec2fcd1dc02d2796450f292cb55b0766017b4fb3d8aec43839e48",
+        "userOpNonce": "2",
+        "innerCallSucceeded": true,
+        "actualUserOpGasCostWei": "11897738731331"
+      }
+    ],
+    "conservativeTotalSpendWei": "5318243832740370",
+    "signingKeyPersisted": false,
+    "resumedFromPresignedOperations": true,
+    "nativeTransferVerified": true,
+    "timelock": {
+      "proposalTxHash": "0x802034dbabaef6a7221e096505d2cde3d5feab4ac6d870acf3a887eca3db6175",
+      "delaySeconds": 86400,
+      "executeAfter": 1798606708,
+      "earlyActivationRejected": true,
+      "revertReason": "QuantumSafeAccount: validator switch timelocked",
+      "checkedBy": "read-only eth_call; no activation transaction sent"
+    },
+    "proposalCancelled": true,
+    "conservativeTotalSpendQms": 0.00531824383274037,
+    "smartAccountBalanceWei": "4855514885804486",
+    "remainingTestFundsNotRecoverable": true
+  },
+  "infrastructureCompletedAt": "2026-12-29T04:52:45.009Z",
+  "deployerBalanceAfterInfrastructureWei": "45804865230348093",
+  "completedAt": "2026-12-29T04:58:46.277Z",
+  "deployerBalanceAfterWei": "40486621397607723",
+  "sourceVerificationSummary": {
+    "verified": 6,
+    "total": 8
+  },
+  "finalOnChainAudit": {
+    "chainId": 19480,
+    "checkedAt": "2026-12-29T05:01:59.709Z",
+    "compiledBytecode": {
+      "EntryPoint": {
+        "compiledRuntimeMatches": true,
+        "bytecodeBytes": 6545
+      },
+      "SenderCreator": {
+        "compiledRuntimeMatches": true,
+        "bytecodeBytes": 790
+      },
+      "ECDSAValidator": {
+        "compiledRuntimeMatches": true,
+        "bytecodeBytes": 1294
+      },
+      "HashBasedValidator": {
+        "compiledRuntimeMatches": true,
+        "bytecodeBytes": 8812
+      },
+      "HybridValidator": {
+        "compiledRuntimeMatches": true,
+        "bytecodeBytes": 10034
+      },
+      "AccountFactory": {
+        "compiledRuntimeMatches": true,
+        "bytecodeBytes": 12940
+      },
+      "BasicPaymaster": {
+        "compiledRuntimeMatches": true,
+        "bytecodeBytes": 4681
+      },
+      "QuantumSafeAccount": {
+        "compiledRuntimeMatches": true,
+        "bytecodeBytes": 10931
+      }
+    },
+    "receipts": [
+      {
+        "hash": "0x1084dd62c5a0eeaceb4b0422c3bad34cd6d8c021002fed35cf2009799bc151dd",
+        "blockNumber": 247152,
+        "status": "success",
+        "gasCostWei": "182247215435640"
+      },
+      {
+        "hash": "0xcdb0abbda9082a822d8bb91df8ecc36c3e70fed3966fbf35491369d92fd3d5b8",
+        "blockNumber": 247154,
+        "status": "success",
+        "gasCostWei": "35850665616550"
+      },
+      {
+        "hash": "0x76839c771daa06858f0e0bfba3fda6b477035ffce906c77c5411278a0835709e",
+        "blockNumber": 247157,
+        "status": "success",
+        "gasCostWei": "210824428788080"
+      },
+      {
+        "hash": "0x2712a05c0399e0afcb2b44e3eab06c1fe5aadbb1852c30a335f02254c9160abe",
+        "blockNumber": 247160,
+        "status": "success",
+        "gasCostWei": "239260439314760"
+      },
+      {
+        "hash": "0x1298887806da6678d18983786931cf94582c069c311f5ed55ae61236c84a6a9b",
+        "blockNumber": 247162,
+        "status": "success",
+        "gasCostWei": "306844718035190"
+      },
+      {
+        "hash": "0xceb7c761432b890f67d43c1d639b01e8ad9960bd296502c5fc7df2e380d9634c",
+        "blockNumber": 247165,
+        "status": "success",
+        "gasCostWei": "129688983758890"
+      },
+      {
+        "hash": "0x4c639863ccbd3f934f5764953ee55e238eac70648d5e8c7d34af88fea53bc3cd",
+        "blockNumber": 247168,
+        "status": "success",
+        "gasCostWei": "6204852525565"
+      },
+      {
+        "hash": "0x0afcf81596fc1e5a3764b4a37a4bb2fe15a17602817aa2eb46a79684b6dd12bf",
+        "blockNumber": 247183,
+        "status": "success",
+        "gasCostWei": "259650256503430"
+      },
+      {
+        "hash": "0xbeda6389829b43a7773c5a63ed9788889587de90290db1e9118f476931696f0d",
+        "blockNumber": 247186,
+        "status": "success",
+        "gasCostWei": "2266778899510"
+      },
+      {
+        "hash": "0xea1844f228fee0cc9333de80685e7ef1b515484f56718887531ca80a09a6cb50",
+        "blockNumber": 247188,
+        "status": "reverted",
+        "gasCostWei": "11851243570285"
+      },
+      {
+        "hash": "0x39cc2b8b3cbb4d8da50ed821e608d28d2c49f7f9e7fcdf95bea8eed0c61969f2",
+        "blockNumber": 247209,
+        "status": "success",
+        "gasCostWei": "18541373185295"
+      },
+      {
+        "hash": "0x802034dbabaef6a7221e096505d2cde3d5feab4ac6d870acf3a887eca3db6175",
+        "blockNumber": 247211,
+        "status": "success",
+        "gasCostWei": "16846939276175"
+      },
+      {
+        "hash": "0xa0959533d76ee38243b1a27db457ee1ee5246e93f81530b39a637cf9a22f330e",
+        "blockNumber": 247212,
+        "status": "success",
+        "gasCostWei": "9087241305675"
+      }
+    ],
+    "paymasterDepositQms": "0.02",
+    "sponsorAll": false,
+    "sponsorFactoryAccounts": false,
+    "smokeFactoryRegistered": true,
+    "smokeNonce": "3",
+    "infrastructureGasCostWei": "1110921303474675",
+    "smokeOuterGasCostWei": "318243832740370",
+    "totalTransferredValueWei": "25000000000000000",
+    "totalDeployerOutlayWei": "26429165136215045",
+    "deployerBalanceWei": "40486621397607723",
+    "throwawayOwnerBalanceWei": "1000000000000",
+    "smokeAccountBalanceWei": "4855514885804486",
+    "smokeEntryPointDepositWei": "95726373268669",
+    "deployerEntryPointCreditWei": "47758740926845"
+  },
+  "validation": {
+    "preflightBuild": "passed",
+    "preflightTests": {
+      "passed": 93,
+      "failed": 0,
+      "skipped": 0
+    },
+    "postDeploymentBuild": "passed",
+    "postDeploymentTests": {
+      "passed": 93,
+      "failed": 0,
+      "skipped": 0
+    },
+    "secretPersistenceCheck": "passed; no deployer signer value found in generated workspace files"
+  },
+  "actualCosts": {
+    "infrastructureGasQms": "0.001110921303474675",
+    "paymasterFundingQms": "0.02",
+    "smokeConservativeSpendQms": "0.00531824383274037",
+    "totalDeployerOutlayQms": "0.026429165136215045",
+    "remainingDeployerBalanceQms": "0.040486621397607723"
+  },
+  "finalizedAt": "2026-12-29T05:06:18.836Z"
+}
