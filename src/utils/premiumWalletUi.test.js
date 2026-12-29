@@ -1,0 +1,1633 @@
+import {newAccountGate,oldAccountExitPath} from './newAccountEscape.js';
+import {assetBalanceView,priceChange,chartPaths} from './qwapChart.js';
+import {validateSpendingKeyForm,spendingKeySummary} from './spendingKeyForm.js';
+import {spendingKeysView,securityAccountScope} from './premiumSecurityBridge.js';
+import { SECURITY_ENGINES, securityProtectionAction } from './securityUi.js';
+﻿import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { walletStage, homeAssetCaption, accountLookupCanRetry, activityEmptyState, securitySetupState, homeFundsHint, homeNoticeBanners, liveWalletIdentity, spendingKeysForSend, shouldShowWelcomeIntro, markWelcomeIntroSeen, swapBalanceError } from './premiumWalletFlow.js';
+import { ownerDepositPlan, maximumOwnerDeposit } from './premiumDeposit.js';
+const code=fs.readFileSync(new URL('../wallet-flow-ui.js',import.meta.url),'utf8');
+function harness(state={}) {
+ const nodes=new Map();let html='';let open=false;const events={};let calls=[];
+ const timeouts=[];
+ const introStore=new Map();
+ const introStorage={getItem:k=>introStore.get(k)??null,setItem:(k,v)=>introStore.set(k,String(v))};
+ let ownerMeta=null;
+ const register=html=>{for(const [,id]of String(html).matchAll(/id="([^"]+)"/g))node(id);};
+ const node=id=>{
+  if(nodes.has(id))return nodes.get(id);
+  const attrs={};let markup='';const el={id,isConnected:true,textContent:'',disabled:false,className:'',value:'',dataset:{},remove(){nodes.delete(id);},classList:{add(){},remove(){},contains(){return false;}},setAttribute(name,value){attrs[name]=String(value);},getAttribute(name){return attrs[name]??null;},addEventListener(event,fn){if(event==='click')this.onclick=fn;},insertAdjacentHTML(_where,html){markup+=html;register(html);},querySelector(){return null;}};
+  Object.defineProperty(el,'innerHTML',{get:()=>markup,set:value=>{markup=value;register(value);}});
+  nodes.set(id,el);return el;
+ };
+ const current={ready:true,isConnected:false,...state};
+ const bridge={state:current,actions:{humanizeError:e=>e.message||String(e),listInjectedWallets:()=>[{id:'metamask',name:'MetaMask',rdns:'io.metamask'}],cancelConnect:()=>{calls.push('cancel');},connectBrowser:async()=>{calls.push('connect');Object.assign(current,{isConnected:true,isCorrectChain:true,isAccountStateLoading:false,isAccountDeployed:false,mustCreate:true,address:current.address||'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});},connectWalletConnect:async()=>{calls.push('wc');Object.assign(current,{isConnected:true,isCorrectChain:true,isAccountStateLoading:false,isAccountDeployed:false,mustCreate:true,address:current.address||'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});},disconnect:async()=>{calls.push('disconnect');Object.assign(current,{isConnected:false,address:'',isAccountDeployed:false,mustCreate:false,smartAccountAddress:''});},deployAccount:async(opts)=>{opts?.onStage?.('approval');opts?.onStage?.('submitted',{txHash:'0x123'});calls.push('deploy');Object.assign(current,{isAccountDeployed:true,mustCreate:false,activeValidator:'ecdsa',smartAccountAddress:'0x2222222222222222222222222222222222222222'});opts?.onStage?.('created',{txHash:'0x123'});return {txHash:'0x123',accountAddress:'0x2222222222222222222222222222222222222222'};},restoreBackup:async()=>{calls.push('restore');return {};},refresh:()=>calls.push('refresh'),syncActivity:async()=>{},submitReview:async r=>{calls.push(r);return {txHash:'0x123'};},getExplorerTxUrl:h=>'https://example.invalid/'+h,makeQrDataUrl:async()=>'data:image/png,qr',listCustomTokens:()=>[],setSponsorSendsEnabled:()=>{},importCustomToken:async()=>({}),removeCustomToken:()=>{},clearSessionKeyLocally:async()=>{},maxAmount:()=>'1'},helpers:{assetBalanceView,priceChange,chartPaths,validateSpendingKeyForm,spendingKeySummary,spendingKeysView,securityAccountScope,walletStage,homeAssetCaption,accountLookupCanRetry,securityEngines:SECURITY_ENGINES,securityProtectionAction,ownerDepositPlan,maximumOwnerDeposit,swapBalanceError,activityEmptyState,securitySetupState,homeFundsHint,homeNoticeBanners,liveWalletIdentity,spendingKeysForSend,shouldShowWelcomeIntro:s=>shouldShowWelcomeIntro(s,introStorage),markWelcomeIntroSeen:addr=>markWelcomeIntroSeen(addr,introStorage),persistOwnerWalletMeta:w=>{ownerMeta=w?{rdns:w.rdns||'',id:w.id||'',name:w.name||'',icon:w.icon||'',uuid:w.uuid||'',kind:w.kind||''}:null;},readOwnerWalletMeta:()=>ownerMeta}};
+ const context={console,AbortController,navigator:{clipboard:{writeText:async value=>calls.push('copy:'+value)}},previewMode:false,liveState:current,getBridge:()=>bridge,htmlEscape:s=>String(s).replaceAll('<','&lt;'),short:s=>s||'',ICON:{shield:'',bridge:'',clock:''},xBtn:'<button data-close>Close</button>',tlogo:()=>'',recipientAvatar:()=>'',contactName:()=> 'Address',quantumSuccessEmblem:()=>'<span>Confirmed</span><span class="qs-success-caption">QuantumSafe confirmed</span>',demoSettingsTab:'wallet',route:'home',go:r=>{calls.push('go:'+r);},toast:t=>calls.push('toast:'+t),origRunSigning:()=>calls.push('demo-sign'),openPreview:()=>calls.push('demo-review'),runSigning:()=>{},closeModal:()=>{open=false;html='';},openOnboardingModal:()=>{},openReceive:()=>calls.push('receive'),openContacts:()=>{},inspectActivity:()=>{},inspectAsset:()=>{},sparkline:()=>{},updateBatch:()=>{},sendState:{to:'',amt:'1.000000000000000001',sym:'QMS'},swapState:{amt:'1'},bridgeState:{},batchRows:[],pending:null,activity:[],actFilter:'all',modal:node('modal'),overlay:{classList:{contains:()=>open,add(){},remove(){}}},setTimeout:(fn)=>{timeouts.push(fn);return timeouts.length;},clearTimeout:(id)=>{if(id)timeouts[id-1]=null;},location:{reload:()=>calls.push('reload')},document:{querySelector:()=>null,querySelectorAll:()=>[]},window:{addEventListener:(event,fn)=>{events[event]=fn;},removeEventListener(){},dispatchEvent(ev){events[ev.type]?.(ev);return true;},matchMedia:()=>({matches:false})},MutationObserver:class{observe(){}disconnect(){}},$:selector=>selector.startsWith('#')?nodes.get(selector.slice(1))||null:null,$$:selector=>selector==='.two > section'?[node('engineCard'),node('keysCard'),node('backupCard'),node('approvalCard')]:[],openModal:content=>{html=content;open=true;nodes.clear();register(content);}};
+ vm.createContext(context);vm.runInContext(code,context);
+ return {context,nodes,node,bridge,calls,events,flushTimeouts(){timeouts.splice(0).forEach(fn=>{if(typeof fn==='function')fn();});},get html(){return html;},get open(){return open;}};
+}
+test('onboarding connects and finds account before asking to create',async()=>{
+ const h=harness();h.context.openOnboardingModal();assert.match(h.html,/Your wallet starts here/);await h.node('qsConnBrowser').onclick();assert.match(h.html,/Welcome to QuantumSafe/);h.node('qsIntroSkip').onclick();assert.match(h.html,/Create your smart account/);assert.doesNotMatch(h.html,/pays the setup fee[\s\S]*pays the setup fee/);assert.deepEqual(h.calls,['connect']);await h.node('qsDeployBtn').onclick();assert.match(h.html,/Your account is ready/);assert.deepEqual(h.calls,['connect','deploy']);h.node('qsGoSecurity').onclick();assert.match(h.html,/24 hours/);assert.match(h.html,/W-OTS\+/);
+});
+test('restore entry connects the original owner before opening any backup picker',()=>{
+ const h=harness();h.context.openOnboardingModal('restore');h.node('qsRestoreStart').onclick();assert.match(h.html,/Restore your QuantumSafe wallet/);assert.equal(h.calls.length,0);
+});
+test('returning users have Receive, Send, Swap, Restore and Disconnect without creation',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x2222222222222222222222222222222222222222',address:'0x1111111111111111111111111111111111111111',validatorLabel:'ECDSA'});
+ h.context.openOnboardingModal();
+ assert.match(h.html,/Your smart account/);
+ assert.match(h.html,/qs-flow-wcard/);
+ assert.match(h.html,/QMS Testnet · ECDSA/);
+ assert.match(h.html,/0x2222222222222222222222222222222222222222/);
+ assert.match(h.html,/qs-owner-chip/);
+ assert.ok(h.nodes.has('qsAcctRecv'));
+ assert.ok(h.nodes.has('qsAcctSend'));
+ assert.ok(h.nodes.has('qsAcctSwap'));
+ assert.ok(h.nodes.has('qsRestore'));
+ assert.ok(h.nodes.has('qsDisconnect'));
+ assert.ok(h.nodes.has('qsCopyAcct'));
+ assert.ok(!h.nodes.has('qsDeployBtn'));
+ h.node('qsAcctSwap').onclick();
+ assert.ok(h.calls.includes('go:swap'));
+});
+test('a disconnected bridge initialization exits loading into Connect',()=>{
+ const h=harness({ready:false});h.context.openOnboardingModal();assert.match(h.html,/Finding your account/);h.bridge.state.ready=true;h.events['qs:bridge-update']();assert.match(h.html,/Your wallet starts here/);
+});
+test('live review never signs before confirmation and preserves the exact input',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x2222222222222222222222222222222222222222',validatorLabel:'ECDSA'});
+ h.bridge.actions.prepareReview=async input=>{assert.equal(input.exactAmount,'1.000000000000000001');return {...input,changes:[{sym:'QMS',amount:input.exactAmount,before:'2',after:'0.999999999999999999',outgoing:true}]};};
+ h.node('amtInput').value='1.000000000000000001';await h.context.openPreview({kind:'send',title:'Review send',to:'0x3333333333333333333333333333333333333333'});
+ assert.match(h.html,/0.999999999999999999/);assert.match(h.html,/0.999999 QMS/);assert.equal(h.calls.length,0);await h.node('signBtn').onclick();assert.equal(h.calls[0].exactAmount,'1.000000000000000001');assert.match(h.html,/Transfer confirmed/);assert.match(h.html,/View activity/);
+});
+test('quote errors keep the draft and never invoke signing',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});h.bridge.actions.prepareReview=async()=>{throw Error('RPC temporarily unavailable');};await h.context.openPreview({kind:'swap',title:'Review swap'});assert.match(h.html,/RPC temporarily unavailable/);assert.match(h.html,/Back to edit/);assert.equal(h.calls.length,0);
+});
+test('a submitted-operation error avoids falsely claiming the transaction was never sent',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});h.context.pending={kind:'send'};h.bridge.actions.submitReview=async()=>{throw Error('Receipt not available');};await h.context.runSigning();assert.match(h.html,/Check transaction status/);assert.match(h.html,/pending transaction/);assert.doesNotMatch(h.html,/Transaction not sent/);
+});
+test('validator changes require a separate review describing the timelock and backup',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});h.context.confirmSecurity('Switch to Hybrid','Keep the current engine for 24 hours and save an encrypted backup.','switchValidator',['hybrid'],'Prepare & propose');assert.match(h.html,/24 hours/);assert.match(h.html,/backup/);assert.equal(h.calls.length,0);
+});
+test('generated HTML preserves multi-element selectors and contains no script syntax errors',()=>{
+ const html=fs.readFileSync(new URL('../../wallet.html',import.meta.url),'utf8');const runtime=fs.readFileSync(new URL('../wallet-runtime.generated.js',import.meta.url),'utf8');assert.ok(runtime.includes("$('[data-close]',modal).forEach"));assert.doesNotThrow(()=>new vm.Script(runtime));for(const [,code]of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>new vm.Script(code));
+});
+
+test('all live Settings tabs expose real controls instead of demo downloads and reset buttons',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:'0x1111'});h.context.route='settings';h.node('settingsContent');h.node('view');
+ for(const [tab,expected]of [['wallet','Saved contacts'],['security','Vault & backup'],['demo','QuantumSafe']]){
+  h.context.demoSettingsTab=tab;h.context.enhancedLiveView();const markup=h.node('settingsContent').innerHTML;assert.match(markup,new RegExp(expected));assert.doesNotMatch(markup,/demoBackup|resetDemo|bioDemo/);
+ }
+ h.context.demoSettingsTab='wallet';h.context.enhancedLiveView();
+ assert.match(h.node('settingsContent').innerHTML,/Custom tokens/);
+ assert.match(h.node('settingsContent').innerHTML,/Gas & Paymaster/);
+ h.context.demoSettingsTab='security';h.context.enhancedLiveView();
+ assert.match(h.node('settingsContent').innerHTML,/Temporary spending keys/);
+ assert.match(h.node('settingsContent').innerHTML,/Sign a message/);
+ assert.match(h.node('settingsContent').innerHTML,/Emergency recovery/);
+});
+test('Security shows all engines and prevents executing a timelock before it expires',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeValidator:'ecdsa',validatorLabel:'ECDSA',pendingValidatorSwitch:{executeAfter:Math.floor(Date.now()/1000)+86400,targetScheme:'hybrid'}});h.context.route='security';h.context.enhancedLiveView();
+ const markup=h.node('engineCard').innerHTML;assert.match(markup,/ECDSA/);assert.match(markup,/Hybrid/);assert.match(markup,/W-OTS/);assert.equal(h.node('qsActivate').disabled,true);assert.match(h.node('backupCard').innerHTML,/external backup/);assert.doesNotMatch(h.node('approvalCard').innerHTML,/>Revoke</);
+});
+
+test('a restore without a discovered account cannot accidentally deploy one',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});h.context.openOnboardingModal('restore');assert.match(h.html,/No account found/);assert.ok(!h.nodes.has('qsDeployBtn'));assert.ok(h.nodes.has('qsChangeOwner'));assert.ok(h.nodes.has('qsCreateInstead'));assert.equal(h.calls.length,0);
+});
+test('a stalled startup has a usable reload path',()=>{
+ const h=harness({ready:false});
+ h.context.openOnboardingModal();
+ assert.match(h.html,/Finding your account/);
+ assert.match(h.html,/qs-finding-anim/);
+ assert.ok(!h.nodes.has('qsReloadAccount'));
+ h.flushTimeouts();
+ assert.ok(h.nodes.has('qsReloadAccount'));
+ h.node('qsReloadAccount').onclick();
+ assert.deepEqual(h.calls,['reload']);
+});
+test('finding your account keeps the search animation across background updates',()=>{
+ const h=harness({ready:false});
+ h.context.openOnboardingModal();
+ const first=h.html;
+ h.context.openOnboardingModal();
+ h.events['qs:bridge-update']();
+ assert.equal(h.html,first);
+ assert.match(h.html,/qs-finding-anim/);
+ assert.ok(!h.nodes.has('qsReloadAccount'));
+});
+test('finding error shows retry immediately',()=>{
+ const h=harness({ready:false,lastError:'RPC down'});
+ h.context.openOnboardingModal();
+ assert.ok(h.nodes.has('qsReloadAccount'));
+ assert.match(h.node('qsFindingRetry').innerHTML,/RPC down/);
+});
+test('a rejected connection stays actionable and does not claim success',async()=>{
+ const h=harness();h.bridge.actions.connectBrowser=async()=>{throw Error('You rejected the connection in your wallet.');};h.context.openOnboardingModal();await h.node('qsConnBrowser').onclick();assert.match(h.html,/You rejected the connection in your wallet/);assert.ok(h.nodes.has('qsConnectRetry'));assert.ok(h.open);assert.equal(h.calls.length,0);
+});
+test('detected wallets show their real names and connect the clicked wallet',async()=>{
+ const h=harness();
+ h.bridge.actions.listInjectedWallets=()=>[{id:'rabby',name:'Rabby Wallet',rdns:'io.rabby'},{id:'metamask',name:'MetaMask',rdns:'io.metamask'}];
+ let chosen=null;
+ h.bridge.actions.connectBrowser=async(target)=>{chosen=target;callsFor(h).push('connect');Object.assign(h.bridge.state,{isConnected:true,isCorrectChain:true,isAccountStateLoading:false,isAccountDeployed:false,mustCreate:true,address:'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});};
+ h.context.openOnboardingModal();
+ assert.match(h.html,/Rabby Wallet/);
+ assert.match(h.html,/MetaMask/);
+ await h.node('qsConnWallet1').onclick();
+ assert.equal(chosen.rdns,'io.metamask');
+ assert.match(h.html,/Welcome to QuantumSafe/);
+ h.node('qsIntroSkip').onclick();
+ assert.match(h.html,/Create your smart account/);
+});
+test('no installed browser wallet explains that and still offers WalletConnect',()=>{
+ const h=harness();h.bridge.actions.listInjectedWallets=()=>[];h.context.openOnboardingModal();
+ assert.match(h.html,/No browser wallet is installed/);
+ assert.ok(h.nodes.has('qsConnWC'));
+ assert.ok(!h.nodes.has('qsConnBrowser'));
+});
+test('cancelling a hanging connection returns to the wallet list',async()=>{
+ const h=harness();
+ let resolveConnect;
+ h.bridge.actions.connectBrowser=()=>new Promise(r=>{resolveConnect=r;});
+ h.context.openOnboardingModal();
+ const wait=h.node('qsConnBrowser').onclick();
+ await Promise.resolve();
+ assert.match(h.html,/Check your wallet/);
+ assert.ok(h.nodes.has('qsConnectCancel'));
+ h.node('qsConnectCancel').onclick();
+ assert.equal(h.open,true);
+ assert.match(h.html,/Your wallet starts here/);
+ assert.ok(h.nodes.has('qsConnBrowser'));
+ assert.ok(h.calls.includes('cancel'));
+ resolveConnect();
+ await wait;
+ assert.equal(h.open,true);
+ assert.match(h.html,/Your wallet starts here/);
+});
+test('closing during connect is allowed and does not trap the dialog',async()=>{
+ const h=harness();
+ h.bridge.actions.connectBrowser=()=>new Promise(()=>{});
+ h.context.openOnboardingModal();
+ h.node('qsConnBrowser').onclick();
+ await Promise.resolve();
+ h.context.closeModal();
+ assert.equal(h.open,false);
+ assert.ok(h.calls.includes('cancel'));
+ assert.ok(!h.calls.some(c=>String(c).includes('Finish or reject')));
+});
+test('a completed connection never stays on Check your wallet',async()=>{
+ const h=harness();
+ h.bridge.actions.connectBrowser=async()=>{Object.assign(h.bridge.state,{isConnected:true,isCorrectChain:true,isAccountStateLoading:false,isAccountDeployed:true,mustCreate:false,address:'0x1111111111111111111111111111111111111111',smartAccountAddress:'0x2222222222222222222222222222222222222222'});};
+ h.context.openOnboardingModal();
+ await h.node('qsConnBrowser').onclick();
+ assert.doesNotMatch(h.html,/Check your wallet/);
+ assert.ok(h.calls.includes('go:home'));
+});
+test('a returning user goes home after account lookup finishes',async()=>{
+ const h=harness();
+ h.bridge.actions.connectBrowser=async()=>{Object.assign(h.bridge.state,{isConnected:true,isCorrectChain:true,isAccountStateLoading:true,address:'0x1111111111111111111111111111111111111111'});};
+ h.context.openOnboardingModal();
+ await h.node('qsConnBrowser').onclick();
+ assert.match(h.html,/Finding your account/);
+ Object.assign(h.bridge.state,{isAccountStateLoading:false,isAccountDeployed:true,mustCreate:false,smartAccountAddress:'0x2222222222222222222222222222222222222222'});
+ h.events['qs:bridge-update']();
+ assert.ok(h.calls.includes('go:home'));
+ assert.doesNotMatch(h.html,/Your smart account/);
+ assert.doesNotMatch(h.html,/Check your wallet/);
+});
+function callsFor(h){return h.calls;}
+test('errors from a provider dialog are visible after the prototype modal closes',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,hasLocalEncryptedWots:true});h.bridge.actions.downloadBackup=async()=>{throw Error('No matching backup keys on this browser');};await h.context.backupAction('downloadBackup');assert.ok(h.open);assert.match(h.html,/No matching backup keys/);assert.match(h.html,/Request needs attention/);
+});
+test('Download backup without a local vault explains W-OTS+ instead of failing',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,hasLocalEncryptedWots:false,activeValidator:'ecdsa'});
+ h.context.backupAction('downloadBackup');
+ assert.match(h.html,/No local vault yet/);
+ assert.match(h.html,/W-OTS\+/);
+ assert.equal(h.calls.length,0);
+ h.node('qsBackupProtect').onclick();
+ assert.deepEqual(h.calls,['go:security']);
+});
+test('Security before connect does not offer Choose or Download backup',()=>{
+ const h=harness();h.context.route='security';h.context.enhancedLiveView();
+ assert.doesNotMatch(h.node('engineCard').innerHTML,/>Choose</);
+ assert.doesNotMatch(h.node('backupCard').innerHTML,/id="qsBackup"/);
+ assert.match(h.node('engineCard').innerHTML,/Connect wallet/);
+ assert.match(h.node('backupCard').innerHTML,/Setup needed|Connect before|Connect wallet/);
+ assert.match(h.node('keysCard').innerHTML,/W-OTS\+/);
+ assert.doesNotMatch(h.node('keysCard').innerHTML,/of 16/);
+});
+test('ECDSA Security explains one-time keys instead of a spent 16-key batch',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeValidator:'ecdsa',validatorLabel:'ECDSA',isPq:false});
+ const meter={innerHTML:'<div class="sh-num"><b>0</b><span>of 16 left</span></div><button id="reseedBtn">Refresh signing keys</button>'};
+ const orig=h.context.$;
+ h.context.$=selector=>selector==='.sh-meter'?meter:orig(selector);
+ h.context.route='security';h.context.enhancedLiveView();
+ assert.match(meter.innerHTML,/W-OTS\+/);
+ assert.doesNotMatch(meter.innerHTML,/of 16 left/);
+ assert.match(h.node('keysCard').innerHTML,/does not consume/);
+});
+test('Open Activity is wired after the notifications dialog opens',()=>{
+ const h=harness();
+ const bell={onclick:null};
+ const orig=h.context.$;
+ h.context.$=selector=>selector==='.top [title="Notifications"]'?bell:orig(selector);
+ h.context.enhancedLiveView();
+ bell.onclick();
+ assert.match(h.html,/Open Activity/);
+ h.node('qsUpdatesActivity').onclick();
+ assert.deepEqual(h.calls,['go:activity']);
+ assert.equal(h.open,false);
+});
+function swapTradeMock(values={}){
+ const els={};
+ const node=(id,extra={})=>els[id]||(els[id]={id,value:extra.value??'',placeholder:'',textContent:'',innerHTML:'',classList:{add(){},remove(){},contains(){return false;}},querySelector(){return null;},...extra});
+ const trade={
+  els,
+  __qsQuoteBound:false,
+  querySelector(sel){
+   if(sel==='.chart-card')return {querySelector(inner){return inner==='h3'?node('swapPair',{textContent:'QMS / USDC'}):inner==='p.note'?node('swapNote',{dataset:{},textContent:'old'}):null;},insertAdjacentHTML(){},querySelectorAll(){return [];}};
+   if(sel&&sel.startsWith('#'))return node(sel.slice(1));
+   return null;
+  },
+  querySelectorAll(sel){
+   if(sel==='.act-item')return trade.recentRows||[];
+   return sel.includes('drow')||sel.includes('.d')?[
+   {querySelector(k){return k==='span'?{textContent:'Slippage'}:k==='b'?node('slippageVal',{textContent:'0.5%'}):null;}},
+   {querySelector(k){return k==='span'?{textContent:'Route'}:k==='b'?node('routeVal',{textContent:'QWAP'}):null;}}
+  ]:[];},
+  addEventListener(ev,fn){trade.listeners=trade.listeners||{};trade.listeners[ev]=(trade.listeners[ev]||0)+1;trade.handlers=trade.handlers||{};trade.handlers[ev]=fn;},
+ };
+ node('swapAmt',{value:values.amt??'0.1'});
+ node('swapOut',{value:'',placeholder:'Live quote'});
+ node('rateTxt',{textContent:'Live quote at review'});
+ node('minTxt',{textContent:'Live quote at review'});
+ node('impactTxt',{textContent:'Shown at review'});
+ node('swapUsdOut',{textContent:'≈ $0.00'});
+ node('swapUsdIn',{textContent:'≈ $0.00'});
+ node('swapLive',{textContent:'Review to see live, exact balance changes.'});
+ node('swapErr',{textContent:''});
+ node('swapMax',{onclick:null});
+ node('reviewSwap',{textContent:'Review swap',onclick:()=>{}});
+ node('swapFrom',{innerHTML:'<b>QMS</b>',querySelector(sel){return sel==='b'?{textContent:String(this.innerHTML).match(/<b>([^<]*)/)?.[1]||''}:sel==='.tlogo'?{className:'tlogo'}:null;}});
+ node('swapTo',{innerHTML:'<b>USDC</b>',querySelector(sel){return sel==='b'?{textContent:String(this.innerHTML).match(/<b>([^<]*)/)?.[1]||''}:sel==='.tlogo'?{className:'tlogo'}:null;}});
+ node('swapPair',{textContent:'QMS / USDC'});
+ return trade;
+}
+function liveSwapHarness(state={}){
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x2222222222222222222222222222222222222222',address:'0x1111111111111111111111111111111111111111',activeChainId:19480,...state});
+ h.context.TOKENS={QMS:{sym:'QMS',bal:0.5,dec:4,price:0},USDC:{sym:'USDC',bal:0,dec:6,price:1},USDT:{sym:'USDT',bal:0,dec:6,price:1}};
+ h.context.swapState={from:'QMS',to:'USDC',amt:'0.1'};
+ const trade=swapTradeMock({amt:'0.1'});
+ h.trade=trade;
+ const orig=h.context.$;
+ h.context.$=selector=>selector==='#exact-trade-root'?{shadowRoot:trade}:orig(selector);
+ h.context.document={querySelector:()=>null,querySelectorAll:()=>[]};
+ return h;
+}
+test('swap quote labels bind a single input listener',()=>{
+ const h=liveSwapHarness();
+ h.context.route='swap';
+ h.context.enhancedLiveView();
+ h.context.enhancedLiveView();
+ assert.equal(h.trade.listeners.input,1);
+ assert.equal(h.trade.listeners.change,1);
+});
+async function settleQuote(h){
+ h.flushTimeouts();
+ for(let i=0;i<12;i++)await Promise.resolve();
+}
+test('live swap paints a QWAP quote into receive amount, rate, min, and balance preview',async()=>{
+ const h=liveSwapHarness();
+ h.bridge.actions.quoteSwap=async({fromSym,toSym,amountStr,slippageBps})=>{
+  assert.equal(fromSym,'QMS');assert.equal(toSym,'USDC');assert.equal(amountStr,'0.1');assert.equal(slippageBps,100);
+  return {outNum:0.049,minOutNum:0.04851,rate:0.49,priceImpact:0.12,mode:'swap'};
+ };
+ h.context.route='swap';
+ h.context.enhancedLiveView();
+ assert.equal(h.trade.els.swapOut.placeholder,'…');
+ await settleQuote(h);
+ assert.equal(h.trade.els.swapOut.value,'0.049');
+ assert.match(h.trade.els.rateTxt.textContent,/1 QMS = 0\.49 USDC/);
+ assert.match(h.trade.els.minTxt.textContent,/0\.04851 USDC/);
+ assert.equal(h.trade.els.impactTxt.textContent,'0.12%');
+ assert.match(h.trade.els.swapLive.innerHTML,/0\.04851/);
+ assert.match(h.trade.els.swapLive.innerHTML,/USDC/);
+ assert.equal(h.trade.els.swapErr.textContent,'');
+});
+test('empty swap amount clears the live quote instead of calling QWAP',async()=>{
+ const h=liveSwapHarness();
+ h.context.swapState.amt='';
+ h.trade.els.swapAmt.value='';
+ let quoted=0;
+ h.bridge.actions.quoteSwap=async()=>{quoted++;return {outNum:1,minOutNum:1,rate:1,mode:'swap'};};
+ h.context.route='swap';
+ h.context.enhancedLiveView();
+ await settleQuote(h);
+ assert.equal(quoted,0);
+ assert.equal(h.trade.els.swapOut.value,'');
+ assert.equal(h.trade.els.rateTxt.textContent,'—');
+ assert.match(h.trade.els.swapLive.textContent,/Choose an amount/);
+});
+test('a late live swap quote is discarded after the amount changes',async()=>{
+ const h=liveSwapHarness();
+ let resolveFirst;
+ h.bridge.actions.quoteSwap=({amountStr})=>{
+  if(amountStr==='0.1')return new Promise(r=>resolveFirst=r);
+  return Promise.resolve({outNum:0.098,minOutNum:0.097,rate:0.49,priceImpact:0.2,mode:'swap'});
+ };
+ h.context.route='swap';
+ h.context.enhancedLiveView();
+ h.flushTimeouts();
+ await Promise.resolve();
+ h.context.swapState.amt='0.2';
+ h.trade.els.swapAmt.value='0.2';
+ h.context.scheduleLiveSwapQuote();
+ h.flushTimeouts();
+ resolveFirst({outNum:9.9,minOutNum:9.8,rate:99,priceImpact:1,mode:'swap'});
+ await settleQuote(h);
+ assert.equal(h.trade.els.swapOut.value,'0.098');
+ assert.doesNotMatch(h.trade.els.swapOut.value,/9\.9/);
+});
+test('live swap review ignores prototype demo balances and opens a live quote review',async()=>{
+ const h=liveSwapHarness();
+ h.context.TOKENS.QMS.bal=0;
+ h.bridge.state.tokens={QMS:{sym:'QMS',balanceWei:500000000000000000n,decimals:18}};
+ let reviewed=null;
+ h.bridge.actions.prepareReview=async input=>{reviewed=input;return {kind:'swap',quote:{priceImpact:0.1,slippageBps:100},quotedOutExact:'0.049',quotedMinExact:'0.048',amtOut:0.049,to:'USDC',changes:[],createdAt:Date.now()};};
+ h.context.route='swap';
+ h.context.enhancedLiveView();
+ await h.trade.els.reviewSwap.onclick();
+ assert.equal(reviewed.kind,'swap');
+ assert.equal(reviewed.from,'QMS');
+ assert.equal(reviewed.to,'USDC');
+ assert.match(h.html,/Minimum received|Expected output|0\.049/);
+ assert.equal(h.calls.length,0);
+});
+test('live wrap and unwrap reviews keep their own titles',()=>{
+ const h=liveSwapHarness();
+ h.context.TOKENS.WQMS={sym:'WQMS',bal:0,dec:4,price:0};
+ h.context.swapState={from:'QMS',to:'WQMS',amt:'0.1'};
+ h.trade.els.swapAmt.value='0.1';
+ h.context.route='swap';
+ h.context.enhancedLiveView();
+ assert.equal(h.trade.els.reviewSwap.textContent,'Wrap QMS');
+ h.context.swapState={from:'WQMS',to:'QMS',amt:'0.1'};
+ h.context.enhancedLiveView();
+ assert.equal(h.trade.els.reviewSwap.textContent,'Unwrap WQMS');
+});
+test('disconnected swap review opens onboarding instead of a prototype balance error',()=>{
+ const h=liveSwapHarness({isConnected:false,isAccountDeployed:false});
+ h.context.openOnboardingModal=()=>h.calls.push('onboard');
+ h.context.route='swap';
+ h.context.enhancedLiveView();
+ h.trade.els.reviewSwap.onclick();
+ assert.deepEqual(h.calls,['onboard']);
+ assert.match(h.trade.els.reviewSwap.textContent,/Connect wallet/);
+});
+test('live send review ignores prototype demo balances',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x2222222222222222222222222222222222222222',address:'0x1111111111111111111111111111111111111111',validatorLabel:'ECDSA'});
+ h.context.TOKENS={QMS:{sym:'QMS',bal:0,dec:4,price:0}};
+ h.context.sendState={to:'0x3333333333333333333333333333333333333333',amt:'0.1',sym:'QMS'};
+ h.context.route='send';
+ h.node('toInput').value='0x3333333333333333333333333333333333333333';
+ h.node('amtInput').value='0.1';
+ h.node('reviewSend');h.node('maxBtn');h.node('pasteBtn');h.node('amtErr');h.node('toErr');h.node('toWrap');
+ let reviewed=null;
+ h.bridge.actions.prepareReview=async input=>{reviewed=input;return {kind:'send',...input,changes:[{sym:'QMS',amount:input.exactAmount,before:'0.5',after:'0.4',outgoing:true}],createdAt:Date.now()};};
+ h.context.enhancedLiveView();
+ await h.node('reviewSend').onclick();
+ assert.equal(reviewed.kind,'send');
+ assert.equal(reviewed.to,'0x3333333333333333333333333333333333333333');
+ assert.equal(reviewed.exactAmount,'0.1');
+ assert.match(h.html,/0\.4/);
+});
+test('live swap Max uses the gas-reserve maximum, not the prototype demo balance',()=>{
+ const h=liveSwapHarness();
+ h.context.TOKENS.QMS.bal=0;
+ h.bridge.actions.maxAmount=sym=>{assert.equal(sym,'QMS');return '0.4996';};
+ h.context.route='swap';
+ h.context.enhancedLiveView();
+ h.trade.els.swapMax.onclick();
+ assert.equal(h.trade.els.swapAmt.value,'0.4996');
+ assert.equal(h.context.swapState.amt,'0.4996');
+});
+test('live swap quote errors stay on the form and never look like a filled receive amount',async()=>{
+ const h=liveSwapHarness();
+ h.bridge.actions.quoteSwap=async()=>{throw Error('No liquidity route is available. Try another pair or a smaller amount.');};
+ h.bridge.actions.humanizeError=e=>e.message||String(e);
+ h.context.route='swap';
+ h.context.enhancedLiveView();
+ await settleQuote(h);
+ assert.equal(h.trade.els.swapOut.value,'');
+ assert.equal(h.trade.els.swapOut.placeholder,'—');
+ assert.match(h.trade.els.swapErr.textContent,/No liquidity/);
+ assert.match(h.trade.els.rateTxt.textContent,/Quote unavailable/);
+});
+test('generated wallet CSS starts with .qs-next-step and has no leading BOM',()=>{
+ const html=fs.readFileSync(new URL('../../wallet.html',import.meta.url),'utf8');
+ const injected=html.indexOf('<style>.qs-next-step');
+ assert.ok(injected>=0);
+ assert.equal(html.includes('\uFEFF.qs-next-step'),false);
+});
+test('live Activity empty state uses a next-step button instead of a dead end',()=>{
+ const h=harness();h.context.route='activity';h.node('actList');h.context.enhancedLiveView();
+ assert.match(h.node('actList').innerHTML,/Connect wallet/);
+ assert.doesNotMatch(h.node('actList').innerHTML,/Nothing here yet/);
+});
+test('home recent empty state uses the same next-step empty copy',()=>{
+ const h=harness();
+ const list=h.node('homeActList');
+ h.context.$=selector=>selector==='.recent .act-list'?list:selector.startsWith('#')?h.nodes.get(selector.slice(1))||null:null;
+ h.context.route='home';h.context.enhancedLiveView();
+ assert.match(list.innerHTML,/Connect wallet/);
+ assert.doesNotMatch(list.innerHTML,/Nothing here yet/);
+});
+test('disconnected home does not keep the demo price caption',()=>{
+ const h=harness();
+ const cap={textContent:'6 assets · demo prices'};
+ const orig=h.context.$;
+ h.context.$=selector=>selector==='.tokens>.h-row .sub'||selector==='.tokens .h-row .sub'?cap:orig(selector);
+ h.context.route='home';h.context.enhancedLiveView();
+ assert.match(cap.textContent,/QMS Testnet/);
+ assert.doesNotMatch(cap.textContent,/demo prices/);
+});
+test('swap review shows minimum received, slippage, and quote expiry before signing',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x2222222222222222222222222222222222222222',validatorLabel:'ECDSA'});
+ h.bridge.actions.prepareReview=async()=>({kind:'swap',quote:{priceImpact:0.4,slippageBps:100},quotedOutExact:'10',quotedMinExact:'9.9',amtOut:10,to:'USDC',changes:[{sym:'QMS',amount:'1',before:'2',after:'1',outgoing:true},{sym:'USDC',amount:'9.9',before:'0',after:'9.9',outgoing:false}],createdAt:Date.now()});
+ await h.context.openPreview({kind:'swap',title:'Review swap',from:'QMS',to:'USDC'});
+ assert.match(h.html,/Minimum received/);
+ assert.match(h.html,/9\.9 USDC/);
+ assert.match(h.html,/Max slippage/);
+ assert.match(h.html,/30 seconds/);
+ assert.equal(h.calls.length,0);
+});
+test('a late swap quote is discarded after disconnect',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'acct-a',address:'owner-a',activeChainId:19480,validatorLabel:'ECDSA'});
+ let resolveQuote;
+ h.bridge.actions.prepareReview=()=>new Promise(r=>resolveQuote=r);
+ const first=h.context.openPreview({kind:'swap',title:'Review swap',from:'QMS',to:'USDC'});
+ await Promise.resolve();
+ h.events['qs:bridge-update']();
+ Object.assign(h.bridge.state,{isConnected:false,smartAccountAddress:'',address:''});
+ h.events['qs:bridge-update']();
+ resolveQuote({kind:'swap',quote:{priceImpact:1.2,slippageBps:100},quotedOutExact:'9.9',quotedMinExact:'9.8',amtOut:9.9,to:'USDC',changes:[{sym:'QMS',amount:'1',before:'2',after:'1',outgoing:true}],createdAt:Date.now()});
+ await first;
+ assert.doesNotMatch(h.html,/9\.9/);
+ assert.doesNotMatch(h.html,/Expected output/);
+});
+test('a late swap quote cannot replace the review after the wallet changes',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'acct-a',address:'owner-a',activeChainId:19480,validatorLabel:'ECDSA'});
+ let resolveQuote;
+ h.bridge.actions.prepareReview=()=>new Promise(r=>resolveQuote=r);
+ const first=h.context.openPreview({kind:'swap',title:'Review swap',from:'QMS',to:'USDC'});
+ await Promise.resolve();
+ h.events['qs:bridge-update']();
+ Object.assign(h.bridge.state,{smartAccountAddress:'acct-b',address:'owner-b'});
+ h.events['qs:bridge-update']();
+ resolveQuote({kind:'swap',quote:{priceImpact:1.2},quotedOutExact:'9.9',amtOut:9.9,changes:[{sym:'QMS',amount:'1',before:'2',after:'1',outgoing:true},{sym:'USDC',amount:'9.9',before:'0',after:'9.9',outgoing:false}],createdAt:Date.now()});
+ await first;
+ assert.doesNotMatch(h.html,/9\.9/);
+ assert.doesNotMatch(h.html,/Expected output/);
+});
+test('repeated confirmation while a request is running submits only once',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});let complete,count=0;
+ h.context.pending={kind:'send'};h.bridge.actions.submitReview=()=>{count++;return new Promise(resolve=>complete=resolve);};const first=h.context.runSigning();await h.context.runSigning();assert.equal(count,1);complete({txHash:'0x123'});await first;assert.match(h.html,/Transfer confirmed/);
+});
+test('Ethereum Mainnet is treated as the wrong network',()=>{
+ const h=harness({isConnected:true,isCorrectChain:false,walletChainId:1,walletChainName:'Ethereum Mainnet'});
+ h.context.openOnboardingModal();
+ assert.match(h.html,/Switch to QMS Testnet/);
+ assert.match(h.html,/Ethereum Mainnet/);
+ assert.ok(h.nodes.has('qsSwitchQms'));
+});
+test('Base Sepolia and Arbitrum Sepolia stay coming soon and require QMS',()=>{
+ for (const [id,name] of [[84532,'Base Sepolia'],[421614,'Arbitrum Sepolia']]) {
+  const h=harness({isConnected:true,isCorrectChain:false,walletChainId:id,walletChainName:name});
+  h.context.openOnboardingModal();
+  assert.match(h.html,/Switch to QMS Testnet/);
+  assert.match(h.html,new RegExp(name));
+  assert.match(h.html,/not enabled/);
+ }
+});
+test('WalletConnect waiting offers cancel and retry back to the list',async()=>{
+ const h=harness();
+ let resolveWc;
+ h.bridge.actions.connectWalletConnect=()=>new Promise(r=>{resolveWc=r;});
+ h.context.openOnboardingModal();
+ const wait=h.node('qsConnWC').onclick();
+ await Promise.resolve();
+ assert.match(h.html,/WalletConnect QR/);
+ assert.ok(h.nodes.has('qsConnectCancel'));
+ assert.ok(h.nodes.has('qsConnectRetry'));
+ h.node('qsConnectCancel').onclick();
+ assert.match(h.html,/Connect a mobile wallet/);
+ assert.ok(h.calls.includes('cancel'));
+ resolveWc();
+ await wait;
+});
+test('native Send lists active spending keys',()=>{
+ const key={keyAddress:'0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',active:true,hasPrivateKey:true,validAfter:0,validUntil:4102444800,maxPerTx:'10000000000000000',maxTotal:'50000000000000000',spent:'0'};
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,sessionKeysSupported:true,sessionKeys:[key],nativeSymbol:'QMS'});
+ h.context.route='send';
+ h.node('view');h.node('pasteBtn');h.node('maxBtn');h.node('amtInput');
+ h.context.enhancedLiveView();
+ assert.ok(h.nodes.has('qsSessionKey'));
+ assert.match(h.node('amtInput').innerHTML,/Spending key/);
+});
+test('paymaster settings show allowlist and sponsorship caps',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,isPaymasterSponsored:true,paymasterDeposit:'0.01 QMS',sponsorSendsEnabled:true,paymasterPolicy:{allowlisted:true,sponsorAll:false,sponsorFactoryAccounts:false,maxOpCost:'0.001',maxCostPerAccount:'0.002',maxOpsPerAccount:'10',maxSponsoredGas:'1200000',accountOps:'1',accountSpent:'0.0001',symbol:'QMS'}});
+ h.context.openPaymaster();
+ assert.match(h.html,/Allowlisted/);
+ assert.match(h.html,/Max cost per UserOp/);
+ assert.match(h.html,/Max sponsored gas/);
+ assert.match(h.html,/0\.001/);
+});
+test('message signing is EIP-191 and verifies the returned signature',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});
+ h.context.openMessageSign();
+ assert.match(h.html,/EIP-191/);
+ assert.match(h.html,/Typed structured data is not used/);
+ assert.ok(h.nodes.has('qsMsgSign'));
+ assert.ok(h.nodes.has('qsMsgVerify'));
+});
+test('recovery details include root, epoch, used leaves, and overwrite protection',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,recoveryState:{supported:true,configured:true,recoveryRoot:'0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',recoveryEpoch:2,usedCount:1,remainingCount:15,usedLeaves:[true,false]}});
+ h.context.openRecovery();
+ assert.match(h.html,/Configured/);
+ assert.match(h.html,/Epoch/);
+ assert.match(h.html,/Used leaves/);
+ assert.match(h.html,/never overwrites/);
+});
+test('home paints compact migrate and faucet notice cards',()=>{
+ const migrate=harness({ready:true,isConnected:true,isCorrectChain:true,isAccountDeployed:true,needsMigration:true,legacyAccountAddress:'0xold',legacyAccountBalance:'1.25 QMS',tokens:{QMS:{bal:4}}});
+ migrate.node('view');
+ migrate.context.route='home';
+ migrate.context.enhancedLiveView();
+ const migrateHtml=migrate.node('view').innerHTML;
+ assert.match(migrateHtml,/qs-notice-stack/);
+ assert.match(migrateHtml,/qs-notice-ic/);
+ assert.match(migrateHtml,/Funds on a previous account/);
+ assert.match(migrateHtml,/1\.25 QMS/);
+ assert.match(migrateHtml,/Move funds/);
+ assert.doesNotMatch(migrateHtml,/factory/i);
+ assert.doesNotMatch(migrateHtml,/Get testnet QMS/);
+ assert.ok(migrate.nodes.has('qsMigrateOpen'));
+ migrate.context.enhancedLiveView();
+ assert.equal(migrate.node('view').innerHTML.split('qsMigrateBanner').length-1,1);
+ migrate.node('qsNoticeStack').remove();
+ migrate.context.enhancedLiveView();
+ assert.match(migrate.node('view').innerHTML,/qsMigrateBanner/);
+ const faucet=harness({ready:true,isConnected:true,isCorrectChain:true,isAccountDeployed:true,tokens:{QMS:{bal:0}}});
+ faucet.node('view');
+ faucet.context.route='home';
+ faucet.context.enhancedLiveView();
+ const faucetHtml=faucet.node('view').innerHTML;
+ assert.match(faucetHtml,/Get testnet QMS/);
+ assert.match(faucetHtml,/Open faucet/);
+ assert.match(faucetHtml,/Receive address/);
+ assert.doesNotMatch(faucetHtml,/factory/i);
+ assert.ok(faucet.nodes.has('qsFaucet'));
+ assert.ok(faucet.nodes.has('qsNextAction'));
+ faucet.node('qsNextAction').onclick();
+ assert.ok(faucet.calls.includes('receive'));
+});
+test('notice painter accepts a view without dataset',()=>{
+ const h=harness({ready:true,isConnected:true,isCorrectChain:true,isAccountDeployed:true,tokens:{QMS:{bal:0}}});
+ const view=h.node('view');
+ delete view.dataset;
+ h.context.route='home';
+ assert.doesNotThrow(()=>h.context.enhancedLiveView());
+ assert.match(h.node('view').innerHTML,/Get testnet QMS/);
+});
+test('new users can step through the intro and skip to account creation',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,address:'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});
+ h.context.openOnboardingModal();
+ assert.match(h.html,/Welcome to QuantumSafe/);
+ h.node('qsIntroNext').onclick();
+ assert.match(h.html,/How the wallet works/);
+ h.node('qsIntroBack').onclick();
+ assert.match(h.html,/Welcome to QuantumSafe/);
+ h.node('qsIntroSkip').onclick();
+ assert.match(h.html,/Create your smart account/);
+ assert.match(h.html,/Paid by/);
+ assert.doesNotMatch(h.html,/Setup fee/);
+ assert.doesNotMatch(h.html,/Your owner wallet pays the setup fee/);
+});
+test('intro screen 3 uses one Example preview label',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,address:'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});
+ h.context.openOnboardingModal();
+ h.node('qsIntroNext').onclick();
+ h.node('qsIntroNext').onclick();
+ assert.match(h.html,/What you can do/);
+ assert.match(h.html,/Batch send/);
+ assert.match(h.html,/Example preview/);
+ assert.equal((h.html.match(/Example preview/g)||[]).length,1);
+ assert.doesNotMatch(h.html,/Example amount/);
+ assert.doesNotMatch(h.html,/qs-ex-tag/);
+});
+test('account creation paints approval, submitted, then created',async()=>{
+ const owner='0x1111111111111111111111111111111111111111';
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,address:owner,factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});
+ h.bridge.helpers.markWelcomeIntroSeen(owner);
+ let release;
+ h.bridge.actions.deployAccount=async(opts)=>{
+  opts?.onStage?.('approval');
+  await new Promise(r=>{release=r;});
+  opts?.onStage?.('submitted',{txHash:'0xabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca'});
+  Object.assign(h.bridge.state,{isAccountDeployed:true,mustCreate:false,smartAccountAddress:'0x2222222222222222222222222222222222222222'});
+  opts?.onStage?.('created',{txHash:'0xabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca'});
+  h.calls.push('deploy');
+  return {txHash:'0xabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca',accountAddress:'0x2222222222222222222222222222222222222222'};
+ };
+ h.context.openOnboardingModal('create');
+ const pending=h.node('qsDeployBtn').onclick();
+ await Promise.resolve();
+ assert.match(h.html,/Waiting for approval in the wallet/);
+ release();
+ await pending;
+ assert.match(h.html,/Your account is ready/);
+ assert.match(h.html,/QMS Scan/);
+});
+test('a pending create resumes without a second confirmation click',async()=>{
+ const owner='0x1111111111111111111111111111111111111111';
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,address:owner,factoryPredictedAddress:'0x2222222222222222222222222222222222222222',pendingCreate:{hash:'0x'+'ab'.repeat(32)}});
+ h.bridge.helpers.markWelcomeIntroSeen(owner);
+ h.context.openOnboardingModal('create');
+ await Promise.resolve();
+ await Promise.resolve();
+ assert.deepEqual(h.calls,['deploy']);
+ assert.match(h.html,/Your account is ready/);
+});
+test('add funds after create can skip to Home',async()=>{
+ const h=harness();
+ h.context.openOnboardingModal();
+ await h.node('qsConnBrowser').onclick();
+ h.node('qsIntroSkip').onclick();
+ await h.node('qsDeployBtn').onclick();
+ assert.match(h.html,/qsSkipFunds[\s\S]*Add funds/);
+ h.node('qsSkipFunds').onclick();
+ assert.match(h.html,/Add funds/);
+ assert.match(h.html,/qs-funds-qr/);
+ h.node('qsFundsSkip').onclick();
+ assert.ok(h.calls.includes('go:home'));
+});
+test('create Paid by shows the wallet name and labels the owner balance separately',()=>{
+ const owner='0x1111111111111111111111111111111111111111';
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,address:owner,factoryPredictedAddress:'0x2222222222222222222222222222222222222222',ownerBalance:'0.0010 QMS'});
+ h.bridge.helpers.markWelcomeIntroSeen(owner);
+ h.bridge.helpers.readOwnerWalletMeta=()=>({id:'rabby',name:'Rabby Wallet',rdns:'io.rabby'});
+ h.context.openOnboardingModal('create');
+ assert.match(h.html,/<span>Paid by<\/span><b>Rabby Wallet<\/b>/);
+ assert.doesNotMatch(h.html,/Rabby Wallet · 0\.0010 QMS/);
+ assert.match(h.html,/<span>Wallet balance<\/span><b>0.0010 QMS<\/b>/);
+});
+test('remembered connected wallet is shown after reload instead of the first extension',()=>{
+ const owner='0x1111111111111111111111111111111111111111';
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,address:owner,factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});
+ h.bridge.actions.listInjectedWallets=()=>[{id:'metamask',name:'MetaMask',rdns:'io.metamask'},{id:'rabby',name:'Rabby Wallet',rdns:'io.rabby'}];
+ h.bridge.helpers.readOwnerWalletMeta=()=>({id:'rabby',name:'Rabby Wallet',rdns:'io.rabby'});
+ h.context.openOnboardingModal();
+ assert.match(h.html,/Rabby Wallet/);
+ assert.doesNotMatch(h.html,/MetaMask/);
+ h.node('qsIntroSkip').onclick();
+ assert.match(h.html,/Rabby Wallet/);
+ assert.doesNotMatch(h.html,/MetaMask/);
+});
+test('unidentified connected wallet does not fall back to the first extension',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,address:'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});
+ h.bridge.actions.listInjectedWallets=()=>[{id:'metamask',name:'MetaMask',rdns:'io.metamask'},{id:'rabby',name:'Rabby Wallet',rdns:'io.rabby'}];
+ h.bridge.helpers.readOwnerWalletMeta=()=>null;
+ h.context.openOnboardingModal();
+ assert.match(h.html,/Connected wallet/);
+ assert.doesNotMatch(h.html,/MetaMask/);
+ assert.doesNotMatch(h.html,/Rabby Wallet/);
+});
+test('send confirmation uses staged progress before the success screen',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x2222222222222222222222222222222222222222'});
+ h.context.pending={kind:'send'};
+ let release;
+ h.bridge.actions.submitReview=()=>new Promise(r=>{release=r;});
+ const wait=h.context.runSigning();
+ await Promise.resolve();
+ assert.match(h.html,/Waiting for approval in the wallet/);
+ release({txHash:'0x123'});
+ await wait;
+ assert.match(h.html,/Transfer confirmed/);
+});
+test('the same wallet updating does not reset the intro step',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,address:'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});
+ h.context.openOnboardingModal();
+ h.node('qsIntroNext').onclick();
+ assert.match(h.html,/How the wallet works/);
+ h.context.connectIntent=true;
+ h.events['qs:bridge-update']();
+ assert.match(h.html,/How the wallet works/);
+ assert.doesNotMatch(h.html,/Welcome to QuantumSafe/);
+});
+test('Change owner wallet opens the picker and stays open after disconnect updates',async()=>{
+ const owner='0x1111111111111111111111111111111111111111';
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,address:owner,factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});
+ h.bridge.helpers.markWelcomeIntroSeen(owner);
+ h.context.openOnboardingModal('create');
+ assert.match(h.html,/Create your smart account/);
+ h.events['qs:bridge-update']();
+ let releaseDisconnect;
+ h.bridge.actions.disconnect=()=>new Promise(r=>{releaseDisconnect=r;});
+ const pending=h.node('qsChangeOwner').onclick();
+ assert.match(h.html,/Your wallet starts here/);
+ Object.assign(h.bridge.state,{isConnected:false});
+ h.events['qs:bridge-update']();
+ assert.match(h.html,/Your wallet starts here/);
+ assert.equal(h.open,true);
+ Object.assign(h.bridge.state,{isConnected:false,address:''});
+ h.events['qs:bridge-update']();
+ assert.match(h.html,/Your wallet starts here/);
+ assert.equal(h.open,true);
+ assert.ok(!h.calls.some(c=>String(c).includes('Wallet changed')));
+ releaseDisconnect();
+ await pending;
+ h.events['qs:bridge-update']();
+ assert.match(h.html,/Your wallet starts here/);
+ assert.equal(h.open,true);
+ assert.ok(h.nodes.has('qsConnBrowser'));
+});
+test('restore Change owner wallet also opens the picker',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});
+ h.context.openOnboardingModal('restore');
+ assert.match(h.html,/No account found/);
+ await h.node('qsChangeOwner').onclick();
+ assert.match(h.html,/Your wallet starts here/);
+ assert.equal(h.open,true);
+ h.events['qs:bridge-update']();
+ assert.match(h.html,/Your wallet starts here/);
+});
+test('account Disconnect still closes the dialog and returns Home',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x2222222222222222222222222222222222222222',address:'0x1111111111111111111111111111111111111111'});
+ h.context.openOnboardingModal();
+ assert.match(h.html,/Your smart account/);
+ await h.node('qsDisconnect').onclick();
+ assert.ok(h.calls.includes('disconnect'));
+ assert.ok(h.calls.includes('go:home'));
+ assert.equal(h.open,false);
+ h.events['qs:bridge-update']();
+ assert.equal(h.open,false);
+ assert.ok(!h.calls.some(c=>String(c).includes('Wallet changed')));
+});
+test('token logos use official local assets and letter fallbacks for custom tokens',()=>{
+ const h=harness();
+ h.context.TOKENS={QMS:{sym:'QMS',cls:'qms'},USDC:{sym:'USDC',cls:'usdc'},SAM:{sym:'SAM',cls:'custom',custom:true,address:'0x1111111111111111111111111111111111111111'}};
+ assert.match(h.context.tlogo('QMS'),/\/tokens\/qms\.png/);
+ assert.match(h.context.tlogo('QMS'),/object-fit:contain/);
+ assert.match(h.context.tlogo('USDC'),/\/tokens\/usdc\.svg/);
+ assert.match(h.context.tlogo('SAM'),/tlogo custom letter/);
+ assert.match(h.context.tlogo('SAM'),/>S</);
+ assert.doesNotMatch(h.context.tlogo('SAM'),/usdc/);
+});
+test('intro skip sits in the header and disappears on the last screen',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,address:'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});
+ h.context.openOnboardingModal();
+ assert.match(h.html,/qs-intro-skip/);
+ assert.match(h.html,/qs-intro-nav/);
+ h.node('qsIntroNext').onclick();
+ h.node('qsIntroNext').onclick();
+ assert.match(h.html,/What you can do/);
+ assert.match(h.html,/1\.25 QMS/);
+ assert.match(h.html,/Batch send/);
+ assert.ok(!h.nodes.has('qsIntroSkip'));
+ assert.ok(h.nodes.has('qsIntroBack'));
+ assert.ok(h.nodes.has('qsIntroNext'));
+});
+test('faucet and previous-funds banners stay on Home',()=>{
+ const state={ready:true,isConnected:true,isCorrectChain:true,isAccountDeployed:true,needsMigration:true,legacyAccountAddress:'0xold',legacyAccountBalance:'1.25 QMS',tokens:{QMS:{bal:0}}};
+ const send=harness(state);
+ send.node('view');send.node('pasteBtn');send.node('maxBtn');send.node('amtInput');
+ send.context.route='send';
+ send.context.enhancedLiveView();
+ assert.doesNotMatch(send.node('view').innerHTML,/Get testnet QMS/);
+ assert.doesNotMatch(send.node('view').innerHTML,/Funds on a previous account/);
+ const home=harness(state);
+ home.node('view');
+ home.context.route='home';
+ home.context.enhancedLiveView();
+ assert.match(home.node('view').innerHTML,/Get testnet QMS/);
+ assert.match(home.node('view').innerHTML,/Funds on a previous account/);
+});
+test('wrong-network banners still paint off Home',()=>{
+ const h=harness({ready:true,isConnected:true,isCorrectChain:false,walletChainName:'Ethereum Mainnet'});
+ h.node('view');h.node('pasteBtn');h.node('maxBtn');h.node('amtInput');
+ h.context.route='send';
+ h.context.enhancedLiveView();
+ assert.match(h.node('view').innerHTML,/Switch to QMS Testnet/);
+});
+test('ECDSA already active continues to Add funds, while W-OTS+ opens Security',async()=>{
+ const h=harness();
+ h.context.openOnboardingModal();
+ await h.node('qsConnBrowser').onclick();
+ h.node('qsIntroSkip').onclick();
+ await h.node('qsDeployBtn').onclick();
+ h.node('qsGoSecurity').onclick();
+ h.node('qsValEcdsa').onclick();
+ assert.match(h.html,/Add funds/);
+ h.node('qsFundsSkip').onclick();
+ const choice=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x2222222222222222222222222222222222222222',activeValidator:'ecdsa'});
+ choice.context.paintValidatorChoice();
+ choice.node('qsValWots').onclick();
+ assert.ok(choice.calls.includes('go:security'));
+});
+test('activity details use a square card with short hashes and copy chips',()=>{
+ const tx='0x0d4b640e96b51372ae0c5f318b8b2643633fa391b4f31b2a8b7b1d4cfabcdef0';
+ const userOp='0x3fc0ba2d1d6c229fc5dcb166cf928031aede20ee5676e5760b583b7abcdef012';
+ const acct='0xEeF140188305adbf43Cd11C5484EbEc2C7Bfa0Be';
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:acct});
+ const classes=new Set();
+ h.context.modal.classList={add(...c){c.forEach(x=>classes.add(x));},remove(...c){c.forEach(x=>classes.delete(x));},contains(x){return classes.has(x);}};
+ h.context.activity=[{title:'Sent 0.1 QMS',sub:'QMS Testnet · 7m ago',val:'-0.1 QMS',txHash:tx,userOpHash:userOp}];
+ h.context.inspectActivity(0);
+ assert.ok(classes.has('qs-square-shell'));
+ assert.ok(classes.has('qs-tx-square'));
+ assert.match(h.html,/qs-tx-body/);
+ assert.match(h.html,/qs-hash-stack/);
+ assert.match(h.html,/>0x0d4b…def0</);
+ assert.match(h.html,/>0x3fc0…f012</);
+ assert.match(h.html,/>0xEeF1…a0Be</);
+ assert.match(h.html,/data-copy-addr="0x0d4b640e96b51372ae0c5f318b8b2643633fa391b4f31b2a8b7b1d4cfabcdef0"/);
+ assert.doesNotMatch(h.html,/>0x0d4b640e96b51372ae0c5f318b8b2643633fa391b4f31b2a8b7b1d4cfabcdef0</);
+ assert.doesNotMatch(h.html,/>0x3fc0ba2d1d6c229fc5dcb166cf928031aede20ee5676e5760b583b7abcdef012</);
+ assert.ok(h.nodes.has('qsCopyTxHash'));
+ assert.ok(h.nodes.has('qsCopyTxUserOp'));
+ assert.match(h.html,/QMS Scan/);
+});
+test('picking USDT updates the receive chip, chart pair, and quote labels without remounting',async()=>{
+ const h=liveSwapHarness();
+ h.bridge.actions.quoteSwap=async({toSym})=>{
+  return {outNum:0.049,minOutNum:0.04851,rate:0.49,priceImpact:0.29,mode:'swap',toSym};
+ };
+ h.context.route='swap';
+ h.context.enhancedLiveView();
+ assert.match(h.trade.els.swapTo.innerHTML,/\bUSDC\b/);
+ h.context.swapState.to='USDT';
+ assert.match(h.trade.els.swapTo.innerHTML,/\bUSDT\b/);
+ h.context.enhancedLiveView();
+ assert.match(h.trade.els.swapTo.innerHTML,/\bUSDT\b/);
+ assert.doesNotMatch(h.trade.els.swapTo.innerHTML,/\bUSDC\b/);
+ assert.match(h.trade.els.swapPair.textContent,/QWAP · QMS \/ USDT/);
+ await settleQuote(h);
+ assert.match(h.trade.els.rateTxt.textContent,/1 QMS = 0\.49 USDT/);
+});
+test('recent swaps show overlapping token logos and a short pair title',()=>{
+ const h=liveSwapHarness();
+ const title={textContent:'Swapped QMS -> USDC on QWAP'};
+ const ic={className:'a-ic swap',innerHTML:'icon'};
+ h.trade.recentRows=[{
+  dataset:{act:'0'},
+  classList:{add(){}},
+  getAttribute(name){return name==='data-act'?'0':null;},
+  querySelector(sel){
+   if(sel==='.a-ic, .qs-swap-logos, .activity-assets'||sel==='.a-ic, .qs-swap-logos'||sel==='.a-ic')return ic;
+   if(sel==='.t b')return title;
+   return null;
+  }
+ }];
+ h.context.activity=[{type:'swap',title:'Swapped QMS -> USDC on QWAP',sub:'QMS Testnet · 33m ago',val:'-0.1 QMS'}];
+ h.context.route='swap';
+ h.context.enhancedLiveView();
+ assert.equal(ic.className,'qs-swap-logos');
+ assert.match(ic.innerHTML,/qms\.png/i);
+ assert.match(ic.innerHTML,/usdc\.svg/i);
+ assert.equal(title.textContent,'QMS → USDC');
+});
+test('swap review is a square card and shortens wrapping 18-decimal amounts',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x2222222222222222222222222222222222222222',validatorLabel:'ECDSA'});
+ const classes=new Set();
+ h.context.modal.classList={add(...c){c.forEach(x=>classes.add(x));},remove(...c){c.forEach(x=>classes.delete(x));},contains(x){return classes.has(x);}};
+ h.context.TOKENS={QMS:{sym:'QMS',bal:0.3,dec:18},USDT:{sym:'USDT',bal:0,dec:6}};
+ h.bridge.actions.prepareReview=async()=>({kind:'swap',quote:{priceImpact:0.29,slippageBps:100},quotedOutExact:'0.049638',quotedMinExact:'0.0491419',amtOut:0.049638,to:'USDT',from:'QMS',changes:[{sym:'QMS',amount:'0.1',before:'0.2999999300303102156',after:'0.1999999300303102156',outgoing:true},{sym:'USDT',amount:'0.0491419',before:'0',after:'0.0491419',outgoing:false}],createdAt:Date.now()});
+ await h.context.openPreview({kind:'swap',title:'Review swap',from:'QMS',to:'USDT',amtIn:0.1});
+ assert.ok(classes.has('qs-square-shell'));
+ assert.ok(classes.has('qs-review-square'));
+ assert.match(h.html,/id="qsFlowError"[^>]*><\/div><\/div><div class="m-actions">/);
+ assert.match(h.html,/qs-review-pair/);
+ assert.match(h.html,/Minimum received/);
+ assert.match(h.html,/0\.049141 USDT/);
+ assert.doesNotMatch(h.html,/0\.049142/);
+ assert.doesNotMatch(h.html,/0\.0491419/);
+ assert.match(h.html,/30 seconds/);
+ assert.doesNotMatch(h.html,/qs-review-ttl/);
+ assert.doesNotMatch(h.html,/0\.2999999300303102156/);
+ assert.doesNotMatch(h.html,/0\.1999999300303102156/);
+ assert.doesNotMatch(h.html,/0\.2999999300303102/);
+ assert.match(h.html,/Now 0\.299999</);
+});
+test('activity details without a receipt stay on the square card',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0xEeF140188305adbf43Cd11C5484EbEc2C7Bfa0Be'});
+ const classes=new Set();
+ h.context.modal.classList={add(...c){c.forEach(x=>classes.add(x));},remove(...c){c.forEach(x=>classes.delete(x));},contains(x){return classes.has(x);}};
+ h.context.activity=[{title:'Recorded locally',sub:'QMS Testnet',val:'-0.1 QMS'}];
+ h.context.inspectActivity(0);
+ assert.ok(classes.has('qs-tx-square'));
+ assert.match(h.html,/No on-chain receipt/);
+ assert.doesNotMatch(h.html,/QMS Scan/);
+ assert.match(h.html,/data-close/);
+});
+
+
+test('auto-connected new owner opens Welcome only after account lookup completes',()=>{
+ const h=harness({address:'0x1111111111111111111111111111111111111111',isConnected:true,isCorrectChain:true,isAccountDeployed:false,isAccountStateLoading:true});
+ h.events['qs:bridge-update']();assert.equal(h.open,false);
+ h.bridge.state.isAccountStateLoading=false;h.events['qs:bridge-update']();
+ assert.match(h.html,/Welcome to QuantumSafe/);
+});
+test('Check status invokes account discovery, not the account summary',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountStateLoading:true});
+ h.bridge.actions.retryAccountLookup=()=>h.calls.push('lookup');
+ const button=h.node('qsNoticePrimary0');h.context.bindNoticeAction('#qsNoticePrimary0','lookup');button.onclick();
+ assert.deepEqual(h.calls,['lookup']);assert.equal(button.disabled,true);assert.match(button.textContent,/Checking account/);assert.equal(h.open,false);
+});
+test('lookup retry surfaces an immediate failure and enables another attempt',()=>{
+ const h=harness();h.bridge.actions.retryAccountLookup=()=>{throw Error('RPC unavailable');};
+ const button=h.node('retry');h.context.retryAccountLookup(button);
+ assert.equal(button.disabled,false);assert.ok(h.calls.some(c=>String(c).includes('RPC unavailable')));
+});
+test('insufficient preview balances never display a negative remaining amount',()=>{
+ const h=harness();h.context.TOKENS={QMS:{dec:2}};
+ const negative=h.context.swapPreviewRow('QMS',-.005,0,-.005);
+ assert.match(negative,/Not enough balance/);assert.doesNotMatch(negative,/-&lt;|-</);
+ assert.match(h.context.swapPreviewRow('QMS',-.005,.01,.005),/0.005/);
+ assert.equal(h.context.displayReviewAmt('0.002489',6),'0.002489');
+ assert.equal(h.context.displayReviewAmt('0.0000001',6),'<0.000001');
+});
+test('security confirmation uses product engine names',()=>{
+ const h=harness();assert.equal(h.context.validatorEngineLabel('pq'),'W-OTS+');
+ assert.equal(h.context.validatorEngineLabel('hybrid'),'Hybrid');assert.equal(h.context.validatorEngineLabel('ecdsa'),'ECDSA');
+});
+test('owner without QMS cannot create an account before funding gas',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,ownerBalanceRaw:0,factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});
+ h.context.openOnboardingModal('create');assert.equal(h.node('qsDeployBtn').disabled,true);
+ assert.match(h.node('qsFlowError').innerHTML,/owner wallet needs a little QMS/);
+});
+test('unfunded protection proposal offers Receive before opening a signer',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});h.bridge.actions.canFundValidatorSwitch=()=>false;
+ h.context.confirmSecurity('Switch to W-OTS+','Proposal','switchValidator',['pq']);
+ assert.match(h.html,/Add QMS to your smart account first/);assert.ok(h.nodes.has('qsFundProtection'));
+ assert.equal(h.nodes.has('qsSecurityConfirm'),false);assert.equal(h.calls.length,0);
+});
+test('swap transaction details contain both paid and received amounts',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});
+ h.context.activity=[{type:'swap',title:'QMS to USDT',val:'-0.005 QMS',val2:'Min 0.002489 USDT',raw:{}}];
+ h.context.inspectActivity(0);assert.match(h.html,/-0.005 QMS/);assert.match(h.html,/Min 0.002489 USDT/);
+});
+
+
+test('wrap and unwrap reviews name the action explicitly',async()=>{
+ for(const mode of ['wrap','unwrap']){
+  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});
+  h.bridge.actions.prepareReview=async input=>({...input,quote:{mode},quotedMinExact:'0.005',changes:[],createdAt:Date.now()});
+  await h.context.openPreview({kind:'swap',title:'Review swap',from:'QMS',to:'WQMS',amtIn:'.005'});
+  assert.match(h.node('signBtn').innerHTML||h.html,new RegExp('Confirm '+mode));
+ }
+});
+test('wrap and unwrap success uses the correct action and six-decimal amounts',async()=>{
+ for(const mode of ['wrap','unwrap']){
+  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});
+  const selector=h.context.$;h.context.$=(sel,...args)=>sel==='.sx-done'?h.node('swapDone'):sel==='.sx-done .ttl'?h.node('successTitle'):sel==='.sx-done .sm'?h.node('successSummary'):selector(sel,...args);
+  h.context.runSwapAnim=()=>{};
+  h.bridge.actions.submitReview=async()=>({txHash:'0x123',activity:{amountOutExact:true,amountOut:'0.002489'}});
+  h.context.pending={kind:'swap',from:'QMS',to:'WQMS',exactAmount:'0.005',quote:{mode},quotedMinExact:'0.00248'};
+  await h.context.runSigning();
+  assert.equal(h.node('successTitle').textContent,(mode==='wrap'?'Wrap':'Unwrap')+' confirmed');
+  assert.match(h.node('successSummary').innerHTML,/>Paid</);assert.match(h.node('successSummary').innerHTML,/0.005 QMS/);assert.match(h.node('successSummary').innerHTML,/>Received</);assert.match(h.node('successSummary').innerHTML,/0.002489 WQMS/);
+ }
+});
+
+
+test('Send enhancements tolerate a missing bridge state on first load',()=>{
+ const h=harness();h.bridge.state=null;h.context.liveState=null;h.context.route='send';h.node('view');
+ assert.doesNotThrow(()=>h.context.enhancedLiveView());
+ assert.equal(h.nodes.has('qsSessionKeyWrap'),false);
+});
+test('swap review stays disabled for an insufficient pay balance and explains the selected asset',async()=>{
+ const h=liveSwapHarness();h.context.route='swap';h.context.swapState={from:'USDC',to:'QMS',amt:'1'};h.trade.els.swapAmt.value='1';
+ h.bridge.actions.quoteSwap=async()=>({outNum:2,minOutNum:1.98,rate:2,mode:'swap'});
+ h.context.enhancedLiveView();assert.equal(h.trade.els.reviewSwap.disabled,true);
+ assert.equal(h.trade.els.swapErr.textContent,'Not enough USDC balance');
+ await settleQuote(h);assert.equal(h.trade.els.reviewSwap.disabled,true);assert.equal(h.trade.els.swapErr.textContent,'Not enough USDC balance');
+ let reviews=0;h.context.openPreview=()=>{reviews++;};h.trade.els.reviewSwap.onclick();assert.equal(reviews,0);
+ h.context.TOKENS.USDC.bal=2;h.context.updateSwapReviewBalance(h.trade);assert.equal(h.trade.els.reviewSwap.disabled,false);
+});
+test('USD formatting and live quotes tolerate a token disappearing from the table',async()=>{
+ const h=liveSwapHarness();h.context.route='swap';delete h.context.TOKENS.USDC;
+ h.bridge.actions.quoteSwap=async()=>({outNum:2,minOutNum:1.98,rate:2,mode:'swap'});
+ assert.doesNotThrow(()=>h.context.enhancedLiveView());await settleQuote(h);
+ assert.equal(h.context.liveSwapUsd(1,undefined),'Price unavailable');
+});
+
+
+test('Send mini preview uses exact base units and matches Review truncation',()=>{
+ const h=harness();h.context.TOKENS={QMS:{sym:'QMS',bal:0.019498,balanceExact:'0.019497999999999999',balanceWei:19497999999999999n,decimals:18}};
+ const row=h.context.miniRow('QMS',-.001,.019498,.018498);
+ assert.match(row,/0.019497/);assert.match(row,/0.018497/);assert.doesNotMatch(row,/0.019498|0.018498/);
+});
+test('swap guard uses current bridge balances rather than stale prototype balances',()=>{
+ const h=liveSwapHarness({tokens:{QMS:{sym:'QMS',decimals:18,balanceWei:0n}}});h.context.route='swap';h.context.TOKENS.QMS.bal=50;
+ h.context.enhancedLiveView();assert.equal(h.trade.els.reviewSwap.disabled,true);assert.equal(h.trade.els.swapErr.textContent,'Not enough QMS balance');
+});
+
+
+test('Deposit opens without signing, validates the amount and submits only on the explicit action',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:'0x1111111111111111111111111111111111111111',smartAccountAddress:'0x2222222222222222222222222222222222222222',activeChainId:19480,ownerBalanceWei:1000000000000000000n,tokens:{QMS:{balanceWei:0n}}});
+ h.bridge.actions.depositFromWallet=async(amount,scope)=>{h.calls.push({amount,scope});return {txHash:'0xdeposit'};};
+ h.context.openDepositModal();assert.match(h.html,/Deposit QMS/);assert.equal(h.calls.length,0);assert.equal(h.node('qsDepositSubmit').disabled,true);
+ const amount=h.node('qsDepositAmount');amount.value='2';amount.oninput();assert.equal(h.node('qsDepositSubmit').disabled,true);assert.match(h.node('qsDepositError').textContent,/Not enough QMS/);
+ amount.value='.1';amount.oninput();assert.equal(h.node('qsDepositSubmit').disabled,false);assert.equal(h.calls.length,0);
+ await h.node('qsDepositSubmit').onclick();assert.equal(h.calls[0].amount,'0.1');assert.match(h.html,/Deposit confirmed/);assert.match(h.html,/View activity/);
+});
+test('Deposit rejection stays actionable without claiming a transfer succeeded',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:'0x1111111111111111111111111111111111111111',smartAccountAddress:'0x2222222222222222222222222222222222222222',ownerBalanceWei:1000000000000000000n});
+ h.bridge.actions.depositFromWallet=async()=>{throw Error('Rejected in wallet');};h.context.openDepositModal();h.node('qsDepositAmount').value='.1';h.node('qsDepositAmount').oninput();await h.node('qsDepositSubmit').onclick();
+ assert.match(h.html,/Deposit needs attention/);assert.match(h.html,/Rejected in wallet/);assert.match(h.html,/Back to deposit/);assert.doesNotMatch(h.html,/Deposit confirmed/);
+});
+test('creation, progress and success use the compact centered shell',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,address:'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});
+ const shells=[];h.context.modal.classList={add:c=>shells.push(c),remove(){},contains(){return false;}};
+ h.context.openOnboardingModal('create');h.context.paintCreateProgress('approval');h.context.paintCreateSuccess({accountAddress:'0x2222222222222222222222222222222222222222'});
+ assert.equal(shells.filter(c=>c==='qs-create-square').length,3);assert.ok(shells.includes('qs-square-shell'));
+});
+
+test('Home plus and the funded-owner notice open Deposit without signing',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,ownerBalanceWei:1000000000000000000n,tokens:{QMS:{bal:0}}});
+ h.context.route='home';h.node('view');h.node('addFundsHome');let deposits=0;h.context.openDepositModal=()=>deposits++;
+ h.context.enhancedLiveView();h.node('addFundsHome').onclick();assert.equal(deposits,1);
+ assert.match(h.node('view').innerHTML,/Deposit from wallet/);h.node('qsNoticeDeposit0').onclick();assert.equal(deposits,2);assert.equal(h.calls.length,0);
+});
+
+
+test('Security rows show three distinct ratings and keyboard-accessible details separate from Choose',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeValidator:'ecdsa'});h.context.route='security';h.context.enhancedLiveView();
+ const markup=h.node('engineCard').innerHTML;
+ assert.match(markup,/Standard/);assert.match(markup,/Post-Quantum/);assert.match(markup,/Maximum/);
+ for(const engine of SECURITY_ENGINES){
+  assert.match(markup,new RegExp('Protection level: '+engine.strength+' of 3'));
+  assert.equal(typeof h.node('qsEngineDetails_'+engine.id).onclick,'function');
+ }
+ assert.match(markup,/<button[^>]+id="qsEngineDetails_hybrid"[^>]*>[\s\S]*?<\/button><button[^>]+id="qsChooseEngine_hybrid"/);
+ h.node('qsEngineDetails_hybrid').onclick();assert.match(h.html,/How it signs/);assert.equal(h.calls.length,0);
+});
+test('all protection detail dialogs explain signing, backups, timelock and the same address',()=>{
+ for(const engine of SECURITY_ENGINES){
+  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeValidator:'ecdsa'});
+  const classes=[];h.context.modal.classList.add=c=>classes.push(c);
+  h.context.openSecurityDetails(engine.id);
+  assert.ok(classes.includes('qs-security-square'));
+  for(const text of ['How it signs','Quantum protection','Key &amp; backup needs','Best for']){
+   // The harness escapes angle brackets only, so ampersands remain literal.
+   assert.ok(h.html.includes(text.replace('&amp;','&')));
+  }
+  assert.match(h.html,/24 hours/);assert.match(h.html,/address stays exactly the same/);
+  assert.ok(h.html.includes(engine.signing));assert.ok(h.html.includes(engine.backup));
+  assert.equal(h.node('qsProtectionSwitch').disabled,engine.id==='ecdsa');
+  assert.equal(h.calls.length,0);assert.doesNotMatch(h.html,/\u2014/);
+ }
+});
+test('protection details require a separate switch review and recheck pending status before proceeding',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeValidator:'ecdsa'});
+ h.context.openSecurityDetails('hybrid');h.node('qsProtectionSwitch').onclick();
+ assert.match(h.html,/Prepare & propose/);assert.ok(h.nodes.has('qsSecurityConfirm'));assert.equal(h.calls.length,0);
+ h.context.openSecurityDetails('pq');
+ h.bridge.state.pendingValidatorSwitch={newValidator:'0x1111111111111111111111111111111111111111',executeAfter:Math.floor(Date.now()/1000)+86400};
+ h.node('qsProtectionSwitch').onclick();assert.match(h.html,/Switch pending/);assert.equal(h.node('qsProtectionSwitch').disabled,true);assert.equal(h.calls.length,0);
+});
+test('protection details stay informational before connecting and with null bridge state',()=>{
+ const h=harness();h.context.openSecurityDetails('pq');assert.equal(h.node('qsProtectionSwitch').disabled,true);
+ h.bridge.state=null;h.context.liveState=null;
+ assert.doesNotThrow(()=>h.context.openSecurityDetails('hybrid'));assert.equal(h.node('qsProtectionSwitch').disabled,true);assert.equal(h.calls.length,0);
+});
+
+test('an open protection dialog updates its action when the bridge reports a pending proposal',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeValidator:'ecdsa'});
+ h.context.openSecurityDetails('hybrid');assert.equal(h.node('qsProtectionSwitch').disabled,false);
+ h.bridge.state.pendingValidatorSwitch={newValidator:'0x1111111111111111111111111111111111111111',executeAfter:Math.floor(Date.now()/1000)+86400};
+ h.events['qs:bridge-update']();assert.equal(h.node('qsProtectionSwitch').disabled,true);assert.equal(h.node('qsProtectionSwitch').textContent,'Switch pending');
+ assert.equal(h.calls.length,0);
+});
+
+test('network badge opens a compact branded detail card with a full-width dismiss action',()=>{
+ const h=harness();const classes=[];h.context.modal.classList.add=c=>classes.push(c);
+ const original=h.context.$;const network={};const dapp=h.node('qsConnectDapp');dapp.classList.toggle=()=>{};h.context.$=selector=>selector==='.top .qs-network-chip'?network:original(selector);
+ h.context.enhancedLiveView();assert.equal(typeof network.onclick,'function');dapp.onclick();assert.match(h.html,/Connect a dApp/);network.onclick();
+ assert.ok(classes.includes('qs-network-square'));
+ assert.match(h.html,/src="\/tokens\/qms.png"/);assert.match(h.html,/Chain ID/);assert.match(h.html,/19480/);assert.match(h.html,/Gas token/);assert.match(h.html,/no monetary value/);assert.match(h.html,/Bridge routes are previews/);assert.match(h.html,/data-close>Done/);
+ assert.doesNotMatch(h.html,/Your wallet is connected|Your smart account and balances belong/);
+ assert.equal(h.calls.length,0);
+});
+
+test('Wallet updates offers Security without signing and only shows pending labels for real pending state',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeValidator:'ecdsa'});
+ h.context.openWalletUpdates();assert.match(h.html,/transaction receipts/);assert.doesNotMatch(h.html,/Transaction pending|Protection switch pending/);
+ h.node('qsUpdatesSecurity').onclick();assert.deepEqual(h.calls,['go:security']);assert.equal(h.open,false);
+ h.bridge.state.pendingUserOp={userOpHash:'pending'};
+ h.bridge.state.pendingValidatorSwitch={newValidator:'0x1111111111111111111111111111111111111111',executeAfter:Math.floor(Date.now()/1000)+86400};
+ h.context.openWalletUpdates();assert.match(h.html,/Transaction pending/);assert.match(h.html,/Protection switch pending/);
+ h.bridge.state=null;h.context.liveState=null;assert.doesNotThrow(()=>h.context.openWalletUpdates());assert.doesNotMatch(h.html,/Transaction pending|Protection switch pending/);
+});
+
+test('notice status badges distinguish funding, backup, warnings and waiting without changing action wiring',()=>{
+ const h=harness();
+ assert.ok(h.context.noticeIcon('recv','info','faucet').includes('\ud83d\udca7'));
+ assert.ok(h.context.noticeIcon('shield','warn','backup').includes('\ud83d\udcbe'));
+ assert.ok(h.context.noticeIcon('clock','warn','balances').includes('\u26a0\ufe0f'));
+ assert.ok(h.context.noticeIcon('clock','warn','pending').includes('\u23f3'));
+ assert.match(h.context.noticeIcon('recv','info','faucet'),/aria-hidden="true"/);
+ const original=h.context.ICON.shield;
+ h.context.openWalletUpdates();h.node('qsUpdatesSecurity').onclick();
+ assert.deepEqual(h.calls,['go:security']);assert.equal(h.context.ICON.shield,original);
+});
+test('protection explanations have distinct native emojis and retained timelock and gas explanations',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeValidator:'ecdsa'});
+ for(const [id,glyph]of [['ecdsa','\ud83d\udd11'],['pq','\ud83d\udee1\ufe0f'],['hybrid','\ud83d\udd10']]){
+  h.context.openSecurityDetails(id);assert.ok(h.html.includes(glyph));assert.ok(h.html.includes('\u23f3'));assert.match(h.html,/Switching takes 24 hours/);
+  if(id!=='ecdsa'){assert.ok(h.html.includes('\u26a0\ufe0f'));assert.match(h.html,/owner wallet may still be asked to pay network gas/);}
+ }
+ assert.equal(h.calls.length,0);
+});
+
+
+test('a confirmed switch proposal describes the original active protection, wait and on-chain receipt',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,isV2Account:true,activeValidator:'ecdsa'});let proposed=0;
+ h.bridge.actions.switchValidator=async scheme=>{proposed++;assert.equal(scheme,'hybrid');h.bridge.state.activeValidator='hybrid';return{txHash:'0xswitch'};};
+ h.context.confirmSecurity('Switch to Hybrid','Prepare the switch.','switchValidator',['hybrid']);assert.equal(proposed,0);
+ await h.node('qsSecurityConfirm').onclick();assert.equal(proposed,1);
+ assert.match(h.html,/Hybrid switch proposed/);assert.match(h.html,/ECDSA stays active during the 24-hour timelock/);assert.match(h.html,/Activate it from Security after the wait/);
+ assert.match(h.html,/<dt>Current protection<\/dt><dd>ECDSA<\/dd>/);assert.match(h.html,/<dt>Proposed protection<\/dt><dd>Hybrid<\/dd>/);assert.match(h.html,/<dt>Timelock<\/dt><dd>24 hours<\/dd>/);assert.match(h.html,/<dt>Status<\/dt><dd>Confirmed<\/dd>/);
+ assert.doesNotMatch(h.html,/Request completed|current engine|validator proposal|activate.*anytime/i);
+ assert.ok(h.html.indexOf('qs-result-explorer')>h.html.indexOf('<div class="m-actions">'));assert.doesNotMatch(h.html,/qs-scan-link/);
+ h.node('qsReturnSecurity').onclick();assert.ok(h.calls.includes('go:security'));
+});
+test('activation, cancellation and refresh confirmations describe their specific outcome',async()=>{
+ for(const [method,title]of [['executePendingSwitch','Hybrid activated'],['cancelPendingSwitch','Switch cancelled'],['reseedKeys','Signing keys refreshed']]){
+  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,isV2Account:true,activeValidator:'pq',pendingValidatorSwitch:{targetScheme:'hybrid'}});
+  h.bridge.actions[method]=async()=>({txHash:'0xreceipt',targetScheme:'hybrid'});
+  h.context.confirmSecurity('Confirm protection change','Review the change.',method);await h.node('qsSecurityConfirm').onclick();
+  assert.ok(h.html.includes(title));assert.match(h.html,/qs-result-summary/);assert.match(h.html,/Return to Security/);assert.match(h.html,/View on QMS Scan/);assert.doesNotMatch(h.html,/Request completed|current engine|validator proposal/);
+  if(method==='executePendingSwitch')assert.match(h.html,/address stays exactly the same/);
+  if(method==='cancelPendingSwitch')assert.match(h.html,/W-OTS\+ stays active/);
+  if(method==='reseedKeys')assert.match(h.html,/16 one-time keys/);
+ }
+});
+test('clearing a local pending record never claims an on-chain confirmation or links to a receipt',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});h.bridge.actions.abandonPending=async()=>{};
+ h.context.confirmSecurity('Clear local record','Review local change.','abandonPending');await h.node('qsSecurityConfirm').onclick();
+ assert.match(h.html,/Local record cleared/);assert.match(h.html,/<dd>Local change<\/dd>/);assert.match(h.html,/does not cancel a transaction already sent/);assert.doesNotMatch(h.html,/View on QMS Scan|<dd>Confirmed<\/dd>/);
+});
+test('missing security receipts stay actionable without showing a confirmed result',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});h.bridge.actions.reseedKeys=async()=>({});
+ h.context.confirmSecurity('Refresh signing keys','Review key refresh.','reseedKeys');await h.node('qsSecurityConfirm').onclick();
+ assert.match(h.html,/No confirmed receipt was returned/);assert.match(h.html,/Check Security/);assert.doesNotMatch(h.html,/Signing keys refreshed|qs-result-summary/);
+});
+test('batch summaries stay compact and distinguish unverified token movements from confirmed sends',()=>{
+ const h=harness();const review={kind:'batch',recipients:[{},{}],changes:Array.from({length:8},(_,i)=>({outgoing:true,amount:'1.123456789',sym:'TOKEN'+i}))};
+ const result=h.context.transferCompletion(review);assert.equal(result.title,'Batch sent');assert.ok(result.rows.length<=6);assert.ok(result.rows.some(row=>row[0]==='More assets'&&row[1]==='5 in Activity'));assert.ok(result.rows.some(row=>row[1]==='1.123456 TOKEN0'));
+ const receipt=h.context.transferCompletion(review,{batchUnconfirmed:true});assert.equal(receipt.title,'Batch receipt confirmed');assert.equal(receipt.status,'Receipt confirmed');assert.match(receipt.copy,/still being verified/);
+});
+test('reduced-motion swap receipts show the received minimum without pretending it is the final amount',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});h.context.runSwapAnim=()=>{};
+ h.context.pending={kind:'swap',from:'QMS',to:'USDT',exactAmount:'0.005',quote:{mode:'swap'},quotedMinExact:'0.00248999'};
+ h.bridge.actions.submitReview=async()=>({txHash:'0xswap'});await h.context.runSigning();
+ assert.match(h.html,/Swap confirmed/);assert.match(h.html,/<dt>Minimum received<\/dt><dd>0.002489 USDT/);assert.match(h.html,/minimum received is shown/);assert.doesNotMatch(h.html,/Demo confirmed|<dt>Received<\/dt>/);assert.match(h.html,/View on QMS Scan/);
+});
+test('the result footer expands its only action when there is no explorer receipt',()=>{
+ const h=harness();h.context.showCompletion({title:'Backup saved',copy:'Keep the file safe.',rows:[['Backup','Saved']],status:'Local change',primaryId:'doneButton',primaryLabel:'Done'});
+ assert.equal((h.html.match(/class="btn /g)||[]).length,1);assert.match(h.html,/qs-result-summary/);assert.doesNotMatch(h.html,/qs-result-explorer/);h.node('doneButton').onclick();assert.equal(h.open,false);
+});
+test('creation success puts its receipt with the actions and reports the account protection',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeValidator:'hybrid',smartAccountAddress:'0x2222222222222222222222222222222222222222'});
+ h.context.paintCreateSuccess({alreadyDeployed:true,txHash:'0xcreate'});assert.match(h.html,/<dt>Protection<\/dt><dd>Hybrid/);assert.ok(h.html.indexOf('qs-result-explorer')>h.html.indexOf('<div class="m-actions">'));assert.doesNotMatch(h.html,/qs-scan-link/);
+});
+
+
+test('background account refresh keeps the existing wallet and connected asset caption',()=>{
+ const h=harness({ready:true,isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x2222222222222222222222222222222222222222',address:'0x1111111111111111111111111111111111111111',isAccountStateLoading:true});
+ assert.equal(vm.runInContext('uiStage()',h.context),'ready');
+ h.events['qs:bridge-update']();
+ assert.equal(h.open,false);
+ const caption=h.node('assetCaption'),select=h.context.$;
+ h.context.$=selector=>selector==='.tokens>.h-row .sub'?caption:select(selector);
+ h.context.paintHomeAssetCaption();
+ assert.doesNotMatch(caption.textContent,/after you connect|Checking QMS/);
+ h.context.openOnboardingModal();
+ assert.match(h.html,/Your smart account/);
+ assert.doesNotMatch(h.html,/Finding your account|Check status/);
+});
+test('cold lookup caption never asks an already connected owner to connect',()=>{
+ const h=harness({ready:true,isConnected:true,isCorrectChain:true,isAccountDeployed:false,isAccountStateLoading:true});
+ const caption=h.node('assetCaption'),select=h.context.$;
+ h.context.$=selector=>selector==='.tokens>.h-row .sub'?caption:select(selector);
+ h.context.paintHomeAssetCaption();
+ assert.equal(vm.runInContext('uiStage()',h.context),'loading');
+ assert.equal(caption.textContent,'Checking QMS Testnet...');
+ h.context.openOnboardingModal();
+ assert.match(h.html,/Finding your account/);
+ assert.ok(!h.nodes.has('qsRetryAccount'));
+ h.bridge.state.isAccountStateLoading=false;
+ h.bridge.state.isAccountDeployed=true;
+ h.bridge.state.smartAccountAddress='0x2222222222222222222222222222222222222222';
+ h.bridge.state.address='0x1111111111111111111111111111111111111111';
+ h.events['qs:bridge-update']();
+ assert.equal(vm.runInContext('uiStage()',h.context),'ready');
+ assert.doesNotMatch(h.html,/Finding your account/);
+});
+
+
+test('pending protection names are readable and only the queued option is Pending',()=>{
+ for(const [target,label] of [['pq','W-OTS+'],['hybrid','Hybrid'],['ecdsa','ECDSA']]){
+  const active=target==='ecdsa'?'pq':'ecdsa';
+  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,isV2Account:true,activeValidator:active,pendingValidatorSwitch:{newValidator:'0x1111111111111111111111111111111111111111',targetScheme:target,executeAfter:Math.floor(Date.now()/1000)+86400}});
+  h.context.route='security';h.context.enhancedLiveView();
+  const markup=h.node('engineCard').innerHTML;
+  assert.ok(markup.includes('Pending · '+label));
+  assert.equal((markup.match(/>Pending<\/button>/g)||[]).length,1);
+  assert.equal((markup.match(/>Locked<\/button>/g)||[]).length,1);
+  assert.equal((markup.match(/>Current<\/span>/g)||[]).length,1);
+  const targetButton=markup.slice(markup.indexOf('id="qsChooseEngine_'+target+'"')).split('</button>')[0];
+  assert.match(targetButton,/disabled/);assert.match(targetButton,/>Pending$/);
+  assert.doesNotMatch(markup,/Pending · (pq|hybrid|ecdsa)</);
+ }
+});
+test('an unknown queued protection never marks multiple options as Pending',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,isV2Account:true,activeValidator:'ecdsa',pendingValidatorSwitch:{newValidator:'0x1111111111111111111111111111111111111111',executeAfter:Math.floor(Date.now()/1000)+86400}});
+ const rows=SECURITY_ENGINES.map(engine=>h.context.securityOptionRow(engine,false)).join('');
+ assert.doesNotMatch(rows,/>Pending<\/button>/);
+ assert.equal((rows.match(/>Locked<\/button>/g)||[]).length,2);
+});
+
+
+test('swap review details use the quoted rate, route, sponsorship and active protection',()=>{
+ const h=harness();
+ const review={exactAmount:'2',quotedOutExact:'0.00064',quotedMinExact:'0.00063',quote:{mode:'swap'}};
+ for(const [activeValidator,label]of [['ecdsa','ECDSA'],['pq','W-OTS+'],['hybrid','Hybrid']]){
+  const card=h.context.swapDetailsCard(review,{activeValidator,useSponsoredSends:false},'QMS','WETH');
+  assert.match(card,/Swap details/);assert.match(card,/1 QMS = 0.00032 WETH/);
+  assert.match(card,/QWAP/);assert.match(card,/QMS Testnet/);
+  assert.match(card,/Paid from smart account/);assert.ok(card.includes('>'+label+'</span>'));
+ }
+ assert.match(h.context.swapDetailsCard(review,{activeValidator:'hybrid',useSponsoredSends:true,isPaymasterSponsored:true},'QMS','WETH'),/>Sponsored</);
+ assert.doesNotMatch(h.context.swapDetailsCard(review,{useSponsoredSends:true,isPaymasterSponsored:false},'QMS','WETH'),/>Sponsored</);
+ assert.match(h.context.swapDetailsCard({quote:{mode:'wrap'},exactAmount:'1',quotedOutExact:'1'},{},'QMS','WQMS'),/Direct wrap/);
+ assert.match(h.context.swapDetailsCard({quote:{}},{},'QMS','WETH'),/>Unavailable</);
+});
+test('progress uses one active ring, completed checks, upcoming numbers and a failed marker',()=>{
+ const h=harness(),labels={approval:'Confirm in wallet',submitted:'Confirming on QMS Testnet',success:'Transfer confirmed'};
+ const initial=h.context.progressSteps('approval',labels);
+ assert.equal((initial.match(/aria-current="step"/g)||[]).length,1);
+ assert.match(initial,/class="now"/);assert.match(initial,/aria-label="Upcoming">2</);
+ assert.doesNotMatch(initial,/qs-progress-emoji|qs-emoji-badge/);
+ const submitted=h.context.progressSteps('submitted',labels);
+ assert.match(submitted,/class="done"/);assert.match(submitted,/aria-label="Completed">&#10003;</);
+ assert.match(submitted,/aria-label="Upcoming">3</);
+ const failed=h.context.progressSteps('error',labels,'submitted');
+ assert.match(failed,/class="fail"/);assert.match(failed,/aria-label="Failed">&#215;</);
+ assert.doesNotMatch(failed,/aria-current="step"/);
+ const done=h.context.progressSteps('success',labels);
+ assert.equal((done.match(/aria-label="Completed"/g)||[]).length,3);
+});
+test('send and batch reviews share the content-sized review shell and retain balance changes',async()=>{
+ for(const kind of ['send','batch']){
+  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,validatorLabel:'ECDSA'}),classes=new Set();
+  h.context.modal.classList={add(...c){c.forEach(v=>classes.add(v));},remove(...c){c.forEach(v=>classes.delete(v));},contains:c=>classes.has(c)};
+  h.bridge.actions.prepareReview=async input=>({...input,createdAt:Date.now(),changes:[{sym:'QMS',before:'5',after:'4',amount:'1',outgoing:true}]});
+  await h.context.openPreview({kind,title:'Review '+kind,to:'0x3333333333333333333333333333333333333333',recipients:[{to:'0x3333333333333333333333333333333333333333',sym:'QMS',amt:'1'}]});
+  assert.ok(classes.has('qs-review-square'));assert.match(h.html,/Balance changes/);assert.ok(h.nodes.has('signBtn'));
+  assert.doesNotMatch(h.html,/Swap details/);
+ }
+});
+
+
+test('confirmation emblem removes its redundant caption while preserving the badge',()=>{
+ const h=harness();
+ const emblem=h.context.quantumSuccessEmblem(true);
+ assert.match(emblem,/qs-brand-confirmation/);
+ assert.match(emblem,/22,6 42,6 58,22 58,42 42,58 22,58 6,42 6,22/);
+ assert.match(emblem,/qs-confirm-check/);
+ assert.doesNotMatch(emblem,/qs-success-caption|QuantumSafe confirmed/);
+});
+
+
+test('results use one landing-logo confirmation without the separate green badge',()=>{
+ const h=harness();
+ h.context.showCompletion({title:'Deposit confirmed',copy:'Deposit received.',rows:[]});
+ assert.match(h.html,/qs-brand-confirmation is-confirmed/);
+ assert.doesNotMatch(h.html,/qs-result-stamp|qs-medal|qs-confirmed-emoji|qs-success-caption/);
+ const first=h.context.quantumSuccessEmblem(false),second=h.context.quantumSuccessEmblem(true);
+ assert.doesNotMatch(first,/is-confirmed/);assert.match(second,/is-confirmed/);
+ assert.notEqual(first.match(/id="([^"]+)"/)[1],second.match(/id="([^"]+)"/)[1]);
+});
+
+
+test('a mined security failure recovers its receipt even if submission events were missed',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeValidator:'ecdsa'});
+ const hash='0x'+'a'.repeat(64);
+ h.bridge.actions.switchValidator=async()=>{const error=Error('UserOperation inner call failed');error.isUserOpReverted=true;error.txHash=hash;throw error;};
+ h.context.confirmSecurity('Switch to Hybrid','Review switch.','switchValidator',['hybrid']);
+ await h.node('qsSecurityConfirm').onclick();
+ assert.match(h.html,/Account action failed/);assert.match(h.html,/Approved in your wallet/);assert.match(h.html,/class="done"/);assert.match(h.html,/class="fail"/);
+ assert.doesNotMatch(h.html,/Waiting for approval|Protection updated|A declined request|Status.*Confirmed/);
+ assert.ok(h.html.includes(hash));assert.match(h.html,/View on QMS Scan/);assert.match(h.html,/Return to Security/);
+});
+test('error receipt hashes survive nested causes and preflight errors never imply a mined transaction',()=>{
+ const h=harness(),hash='0x'+'b'.repeat(64);
+ const nested=h.context.transactionErrorContext({cause:{receipt:{transactionHash:hash,status:'reverted'}}});
+ assert.equal(nested.hash,hash);assert.equal(nested.reverted,true);assert.equal(nested.submitted,true);
+ const before=h.context.transactionErrorContext(Error('execution reverted during simulation'));
+ assert.equal(before.hash,'');assert.equal(before.reverted,false);assert.equal(before.submitted,false);
+});
+
+
+test('Security approvals and spending keys stay visible with honest empty and unsupported states',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,isV2Account:true,tokenApprovalsStatus:'ready',tokenApprovals:[],sessionKeysSupported:false,recoveryState:{supported:false}});
+ h.context.route='security';h.context.enhancedLiveView();
+ assert.match(h.node('approvalCard').innerHTML,/No active token approvals on QMS Testnet/);
+ assert.match(h.node('qsSpendingKeysCard').innerHTML,/not enabled.*v3/);
+ assert.match(h.node('qsRecoveryCard').innerHTML,/Recovery/);
+ assert.doesNotMatch(h.node('approvalCard').innerHTML,/does not list or revoke/);
+});
+test('approval Revoke opens a separate confirmation before calling the live bridge',async()=>{
+ const row={token:{symbol:'USDC',address:'0x3333333333333333333333333333333333333333'},spender:'0x4444444444444444444444444444444444444444',spenderName:'QWAP Router',allowanceLabel:'Unlimited',allowanceWei:'100'};
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeChainId:19480,address:'0x1111111111111111111111111111111111111111',smartAccountAddress:'0x2222222222222222222222222222222222222222',activeValidator:'ecdsa',tokenApprovalsStatus:'ready',tokenApprovals:[row]});
+ let revoked=0;h.bridge.actions.revokeTokenApproval=async args=>{revoked++;assert.equal(args.tokenAddress,row.token.address);return {txHash:'0xrevoked'};};
+ const button=h.node('approvalRevoke');button.dataset.revokeApproval='0';const select=h.context.$$;h.context.$$=(selector,...args)=>selector==='[data-revoke-approval]'?[button]:select(selector,...args);
+ h.context.route='security';h.context.enhancedLiveView();assert.match(h.node('approvalCard').innerHTML,/QWAP Router/);assert.match(h.node('approvalCard').innerHTML,/Unlimited/);
+ button.onclick();assert.equal(revoked,0);assert.match(h.html,/Revoke USDC approval/);assert.match(h.html,/sets its allowance to zero/);
+ await h.node('qsSecurityConfirm').onclick();assert.equal(revoked,1);assert.match(h.html,/Approval revoked/);
+});
+test('spending-key creation reviews validated limits before authorizing',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeChainId:19480,smartAccountAddress:'0x'+'11'.repeat(20),tokens:{QMS:{balanceWei:1000000000000000000n}},sessionKeysSupported:true,validatorLabel:'ECDSA'});let creates=0;
+ h.bridge.actions.buildSessionPolicy=()=>({maxPerTx:10000000000000000n,maxTotal:50000000000000000n,validUntil:2000000000});h.bridge.actions.createSessionKey=()=>{creates++;};
+ h.context.openSessionKeys();h.node('qsSkCreate').onclick();assert.equal(creates,0);assert.match(h.html,/Authorize spending key/);assert.match(h.html,/0.01 QMS/);assert.ok(h.nodes.has('qsSecurityConfirm'));
+});
+
+
+test('supported spending keys expose a read-only Refresh action',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,sessionKeysSupported:true,sessionKeys:[]});let refreshes=0;h.bridge.actions.refreshSessionKeys=async()=>{refreshes++;};
+ h.context.route='security';h.context.enhancedLiveView();assert.ok(h.nodes.has('qsRefreshSpendingKeys'));await h.node('qsRefreshSpendingKeys').onclick();assert.equal(refreshes,1);assert.equal(h.node('qsRefreshSpendingKeys').disabled,false);
+});
+
+test('dApp Connect missing project ID shows setup instead of a connect action',()=>{
+ const h=harness();h.bridge.actions.dappSnapshot=()=>({setup:{ready:false,message:'Add VITE_WALLETCONNECT_PROJECT_ID'},sessions:[],pending:null});h.context.openDappConnect();assert.match(h.html,/VITE_WALLETCONNECT_PROJECT_ID/);assert.doesNotMatch(h.html,/id="qsDappPair"/);
+});
+test('dApp URI input validates live and sessions can be managed',()=>{
+ const h=harness();h.bridge.actions.dappSnapshot=()=>({setup:{ready:true},sessions:[],pending:null});h.context.openDappConnect();const input=h.node('qsDappUri'),button=h.node('qsDappPair');assert.equal(button.disabled,true);input.value='https://example.com';input.oninput();assert.equal(button.disabled,true);input.value='wc:test';input.oninput();assert.equal(button.disabled,false);assert.match(h.html,/No connected dApps yet/);
+});
+test('dApp transaction review shows exact target, wei, calldata and balance before approval',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x'+'11'.repeat(20),activeValidator:'ecdsa',validatorLabel:'ECDSA'});let calls=0;
+ h.bridge.helpers.dappBalancePreview=()=> 'QMS balance: 1 -> 0.8 before network fees.';
+ h.bridge.actions.approveDapp=async()=>{calls++;};h.bridge.actions.dappSnapshot=()=>({setup:{ready:true},sessions:[],pending:{kind:'request',event:{id:8},metadata:{name:'Example',domain:'example.com'},request:{kind:'transaction',to:'0x'+'22'.repeat(20),value:200000000000000000n,data:'0x12345678'}}});
+ h.context.openDappRequest();assert.equal(calls,0);assert.match(h.html,/Review dApp transaction/);assert.match(h.html,/200000000000000000/);assert.match(h.html,/0x12345678/);assert.match(h.html,/1 -&gt; 0.8|1 -> 0.8/);assert.match(h.html,/Confirm transaction/);
+});
+test('post-quantum dApp message requires explicit one-time-key acknowledgement',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x'+'11'.repeat(20),activeValidator:'hybrid'});h.bridge.actions.dappSnapshot=()=>({setup:{ready:true},sessions:[],pending:{kind:'request',event:{id:9},metadata:{name:'Example',domain:'example.com'},request:{kind:'message',message:'Sign this exact message',payload:'0x1234'}}});h.context.openDappRequest();assert.match(h.html,/Sign this exact message/);assert.match(h.html,/0x1234/);assert.match(h.html,/one-time signing key/);assert.equal(h.node('qsDappApprove').disabled,true);h.node('qsDappLeafConsent').checked=true;h.node('qsDappLeafConsent').onchange();assert.equal(h.node('qsDappApprove').disabled,false);
+});
+
+test('Settings clicks and keyboard select the matching panel, active pill and mobile cards',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:'0x1111'});h.context.route='settings';h.node('settingsContent');h.node('view');let fits=0;h.context.fitSettings=()=>fits++;
+ const tabs=['wallet','security','demo'].map(section=>{const b=h.node('tab-'+section);b.dataset.stab=section;b.classList.toggle=(name,value)=>{if(name==='on')b.active=value;};b.focus=()=>{};b.click=()=>b.onclick();return b;});
+ const query=h.context.$,all=h.context.$$;
+ h.context.$=selector=>selector.startsWith('.settings-tabs [data-stab=')?tabs.find(b=>selector.includes('"'+b.dataset.stab+'"')):query(selector);
+ h.context.$$=selector=>selector==='.settings-tabs [data-stab]'?tabs:all(selector);
+ h.context.go=()=>h.context.enhancedLiveView();h.context.enhancedLiveView();
+ tabs[1].click();assert.match(h.node('settingsContent').innerHTML,/Vault & backup/);assert.doesNotMatch(h.node('settingsContent').innerHTML,/Custom tokens/);assert.equal(tabs[1].getAttribute('aria-selected'),'true');assert.deepEqual(tabs.map(b=>b.active),[false,true,false]);
+ tabs[1].onkeydown({key:'End',preventDefault(){}});assert.match(h.node('settingsContent').innerHTML,/Made for your device/);assert.deepEqual(tabs.map(b=>b.active),[false,false,true]);
+ tabs[2].onkeydown({key:'Home',preventDefault(){}});assert.match(h.node('settingsContent').innerHTML,/Custom tokens/);assert.deepEqual(tabs.map(b=>b.active),[true,false,false]);assert.equal(fits,4);
+});
+
+test('Batch Activity receipt lists every recipient, amount and token',()=>{
+ const h=harness({isConnected:true,smartAccountAddress:'0x'+'11'.repeat(20)});
+ h.context.activity.push({type:'batch',title:'Batch sent',txHash:'0xabc',raw:{type:'batch',batch:{rows:[{recipient:'0x'+'22'.repeat(20),amount:'1.123456999',symbol:'QMS'},{recipient:'0x'+'33'.repeat(20),amount:'2',symbol:'USDC'}]}}});
+ h.context.inspectActivity(0);assert.match(h.html,/Recipients/);assert.match(h.html,/1.123456/);assert.doesNotMatch(h.html,/1.123456999/);assert.match(h.html,/USDC/);assert.match(h.html,/2222/);assert.match(h.html,/3333/);
+});
+test('Saved contacts can be added, renamed and deleted in compact dialogs',()=>{
+ const account='0x'+'11'.repeat(20),addr='0x'+'22'.repeat(20);const h=harness({isConnected:true,smartAccountAddress:account});let rows=[];
+ h.bridge.actions.listContacts=()=>rows;h.bridge.actions.addContact=({name,address,expectedAccount})=>{assert.equal(expectedAccount,account);if(!name)throw Error('Enter a name');rows.push({id:'a',name,addr:address});};
+ h.bridge.actions.renameContact=(id,name,scope)=>{assert.equal(scope,account);rows=rows.map(c=>c.id===id?{...c,name}:c);};h.bridge.actions.deleteContact=(id,scope)=>{assert.equal(scope,account);rows=rows.filter(c=>c.id!==id);};
+ const all=h.context.$$,del=h.node('delete-contact');del.dataset.delContact='0';h.context.$$=(selector,...args)=>selector==='[data-del-contact]'&&rows.length?[del]:all(selector,...args);
+ h.context.openSavedContacts();h.node('qsContactName').value='Alex';h.node('qsContactAddr').value=addr;h.node('qsSaveContact').onclick();assert.match(h.html,/Alex/);
+ h.context.openRenameContact(rows[0],account);h.node('qsRenameContactName').value='Sam';h.node('qsRenameContactSave').onclick();assert.match(h.html,/Sam/);
+ del.onclick();assert.equal(rows.length,0);assert.match(h.html,/No saved contacts yet/);
+});
+test('low-key notice opens explicit key-refresh confirmation without submitting',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x'+'11'.repeat(20),activeValidator:'pq',isPq:true});let submitted=0;h.bridge.actions.reseedKeys=async()=>{submitted++;};const button=h.node('rotate-key');h.context.bindNoticeAction('#rotate-key','reseed');button.onclick();assert.match(h.html,/qsSecurityConfirm/);assert.match(h.html,/16 one-time keys/);assert.equal(submitted,0);
+});
+test('Settings gas status updates live and displays the QMS paymaster deposit',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,isPaymasterSponsored:true,sponsorSendsEnabled:true,paymasterPolicy:{allowlisted:true},paymasterDeposit:'0.123456999'});h.context.route='settings';h.node('settingsContent');h.context.enhancedLiveView();assert.equal(h.node('qsSettingsGasStatus').textContent,'Sponsored (allowlisted)');assert.equal(h.node('qsSettingsGasDeposit').textContent,'Paymaster deposit: 0.123456 QMS');
+ h.bridge.state.sponsorSendsEnabled=false;h.bridge.state.paymasterDeposit='2';h.context.paintSettingsGasStatus();assert.equal(h.node('qsSettingsGasStatus').textContent,'Paid from your smart account');assert.equal(h.node('qsSettingsGasDeposit').textContent,'Paymaster deposit: 2 QMS');
+ h.context.openPaymaster();assert.match(h.html,/Paid from your smart account/);assert.match(h.html,/2 QMS/);
+});
+
+test('Token approvals Refresh always resets after a rejected or synchronously failing read',async()=>{
+ for(const action of [async()=>{throw Error('offline');},()=>{throw Error('missing client');}]){
+  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});h.bridge.actions.refreshTokenApprovals=action;const button=h.node('qsApprovalsRefresh');const work=h.context.refreshSecurityApprovals();if(action.constructor.name==='AsyncFunction')assert.equal(button.disabled,true);await work;assert.equal(button.disabled,false);assert.equal(button.textContent,'Refresh');
+ }
+});
+test('Recovery separates setup and restore, validates passphrases, and commits only a generated root',async()=>{
+ const owner='0x'+'11'.repeat(20),account='0x'+'22'.repeat(20),root='0x'+'aa'.repeat(32);const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:owner,smartAccountAddress:account,activeChainId:19480,recoveryState:{supported:true,configured:false}});const calls=[];
+ h.bridge.actions.generateRecoveryBackup=async pass=>{calls.push('generate');assert.equal(pass,'abcdefghij');return {recoveryRoot:root};};h.bridge.actions.commitRecoveryRoot=async value=>{calls.push('commit');assert.equal(value,root);return {txHash:'0xconfirmed'};};
+ h.context.openRecovery();assert.match(h.html,/qs-recovery-summary/);assert.match(h.html,/Set up recovery/);assert.doesNotMatch(h.html,/id="qsRecFile"/);assert.equal(h.node('qsRecCommit').disabled,true);assert.equal(h.node('qsRecGen').disabled,true);
+ const pass=h.node('qsRecPass');pass.value='abcdefghi';pass.oninput();assert.equal(h.node('qsRecGen').disabled,true);pass.value='abcdefghij';pass.oninput();assert.equal(h.node('qsRecGen').disabled,false);h.node('qsRecPassReveal').onclick();assert.equal(pass.type,'text');h.node('qsRecPassReveal').onclick();assert.equal(pass.type,'password');
+ await h.node('qsRecGen').onclick();assert.deepEqual(calls,['generate']);assert.equal(h.node('qsRecCommit').disabled,false);assert.match(h.html,/Backup downloaded/);await h.node('qsRecCommit').onclick();assert.deepEqual(calls,['generate','commit']);
+ h.node('qsRecRestoreTab').onclick();assert.match(h.html,/id="qsRecFile"[^>]*hidden/);assert.doesNotMatch(h.html,/id="qsRecGen"/);assert.equal(h.node('qsRecRun').disabled,true);
+});
+test('Recovery custom picker shows filename, requires a passphrase and passes exact JSON to the existing recovery action',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,recoveryState:{supported:true,configured:true}});let recovered=0;h.bridge.actions.recoverPqRoot=async(doc,pass)=>{assert.equal(doc.version,1);assert.equal(pass,'backup-pass');recovered++;return {};};
+ h.context.openRecovery('restore');const file={name:'recovery-backup.json',size:120,text:async()=>JSON.stringify({version:1})};h.node('qsRecFile').files=[file];h.node('qsRecFile').onchange();assert.equal(h.node('qsRecFilename').textContent,file.name);assert.equal(h.node('qsRecRun').disabled,true);h.node('qsRecUnlock').value='backup-pass';h.node('qsRecUnlock').oninput();assert.equal(h.node('qsRecRun').disabled,false);assert.equal(recovered,0);await h.node('qsRecRun').onclick();assert.equal(recovered,1);
+});
+test('Recovery rejects invalid backup files without invoking recovery',()=>{
+ const h=harness({recoveryState:{supported:true}});h.context.openRecovery('restore');h.node('qsRecFile').files=[{name:'image.png',size:100}];h.node('qsRecFile').onchange();assert.equal(h.node('qsRecRun').disabled,true);assert.match(h.node('qsRecRestoreHint').textContent,/JSON/);
+});
+test('Closing a pending send minimizes it without cancelling, reopening, or resubmitting',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:'0x'+'11'.repeat(20),smartAccountAddress:'0x'+'22'.repeat(20)});let resolve,calls=0;h.bridge.actions.submitReview=()=>{calls++;return new Promise(r=>resolve=r);};h.context.pending={kind:'send',sym:'QMS',exactAmount:'0.2',to:'0x'+'33'.repeat(20),changes:[]};
+ const work=h.context.runSigning();const dock=h.node('qsOperationDock');h.context.closeModal();assert.equal(h.open,false);assert.equal(dock.hidden,false);assert.match(dock.innerHTML,/Confirm or reject in your wallet/);const hash='0x'+'aa'.repeat(32);h.events['qs:tx-stage']({detail:{stage:'submitted',txHash:hash}});assert.match(dock.innerHTML,/Waiting for QMS Testnet/);assert.equal(h.open,false);resolve({txHash:hash});await work;assert.equal(calls,1);assert.equal(h.open,false);assert.match(dock.innerHTML,/Transfer confirmed/);h.node('qsOpenOperation').onclick();assert.match(h.html,/Transfer confirmed/);assert.equal(calls,1);
+});
+test('A minimized rejected send stays dismissed and reports declined instead of confirmed',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x'+'22'.repeat(20)});let reject;h.bridge.actions.submitReview=()=>new Promise((_,r)=>reject=r);h.context.pending={kind:'send',sym:'QMS',exactAmount:'0.2',changes:[]};const work=h.context.runSigning();const dock=h.node('qsOperationDock');h.context.closeModal();reject(Object.assign(Error('Rejected in wallet'),{code:4001}));await work;assert.equal(h.open,false);assert.match(dock.innerHTML,/Request declined/);assert.doesNotMatch(dock.innerHTML,/Transaction confirmed/);
+});
+
+test('Deposit continues in the status card after closing, and confirms only when its promise resolves',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:'0x'+'11'.repeat(20),smartAccountAddress:'0x'+'22'.repeat(20),activeChainId:19480,ownerBalanceWei:1000000000000000000n,tokens:{QMS:{balanceWei:0n}}});let resolve,calls=0;h.bridge.actions.depositFromWallet=()=>{calls++;return new Promise(r=>resolve=r);};h.context.openDepositModal();h.node('qsDepositAmount').value='.1';h.node('qsDepositAmount').oninput();const work=h.node('qsDepositSubmit').onclick();const dock=h.node('qsOperationDock');h.context.closeModal();assert.equal(h.open,false);assert.match(dock.innerHTML,/Depositing QMS/);assert.doesNotMatch(dock.innerHTML,/Deposit confirmed/);h.events['qs:tx-stage']({detail:{kind:'deposit',stage:'submitted',txHash:'0xdeposit'}});assert.equal(h.open,false);assert.match(dock.innerHTML,/Waiting for QMS Testnet confirmation/);resolve({txHash:'0xdeposit'});await work;assert.equal(calls,1);assert.equal(h.open,false);assert.match(dock.innerHTML,/Deposit confirmed/);
+});
+
+
+test('Light wallet dialogs pair light surfaces with readable semantic text, including Receive actions',()=>{
+ const css=fs.readFileSync(new URL('../wallet-flow.css',import.meta.url),'utf8');
+ assert.match(css,/\[data-theme="light"\] \.modal:is\(\.qs-flow-shell,\.qs-square-shell,\.qs-intro-shell\)\{\s*background:var\(--qs-light-surface\);color:var\(--ink\)/);
+ assert.match(css,/\[data-theme="light"\] \.modal\.qs-square-shell \.m-actions\{background:var\(--qs-light-surface\)/);
+ assert.match(css,/\.modal\.qs-recv-square \.qs-recv-addr\{\s*background:var\(--qs-light-inset\);color:var\(--ink\)/);
+ assert.match(css,/\[data-theme="light"\] \.modal \.btn\.ghost\{background:var\(--qs-light-inset\);color:var\(--ink-2\)/);
+});
+test('Light wallet text palette meets WCAG AA contrast on both dialog surfaces',()=>{
+ const css=fs.readFileSync(new URL('../wallet-flow.css',import.meta.url),'utf8');
+ const palette=css.slice(css.indexOf('/* Light mode uses one readable surface'));
+ const token=name=>{const value=palette.match(new RegExp('--'+name+':(#[0-9a-f]{6})[;}]'));assert.ok(value,name);return value[1];};
+ const luminance=hex=>hex.slice(1).match(/../g).map(c=>parseInt(c,16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((v,c,i)=>v+c*[.2126,.7152,.0722][i],0);
+ const contrast=(a,b)=>{const x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+ for(const surface of ['qs-light-surface','qs-light-inset'])for(const text of ['ink','ink-2','muted','faint','pink','green','red','amber'])assert.ok(contrast(token(text),token(surface))>=4.5,text+' on '+surface);
+ assert.ok(contrast('#ffffff',token('pink'))>=4.5,'white primary button label');
+});
+
+
+test('spending-key form validates amounts and rechecks the live smart-account balance',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeChainId:19480,smartAccountAddress:'0x'+'11'.repeat(20),sessionKeysSupported:true,tokens:{QMS:{balanceWei:1000000000000000000n}}});h.context.openSessionKeys();
+ const per=h.node('qsSkPer'),total=h.node('qsSkTotal'),button=h.node('qsSkCreate');assert.equal(button.disabled,false);assert.match(h.node('qsSkSummary').textContent,/0.01 QMS per transfer/);
+ per.value='0';per.oninput();assert.equal(button.disabled,true);assert.match(h.node('qsSkPerError').textContent,/greater than zero/);assert.ok(h.node('qsSkReason').textContent);
+ per.value='0.1';per.oninput();assert.equal(button.disabled,true);assert.match(h.node('qsSkPerError').textContent,/bigger than/);
+ total.value='0.5';total.oninput();assert.equal(button.disabled,false);assert.match(h.node('qsSkSummary').textContent,/0.5 QMS total/);
+ h.bridge.state.tokens.QMS.balanceWei=100000000000000000n;h.events['qs:bridge-update']();assert.equal(button.disabled,true);assert.match(h.node('qsSkTotalError').textContent,/smart account/);
+});
+test('spending-key recipient toggle validates addresses and picks saved contacts without signing',()=>{
+ const address='0x'+'22'.repeat(20),h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeChainId:19480,smartAccountAddress:'0x'+'11'.repeat(20),sessionKeysSupported:true,tokens:{QMS:{balanceWei:1000000000000000000n}},contacts:[{name:'Alex',addr:address}]});h.context.openSessionKeys();
+ h.node('qsSkOnly').onclick();assert.equal(h.node('qsSkToWrap').hidden,false);assert.equal(h.node('qsSkCreate').disabled,true);assert.match(h.node('qsSkToError').textContent,/valid 0x/);
+ h.node('qsSkContact').value=address;h.node('qsSkContact').onchange();assert.equal(h.node('qsSkTo').value,address);assert.equal(h.node('qsSkCreate').disabled,false);assert.match(h.node('qsSkSummary').textContent,/only to 0x2222/);
+ h.node('qsSkTo').value='broken';h.node('qsSkTo').oninput();assert.equal(h.node('qsSkCreate').disabled,true);h.node('qsSkAny').onclick();assert.equal(h.node('qsSkToWrap').hidden,true);assert.equal(h.node('qsSkCreate').disabled,false);assert.match(h.node('qsSkSummary').textContent,/to any recipient/);
+});
+test('spending-key presets update limits and Custom reveals the hours field',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeChainId:19480,smartAccountAddress:'0x'+'11'.repeat(20),sessionKeysSupported:true,tokens:{QMS:{balanceWei:1000000000000000000n}}});
+ const duration=['1','6','24','168','custom'].map((value,i)=>{const b=h.node('testDuration'+i);b.dataset.skDuration=value;return b;});
+ const amounts=[['per','0.1'],['total','0.5']].map(([kind,value],i)=>{const b=h.node('testAmount'+i);b.dataset.skAmount=kind;b.dataset.value=value;return b;});
+ const previous=h.context.$$;h.context.$$=(selector,...args)=>selector==='[data-sk-duration]'?duration:selector.includes('[data-sk-amount]')?amounts:previous(selector,...args);
+ h.context.openSessionKeys();duration[3].onclick();assert.equal(h.node('qsSkHours').value,'168');assert.equal(h.node('qsSkCustom').hidden,true);assert.match(h.node('qsSkSummary').textContent,/7 days/);
+ duration[4].onclick();assert.equal(h.node('qsSkCustom').hidden,false);h.node('qsSkHours').value='0';h.node('qsSkHours').oninput();assert.equal(h.node('qsSkCreate').disabled,true);
+ duration[1].onclick();assert.equal(h.node('qsSkCustom').hidden,true);assert.equal(h.node('qsSkCreate').disabled,false);
+ amounts[0].onclick();assert.equal(h.node('qsSkCreate').disabled,true);amounts[1].onclick();assert.equal(h.node('qsSkCreate').disabled,false);assert.match(h.node('qsSkSummary').textContent,/0.1 QMS per transfer, 0.5 QMS total/);
+});
+
+test('token detail truncates balance, copies the exact value, and renders real chart data',async()=>{
+ const h=harness({tokens:{QMS:{sym:'QMS',name:'QMS',decimals:18,balanceWei:2299998999999999999n,balanceExact:'2.299998999999999999',price:.5}}});
+ h.bridge.actions.loadAssetChart=async()=>({points:[{time:1000,price:.5},{time:2000,price:.6}],volumes:[],volumeAvailable:false,sampled:false});
+ h.context.inspectAsset('QMS');await new Promise(resolve=>setImmediate(resolve));
+ assert.ok(h.html.includes('2.299998</span>'));assert.match(h.html,/2.299998999999999999 QMS/);assert.ok(h.node('qsAssetReceive').onclick);assert.match(h.node('qsAssetChart').innerHTML,/<svg/);assert.equal(h.node('qsAssetMetricToggle').hidden,true);
+ await h.node('qsAssetCopyBalance').onclick();assert.ok(h.calls.includes('copy:2.299998999999999999'));
+});
+test('token detail shows an honest no-history state and hides unavailable volume',async()=>{
+ const h=harness({tokens:{CUSTOM:{name:'Custom',decimals:18,balanceWei:0n}}});h.bridge.actions.loadAssetChart=async()=>{throw Error('No pool');};h.context.inspectAsset('CUSTOM');await new Promise(resolve=>setImmediate(resolve));assert.match(h.node('qsAssetChart').innerHTML,/No QWAP price history/);assert.equal(h.node('qsAssetMetricToggle').hidden,true);
+});
+test('signup selection passes each initial protection to the create bridge only after confirmation',async()=>{
+ for(const mode of ['ecdsa','pq','hybrid']){
+  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,address:'0x'+'11'.repeat(20),factoryPredictedAddress:'0x'+'22'.repeat(20),ownerBalanceRaw:1});let picked=null;
+  h.bridge.actions.deployAccount=async opts=>{picked=opts.protection;Object.assign(h.bridge.state,{isAccountDeployed:true,mustCreate:false,activeValidator:mode});return {accountAddress:'0x'+'22'.repeat(20)};};
+  h.context.openOnboardingModal('create');h.node('qsSignup_'+mode).onclick();assert.equal(picked,null);assert.match(h.html,/Recommended/);if(mode!=='ecdsa')assert.match(h.html,/64 one-time keys/);await h.node('qsDeployBtn').onclick();assert.equal(picked,mode);
+ }
+});
+
+
+test('v2 upgrade binds every protection choice and creates only after explicit confirmation',async()=>{
+ for(const mode of ['ecdsa','pq','hybrid']){
+  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x'+'22'.repeat(20),protocolVersion:2});
+  const previous=h.context.$$;
+  h.context.$$=(selector,...args)=>selector==='[data-signup-mode]'?['ecdsa','pq','hybrid'].map(id=>{const b=h.node('qsSignup_'+id);b.dataset.signupMode=id;return b;}):previous(selector,...args);
+  const created=[];h.bridge.actions.deployAccount=async options=>{created.push({...options});return {accountAddress:'0x'+'33'.repeat(20)};};
+  assert.doesNotThrow(()=>h.context.openV3Upgrade());
+  assert.equal(typeof h.node('qsUpgradeCreate').onclick,'function');
+  h.node('qsSignup_'+mode).onclick();assert.equal(created.length,0);
+  assert.ok(h.html.includes('data-signup-mode="'+mode+'" class="qs-signup-option is-selected"'));
+  await h.node('qsUpgradeCreate').onclick();assert.equal(created.length,1);assert.equal(created[0].protection,mode);assert.equal(created[0].upgradeToV3,true);
+  assert.match(h.html,/Your v2 funds have not moved/);assert.equal(typeof h.node('qsUpgradeMove').onclick,'function');
+ }
+});
+
+test('v2 upgrade cancellation closes without creating or moving funds',()=>{
+ const h=harness({isConnected:true,isAccountDeployed:true,smartAccountAddress:'0x'+'22'.repeat(20)});
+ h.context.openV3Upgrade();h.node('qsUpgradeCancel').onclick();assert.equal(h.open,false);assert.deepEqual(h.calls,[]);
+});
+
+
+test('QMS move review clearly identifies both accounts and shows balance changes before explicit confirmation',async()=>{
+ const from='0x'+'11'.repeat(20),to='0x'+'22'.repeat(20),h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,protocolVersion:3,smartAccountAddress:to,legacyAccountAddress:from,tokens:{QMS:{balanceWei:1000000000000000000n}}});
+ const plan={from,to,balanceWei:'2500000000000000000',reserveWei:'100000000000000000',amountWei:'2400000000000000000'};let moves=0;
+ h.bridge.actions.previewLegacyMove=async destination=>{assert.equal(destination,to);return plan;};h.bridge.actions.rescueLegacyFunds=async(destination,review)=>{moves++;assert.equal(destination,to);assert.equal(review,plan);return {txHash:'0xmove'};};
+ h.context.openMigrateFunds();assert.match(h.html,/From your previous account/);assert.match(h.html,/To your new account/);assert.ok(h.html.includes(from));assert.ok(h.html.includes(to));assert.equal(moves,0);
+ h.node('qsMigDest').value=to;await h.node('qsMigGo').onclick();assert.match(h.html,/2.4 QMS/);assert.match(h.html,/0.1 QMS/);assert.match(h.html,/3.4 QMS/);assert.match(h.html,/Other tokens and pending switches stay/);assert.equal(moves,0);
+ await h.node('qsMigConfirm').onclick();assert.equal(moves,1);assert.match(h.html,/QMS move confirmed/);assert.match(h.html,/View Activity/);
+});
+
+test('QMS move identifies a custom destination honestly and requires a missing backup to be restored',async()=>{
+ const from='0x'+'11'.repeat(20),to='0x'+'22'.repeat(20),custom='0x'+'33'.repeat(20),h=harness({isConnected:true,isAccountDeployed:true,protocolVersion:3,smartAccountAddress:to,legacyAccountAddress:from,legacyWotsSeedMissing:true});
+ h.context.openMigrateFunds();assert.equal(h.node('qsMigGo').disabled,true);assert.match(h.html,/Restore the matching W-OTS/);
+ assert.match(h.context.migrationRoute(from,custom),/To selected address/);assert.doesNotMatch(h.context.migrationRoute(from,custom),/>v3</);
+});
+
+
+test('stale migration reviews offer Activity or a new review without implying an on-chain failure',async()=>{
+ const from='0x'+'11'.repeat(20),to='0x'+'22'.repeat(20),h=harness({isConnected:true,isAccountDeployed:true,protocolVersion:3,smartAccountAddress:to,legacyAccountAddress:from});
+ h.bridge.actions.previewLegacyMove=async()=>({from,to,balanceWei:'100',amountWei:'90',reserveWei:'10'});h.bridge.actions.rescueLegacyFunds=async()=>{throw Object.assign(Error('This review expired after two minutes.'),{code:'MOVE_REVIEW_EXPIRED'});};
+ h.context.openMigrateFunds();h.node('qsMigDest').value=to;await h.node('qsMigGo').onclick();await h.node('qsMigConfirm').onclick();assert.match(h.html,/Review needs updating/);assert.match(h.html,/did not request a signature or send a transaction/);assert.doesNotMatch(h.html,/Wait a moment/);assert.equal(typeof h.node('qsMigReviewAgain').onclick,'function');h.node('qsMigActivity').onclick();assert.ok(h.calls.includes('go:activity'));
+});
+
+
+test('Home renders exact truncated balances and sizes long numbers without changing their value',()=>{
+ const source=fs.readFileSync(new URL('../wallet-controller.js',import.meta.url),'utf8'),start=source.indexOf('  function patchLiveNumbers()'),end=source.indexOf('// LIVE_FLOW_ENHANCEMENTS',start);
+ for(const [raw,expected]of [[2299998999999999999n,'2.299998'],[12345678123456000000000000n,'12345678.123456']]){
+  const properties={},balance={style:{setProperty:(key,value)=>{properties[key]=value;}},innerHTML:''},card={},token={sym:'QMS',bal:Number(raw)/1e18,balanceWei:raw,decimals:18,price:0};
+  const context={liveState:{isConnected:true},TOKENS:{QMS:token},route:'home',activity:[],patchLiveView(){},getBridge:()=>({helpers:{assetBalanceView}}),tradeEl:()=>null,htmlEscape:value=>value,$:(selector,node)=>selector==='.nm small'?{textContent:'QMS'}:selector==='.bal b'?balance:null,$$:()=>[card]};
+  vm.createContext(context);vm.runInContext(source.slice(start,end)+';patchLiveNumbers();',context);
+  assert.ok(balance.innerHTML.includes('>'+expected+'</span>'));assert.equal(properties['--qs-number-length'],String(expected.length));assert.match(balance.innerHTML,/qs-balance-unit/);
+ }
+});
+
+
+test('recovery commit refreshes configured state and replaces the waiting button',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,protocolVersion:3,address:'0x'+'11'.repeat(20),smartAccountAddress:'0x'+'22'.repeat(20),activeChainId:19480,recoveryState:{supported:true,configured:false}}),root='0x'+'ab'.repeat(32);
+ h.bridge.actions.generateRecoveryBackup=async()=>({recoveryRoot:root});h.bridge.actions.commitRecoveryRoot=async()=>({txHash:'0xconfirmed',recoveryState:{supported:true,configured:true,recoveryRoot:root,recoveryEpoch:2,remainingCount:64}});
+ h.context.openRecovery();h.node('qsRecPass').value='abcdefghij';h.node('qsRecPass').oninput();await h.node('qsRecGen').onclick();await h.node('qsRecCommit').onclick();assert.match(h.html,/Configured/);assert.match(h.html,/Clear recovery/);assert.ok(h.html.includes(root));assert.doesNotMatch(h.html,/Waiting for your wallet/);
+});
+
+test('direct wrap review has no exchange slippage or 30-second quote language',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,activeValidator:'ecdsa'});h.bridge.actions.prepareReview=async()=>({kind:'swap',from:'QMS',to:'WQMS',exactAmount:'1',quotedOutExact:'1',quotedMinExact:'1',createdAt:Date.now(),quote:{mode:'wrap'},changes:[]});await h.context.openPreview({kind:'swap',from:'QMS',to:'WQMS',title:'Review swap',amtIn:'1'});assert.match(h.html,/Review wrap/);assert.doesNotMatch(h.html,/Max slippage|Quote lasts 30 seconds|1% slippage|<h3>Swap details/);
+});
+
+
+test('Security reload restores the complete Hybrid meter after unknown generation and stale ECDSA markup',()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,protocolVersion:2,accountGenerationLoading:true,validatorLoading:true,keyDataLoading:true,activeValidator:'ecdsa',isPq:false,signaturesLeft:16});const meter={innerHTML:'old ECDSA explanation'},orig=h.context.$;h.context.$=selector=>selector==='.sh-meter'?meter:orig(selector);h.context.route='security';h.context.enhancedLiveView();assert.match(meter.innerHTML,/Syncing keys/);assert.doesNotMatch(meter.innerHTML,/of 16|ECDSA does not/);assert.doesNotMatch(h.node('engineCard').innerHTML,/Move to v3/);
+ Object.assign(h.bridge.state,{protocolVersion:3,keysPerBatch:64,accountGenerationLoading:false,validatorLoading:false,keyDataLoading:false,activeValidator:'hybrid',validatorLabel:'Hybrid',isPq:true,signaturesLeft:62});h.node('reseedBtn').style={};h.context.enhancedLiveView();assert.match(meter.innerHTML,/>62</);assert.match(meter.innerHTML,/of 64 left/);assert.equal((meter.innerHTML.match(/<i class=/g)||[]).length,64);assert.equal(h.node('reseedBtn').disabled,false);assert.match(h.node('keysCard').innerHTML,/64 keys per batch/);
+});
+
+test('recovery commit stays configured across a stale bridge repaint and releases its modal lock',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,protocolVersion:3,address:'0x'+'11'.repeat(20),smartAccountAddress:'0x'+'22'.repeat(20),activeChainId:19480,recoveryState:{supported:true,configured:false}}),root='0x'+'ab'.repeat(32);let resolve;h.bridge.actions.generateRecoveryBackup=async()=>({recoveryRoot:root});h.bridge.actions.commitRecoveryRoot=()=>new Promise(r=>resolve=r);h.context.openRecovery();h.node('qsRecPass').value='abcdefghij';h.node('qsRecPass').oninput();await h.node('qsRecGen').onclick();const pending=h.node('qsRecCommit').onclick();resolve({txHash:'0xconfirmed',recoveryState:{supported:true,configured:true,recoveryRoot:root,recoveryEpoch:3,remainingCount:64}});await pending;h.bridge.state.recoveryState={supported:true,configured:false};h.context.openRecovery();assert.match(h.html,/Configured/);assert.match(h.html,/Clear recovery/);assert.match(h.html,/64 \/ 64/);h.context.closeModal();h.flushTimeouts();assert.equal(h.open,false);
+});
+
+for(const kind of ['send','security'])test(kind+' success receipt settles progress before slow refresh finishes and Escape stays dismissed',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:'0x'+'11'.repeat(20),smartAccountAddress:'0x'+'22'.repeat(20),activeValidator:'hybrid',protocolVersion:2});let resolve,work;
+ if(kind==='send'){h.bridge.actions.submitReview=()=>new Promise(r=>resolve=r);h.context.pending={kind:'send',sym:'QMS',exactAmount:'0.1',to:'0x'+'33'.repeat(20),changes:[]};work=h.context.runSigning();}else{h.bridge.actions.executePendingSwitch=()=>new Promise(r=>resolve=r);h.context.confirmSecurity('Activate protection','Activate','executePendingSwitch');work=h.node('qsSecurityConfirm').onclick();}
+ const hash='0x'+'ab'.repeat(32);h.events['qs:tx-stage']({detail:{stage:'submitted',txHash:hash}});h.events['qs:tx-stage']({detail:{stage:'success',txHash:hash}});assert.doesNotMatch(h.html,/Transaction submitted, confirming/);assert.match(h.html,/Confirmed on QMS Testnet/);h.events.keydown({key:'Escape'});h.flushTimeouts();assert.equal(h.open,false);resolve({txHash:hash});await work;assert.equal(h.open,false);
+});
+
+test('topbar and sidebar never show a guessed 16-key batch while a cached v3 wallet loads',()=>{
+ const source=fs.readFileSync(new URL('../wallet-controller.js',import.meta.url),'utf8'),start=source.indexOf('  function updateChrome()'),end=source.indexOf('  function captureDrafts()',start),button={innerHTML:''},pq={},title={},caption={};const st={isConnected:true,isAccountDeployed:true,accountGenerationLoading:true,keyDataLoading:true,activeValidator:'ecdsa',signaturesLeft:16,keysPerBatch:null};
+ const context={liveState:st,activity:[],renderLeaves:()=>{},emojiBadge:()=>'',go(){},$:selector=>selector==='#leafChip'?{closest:()=>button}:selector==='.pq-card'?pq:selector==='.v'?title:selector==='small'?caption:null};vm.createContext(context);vm.runInContext(source.slice(start,end)+';updateChrome();',context);assert.match(button.innerHTML,/Syncing protection/);assert.equal(title.textContent,'Syncing protection');assert.doesNotMatch(button.innerHTML,/16|64/);
+});
+
+
+test('live leaf renderer survives missing loading labels and restores all 64 sidebar bars',()=>{
+ const source=fs.readFileSync(new URL('../wallet-controller.js',import.meta.url),'utf8'),start=source.indexOf('  renderLeaves=function(){'),end=source.indexOf('\n  };',start)+5,leaves={},chip={};const context={liveState:{isPq:true,keysPerBatch:64,signaturesLeft:63},$:selector=>selector==='#leaves'?leaves:selector==='#leafChip'?chip:null};vm.createContext(context);vm.runInContext(source.slice(start,end)+';renderLeaves();',context);assert.equal((leaves.innerHTML.match(/<i /g)||[]).length,64);assert.equal(chip.textContent,'63/64');
+});
+
+
+test('sidebar footer clears Loading after all reads settle and restores it only during refresh',()=>{
+ const source=fs.readFileSync(new URL('../wallet-controller.js',import.meta.url),'utf8'),start=source.indexOf('  function updateChrome()'),end=source.indexOf('  function captureDrafts()',start),footer={innerHTML:''};
+ const state={ready:true,isConnected:true,isCorrectChain:true,isAccountDeployed:true,isActionLoading:true};
+ const context={liveState:state,activity:[],renderLeaves(){},$:selector=>selector==='.demo-note'?footer:null};vm.createContext(context);vm.runInContext(source.slice(start,end),context);
+ const paint=()=>vm.runInContext('updateChrome()',context);
+ paint();assert.match(footer.innerHTML,/QMS Testnet/);assert.doesNotMatch(footer.innerHTML,/Loading/);
+ const flags=['isAccountStateLoading','tokenBalancesLoading','accountGenerationLoading','validatorLoading','keyDataLoading'];
+ for(const flag of flags){state[flag]=true;paint();assert.match(footer.innerHTML,/Loading/,flag);state[flag]=false;paint();assert.doesNotMatch(footer.innerHTML,/Loading/,flag+' settled');}
+ Object.assign(state,{isAccountStateLoading:true,tokenBalancesLoading:true,keyDataLoading:true});paint();state.isAccountStateLoading=false;paint();assert.match(footer.innerHTML,/Loading/);state.tokenBalancesLoading=false;paint();assert.match(footer.innerHTML,/Loading/);state.keyDataLoading=false;paint();assert.doesNotMatch(footer.innerHTML,/Loading/);
+ state.isConnected=false;state.accountGenerationLoading=true;paint();assert.doesNotMatch(footer.innerHTML,/Loading/);
+});
+
+
+test('lost-backup escape shows balances, gates creation with a reason, then opens protection choices',async()=>{
+ const owner='0x'+'11'.repeat(20),old='0x'+'22'.repeat(20),h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:owner,activeChainId:19480,smartAccountAddress:old,protocolVersion:3,activeValidator:'hybrid'});
+ h.bridge.actions.accountEscapeDetails=async()=>({address:old,protocolVersion:3,activeValidator:'hybrid',balances:[{sym:'QMS',exact:'2.299998999'}],recoveryState:{configured:false}});h.bridge.actions.oldAccountExitPath=oldAccountExitPath;h.bridge.actions.newAccountGate=options=>newAccountGate(options,h.bridge.state);
+ await h.context.openNewAccountEscape();assert.match(h.html,/2.299998/);assert.match(h.html,/funds may stay locked/);assert.equal(h.node('qsNewCreate').disabled,false);h.node('qsNewCreate').onclick();assert.match(h.node('qsNewReason').textContent,/Confirm/);assert.doesNotMatch(h.html,/Choose your new protection/);h.node('qsNewAcknowledge').checked=true;h.node('qsNewCreate').onclick();assert.match(h.html,/Choose your new protection/);assert.match(h.html,/qsSignup_hybrid/);assert.equal(h.calls.length,0);
+});
+test('recovery alternative takes precedence over the ECDSA move path in the escape modal',async()=>{
+ const old='0x'+'22'.repeat(20),h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:old});h.bridge.actions.accountEscapeDetails=async()=>({address:old,protocolVersion:2,activeValidator:'ecdsa',balances:[{sym:'QMS',exact:'1'}],recoveryState:{configured:true}});h.bridge.actions.oldAccountExitPath=oldAccountExitPath;await h.context.openNewAccountEscape();assert.match(h.html,/Use emergency recovery/);assert.doesNotMatch(h.html,/qsNewMove/);
+});

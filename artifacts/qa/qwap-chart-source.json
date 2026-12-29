@@ -1,0 +1,12 @@
+{
+  "frontend": "https://testnet.qwap.xyz/",
+  "observedApi": "https://dex-api.net3.test-qms.com",
+  "priceEndpoint": "/v1/pools/{address}/price-history?range=1h&base_token=...",
+  "volumeEndpoint": "/v1/pools/{address}/volume-history?range=1h",
+  "unauthenticatedStatus": 401,
+  "implementation": "Read-only QMS RPC: factory pair discovery, historical getReserves, Sync and Swap events. Max 100-block pages. Wide ranges explicitly sampled; incomplete volume hidden.",
+  "factory": "0x2654735749D263ae355565a448d75c7D4184646b",
+  "qmsUsdcPair": "0x4B27678442acd1C273dbA99E250eFdc6FEEBdB10",
+  "newCspDomains": [],
+  "scriptPolicy": "script-src 'self'"
+}

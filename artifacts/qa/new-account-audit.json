@@ -1,0 +1,353 @@
+{
+  "checks": 50,
+  "failures": [],
+  "errors": [],
+  "results": [
+    {
+      "name": "Warning",
+      "ok": true,
+      "width": 1440,
+      "theme": "dark",
+      "height": 595.8742065429688,
+      "overflow": 0
+    },
+    {
+      "name": "Checkbox gate",
+      "ok": true
+    },
+    {
+      "name": "Protection choices",
+      "ok": true,
+      "width": 1440,
+      "theme": "dark",
+      "height": 495.0625,
+      "overflow": 0
+    },
+    {
+      "name": "Predicted address review",
+      "ok": true,
+      "width": 1440,
+      "theme": "dark",
+      "height": 545.15625,
+      "overflow": 0
+    },
+    {
+      "name": "Correct predicted address",
+      "ok": true
+    },
+    {
+      "name": "Ready",
+      "ok": true,
+      "width": 1440,
+      "theme": "dark",
+      "height": 413.859375,
+      "overflow": 0
+    },
+    {
+      "name": "Previous accounts",
+      "ok": true,
+      "width": 1440,
+      "theme": "dark",
+      "height": 297.96875,
+      "overflow": 0
+    },
+    {
+      "name": "Previous balance",
+      "ok": true,
+      "width": 1440,
+      "theme": "dark",
+      "height": 416.875,
+      "overflow": 0
+    },
+    {
+      "name": "Previous backup restore target",
+      "ok": true
+    },
+    {
+      "name": "Warning",
+      "ok": true,
+      "width": 390,
+      "theme": "dark",
+      "height": 598.40625,
+      "overflow": 0
+    },
+    {
+      "name": "Checkbox gate",
+      "ok": true
+    },
+    {
+      "name": "Protection choices",
+      "ok": true,
+      "width": 390,
+      "theme": "dark",
+      "height": 587.5625,
+      "overflow": 0
+    },
+    {
+      "name": "Predicted address review",
+      "ok": true,
+      "width": 390,
+      "theme": "dark",
+      "height": 541.671875,
+      "overflow": 0
+    },
+    {
+      "name": "Correct predicted address",
+      "ok": true
+    },
+    {
+      "name": "Ready",
+      "ok": true,
+      "width": 390,
+      "theme": "dark",
+      "height": 390.84375,
+      "overflow": 0
+    },
+    {
+      "name": "Previous accounts",
+      "ok": true,
+      "width": 390,
+      "theme": "dark",
+      "height": 308.109375,
+      "overflow": 0
+    },
+    {
+      "name": "Previous balance",
+      "ok": true,
+      "width": 390,
+      "theme": "dark",
+      "height": 391.25,
+      "overflow": 0
+    },
+    {
+      "name": "Previous backup restore target",
+      "ok": true
+    },
+    {
+      "name": "Warning",
+      "ok": true,
+      "width": 1440,
+      "theme": "light",
+      "height": 595.875,
+      "overflow": 0
+    },
+    {
+      "name": "Checkbox gate",
+      "ok": true
+    },
+    {
+      "name": "Protection choices",
+      "ok": true,
+      "width": 1440,
+      "theme": "light",
+      "height": 495.0625,
+      "overflow": 0
+    },
+    {
+      "name": "Predicted address review",
+      "ok": true,
+      "width": 1440,
+      "theme": "light",
+      "height": 545.15625,
+      "overflow": 0
+    },
+    {
+      "name": "Correct predicted address",
+      "ok": true
+    },
+    {
+      "name": "Ready",
+      "ok": true,
+      "width": 1440,
+      "theme": "light",
+      "height": 413.859375,
+      "overflow": 0
+    },
+    {
+      "name": "Previous accounts",
+      "ok": true,
+      "width": 1440,
+      "theme": "light",
+      "height": 297.96875,
+      "overflow": 0
+    },
+    {
+      "name": "Previous balance",
+      "ok": true,
+      "width": 1440,
+      "theme": "light",
+      "height": 416.875,
+      "overflow": 0
+    },
+    {
+      "name": "Previous backup restore target",
+      "ok": true
+    },
+    {
+      "name": "Warning",
+      "ok": true,
+      "width": 390,
+      "theme": "light",
+      "height": 598.40625,
+      "overflow": 0
+    },
+    {
+      "name": "Checkbox gate",
+      "ok": true
+    },
+    {
+      "name": "Protection choices",
+      "ok": true,
+      "width": 390,
+      "theme": "light",
+      "height": 587.5625,
+      "overflow": 0
+    },
+    {
+      "name": "Predicted address review",
+      "ok": true,
+      "width": 390,
+      "theme": "light",
+      "height": 541.671875,
+      "overflow": 0
+    },
+    {
+      "name": "Correct predicted address",
+      "ok": true
+    },
+    {
+      "name": "Ready",
+      "ok": true,
+      "width": 390,
+      "theme": "light",
+      "height": 390.84375,
+      "overflow": 0
+    },
+    {
+      "name": "Previous accounts",
+      "ok": true,
+      "width": 390,
+      "theme": "light",
+      "height": 308.109375,
+      "overflow": 0
+    },
+    {
+      "name": "Previous balance",
+      "ok": true,
+      "width": 390,
+      "theme": "light",
+      "height": 391.25,
+      "overflow": 0
+    },
+    {
+      "name": "Previous backup restore target",
+      "ok": true
+    },
+    {
+      "name": "ECDSA Move funds first option",
+      "ok": true
+    },
+    {
+      "name": "ECDSA Send prefilled Max to new account",
+      "ok": true,
+      "to": "0x3333333333333333333333333333333333333333",
+      "amount": "2.299498"
+    },
+    {
+      "name": "Vault setup",
+      "theme": "dark",
+      "width": 1440,
+      "height": 506.25830078125,
+      "ok": true,
+      "overflow": 0
+    },
+    {
+      "name": "Vault unlock",
+      "theme": "dark",
+      "width": 1440,
+      "height": 343.125,
+      "ok": true,
+      "overflow": 0
+    },
+    {
+      "name": "Vault restore",
+      "theme": "dark",
+      "width": 1440,
+      "height": 393.578125,
+      "ok": true,
+      "overflow": 0
+    },
+    {
+      "name": "Vault setup",
+      "theme": "dark",
+      "width": 390,
+      "height": 652.6875,
+      "ok": true,
+      "overflow": 0
+    },
+    {
+      "name": "Vault unlock",
+      "theme": "dark",
+      "width": 390,
+      "height": 392.125,
+      "ok": true,
+      "overflow": 0
+    },
+    {
+      "name": "Vault restore",
+      "theme": "dark",
+      "width": 390,
+      "height": 518.609375,
+      "ok": true,
+      "overflow": 0
+    },
+    {
+      "name": "Vault setup",
+      "theme": "light",
+      "width": 1440,
+      "height": 507.203125,
+      "ok": true,
+      "overflow": 0
+    },
+    {
+      "name": "Vault unlock",
+      "theme": "light",
+      "width": 1440,
+      "height": 343.125,
+      "ok": true,
+      "overflow": 0
+    },
+    {
+      "name": "Vault restore",
+      "theme": "light",
+      "width": 1440,
+      "height": 393.578125,
+      "ok": true,
+      "overflow": 0
+    },
+    {
+      "name": "Vault setup",
+      "theme": "light",
+      "width": 390,
+      "height": 652.6875,
+      "ok": true,
+      "overflow": 0
+    },
+    {
+      "name": "Vault unlock",
+      "theme": "light",
+      "width": 390,
+      "height": 392.125,
+      "ok": true,
+      "overflow": 0
+    },
+    {
+      "name": "Vault restore",
+      "theme": "light",
+      "width": 390,
+      "height": 518.609375,
+      "ok": true,
+      "overflow": 0
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+ M .gitignore
+ M README.md
+ M public/favicon.svg
+ M public/wallets/walletconnect.svg
+ M src/contracts/previousGenerations.test.js
+ M src/crypto/seedVault.test.js
+ M src/utils/accountDeployment.test.js
+ M src/utils/liveQa.test.js
+ M src/utils/navigation.test.js
+ M src/utils/qwap.test.js
+ M src/utils/securityUi.test.js
+ M src/utils/transactionSafety.test.js
+ M src/utils/userErrors.test.js
+?? artifacts/QuantumSafe-Premium.backup.html
+?? artifacts/QuantumSafe-Premium.user-edits.html
+?? artifacts/qa/2026-12-28-ux-regressions.md
+?? artifacts/qa/FULL-LAYOUT-AUDIT.md
+?? artifacts/qa/LOCAL-PREMIUM-UPDATE.md
+?? artifacts/qa/NEW-ACCOUNT-ESCAPE-REPORT.md
+?? artifacts/qa/PREMIUM-SYNC-CHANGED-FILES.txt
+?? artifacts/qa/PREMIUM-SYNC-DIFF-STAT.txt
+?? artifacts/qa/PREMIUM-SYNC-EXISTING-WORK.md
+?? artifacts/qa/PREMIUM-SYNC-STAGED-FRONTEND.txt
+?? artifacts/qa/PREMIUM-SYNC-STATUS.md
+?? artifacts/qa/V3-V2-PARITY-REPORT.md
+?? artifacts/qa/V3-V2-RETEST-REPORT.md
+?? artifacts/qa/backend-activity-failure-repro.json
+?? artifacts/qa/backend-dependency-audit.json
+?? artifacts/qa/backend-extended-results.json
+?? artifacts/qa/backend-readonly-results.json
+?? artifacts/qa/backend-review.md
+?? artifacts/qa/compact-dialogs-deposit-review.md
+?? artifacts/qa/failed-switch-receipt.json
+?? artifacts/qa/final-server-and-assets.json
+?? artifacts/qa/full-audit-browser.json
+?? artifacts/qa/full-audit-live-quote.json
+?? artifacts/qa/full-audit-production.json
+?? artifacts/qa/full-audit-report.md
+?? artifacts/qa/full-audit-rpc.json
+?? artifacts/qa/home-stacked.json
+?? artifacts/qa/move-ui-browser.json
+?? artifacts/qa/new-account-audit.json
+?? artifacts/qa/parity-controls-audit.json
+?? artifacts/qa/qms-move-confirmed.json
+?? artifacts/qa/qwap-api-_openapi.json.json
+?? artifacts/qa/qwap-api-_v1_pools.json
+?? artifacts/qa/qwap-api-_v1_token-prices.json
+?? artifacts/qa/qwap-assets-readonly.json
+?? artifacts/qa/qwap-chart-source.json
+?? artifacts/qa/qwap-live-history.json
+?? artifacts/qa/responsive-wallet.json
+?? artifacts/qa/retest-transitions.json
+?? artifacts/qa/security-production-report.md
+?? artifacts/qa/security-production-route-checks.json
+?? artifacts/qa/send-spacing-audit.json
+?? artifacts/qa/side-panel-layout.json
+?? artifacts/qa/spending-key-browser.json
+?? artifacts/qa/switch-account-history.json
+?? artifacts/qa/sync-preview-audit.json
+?? artifacts/qa/sync-preview-audit.mjs
+?? artifacts/qa/token-popup-browser.json
+?? artifacts/qa/upgrade-fix-browser.json
+?? artifacts/qa/utility-recovery-report.md
+?? artifacts/qa/v2-readonly-routing.json
+?? artifacts/qa/v3-signup-browser.json
+?? artifacts/qa/vault-layout-audit.json
+?? artifacts/qa/wallet-large-balance-modals.json
+?? artifacts/qa/wallet-modal-audit.json
+?? artifacts/qa/wallet-populated-audit.json
+?? artifacts/qa/walletconnect-dapp-report.md
+?? src/context/WalletProvider.test.js
+?? src/utils/brandLogos.test.js
+?? src/utils/formatCompactAmount.test.js
+?? src/utils/injectedWallets.test.js
+?? src/utils/newAccountEscape.test.js
+?? src/utils/premiumAccountState.test.js
+?? src/utils/premiumMigration.test.js
+?? src/utils/premiumParity.test.js
+?? src/utils/premiumSecurityBridge.test.js
+?? src/utils/premiumWalletFlow.test.js
+?? src/utils/premiumWalletModes.test.js
+?? src/utils/premiumWalletUi.test.js
+?? src/utils/qwapChart.test.js
+?? src/utils/qwapCustomChart.test.js
+?? src/utils/spendingKeyForm.test.js
+?? src/utils/v3Protocol.test.js
+?? src/utils/walletChain.test.js
+?? src/utils/walletConnectDapp.test.js
+?? src/utils/walletDialogFocus.test.js
+?? src/utils/walletProduction.test.js

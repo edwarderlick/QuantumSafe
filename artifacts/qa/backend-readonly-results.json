@@ -1,0 +1,315 @@
+{
+  "checkedAt": "2026-12-28T13:04:45.284Z",
+  "rpc": "https://rpc.testnet.qms.finance",
+  "readOnly": true,
+  "checks": [
+    {
+      "name": "chain ID",
+      "status": "pass",
+      "ms": 343,
+      "data": 19480
+    },
+    {
+      "name": "latest block freshness",
+      "status": "pass",
+      "ms": 71,
+      "data": {
+        "number": 241511,
+        "ageSeconds": 16
+      }
+    },
+    {
+      "name": "gas price",
+      "status": "pass",
+      "ms": 74,
+      "data": {
+        "wei": "107624112"
+      }
+    },
+    {
+      "name": "contract entryPoint",
+      "status": "pass",
+      "ms": 73,
+      "data": {
+        "address": "0x03afbAee23525d3eC11790912ef3C05f41DB7fae",
+        "byteLength": 5035
+      }
+    },
+    {
+      "name": "contract senderCreator",
+      "status": "pass",
+      "ms": 97,
+      "data": {
+        "address": "0xA41aBE550085d5fA6FC45786F5151B4733bD6e27",
+        "byteLength": 790
+      }
+    },
+    {
+      "name": "contract ecdsaValidator",
+      "status": "pass",
+      "ms": 71,
+      "data": {
+        "address": "0xF8A81767e52DFdBfA96F2e89628b6068a7996567",
+        "byteLength": 1169
+      }
+    },
+    {
+      "name": "contract hashBasedValidator",
+      "status": "pass",
+      "ms": 76,
+      "data": {
+        "address": "0x4540148D88a1D7dB5811824b05d4d10132bf406D",
+        "byteLength": 7970
+      }
+    },
+    {
+      "name": "contract hybridValidator",
+      "status": "pass",
+      "ms": 82,
+      "data": {
+        "address": "0xB24f55907aa5A43e772B1Ea0d3955c802767adE5",
+        "byteLength": 9065
+      }
+    },
+    {
+      "name": "contract basicPaymaster",
+      "status": "pass",
+      "ms": 76,
+      "data": {
+        "address": "0x027985143467e4B5b9A5F808E98Dea80c14eA5d0",
+        "byteLength": 4175
+      }
+    },
+    {
+      "name": "contract accountFactory",
+      "status": "pass",
+      "ms": 71,
+      "data": {
+        "address": "0x251E9521bE6B4A42A8F424a0778e13f85FE9FB1E",
+        "byteLength": 11660
+      }
+    },
+    {
+      "name": "contract sampleAccount",
+      "status": "pass",
+      "ms": 71,
+      "data": {
+        "address": "0xDffd04eD14cB4BAa7AF653a7dCED05615cE03af3",
+        "byteLength": 9856
+      }
+    },
+    {
+      "name": "contract qwapRouter",
+      "status": "pass",
+      "ms": 74,
+      "data": {
+        "address": "0x59Ca63b6C1e0B42377edB27d93AA9c1a211f1cb1",
+        "byteLength": 21890
+      }
+    },
+    {
+      "name": "contract qwapFactory",
+      "status": "pass",
+      "ms": 71,
+      "data": {
+        "address": "0x2654735749D263ae355565a448d75c7D4184646b",
+        "byteLength": 13806
+      }
+    },
+    {
+      "name": "contract WQMS",
+      "status": "pass",
+      "ms": 70,
+      "data": {
+        "address": "0x9AA510295aC664A3d5A3182a3eFe959DE2B12c34",
+        "byteLength": 2186
+      }
+    },
+    {
+      "name": "contract USDC",
+      "status": "pass",
+      "ms": 68,
+      "data": {
+        "address": "0xDd4D61DF875cc613E1372c78827a5F4C2741bf11",
+        "byteLength": 5072
+      }
+    },
+    {
+      "name": "contract USDT",
+      "status": "pass",
+      "ms": 78,
+      "data": {
+        "address": "0x5D1386fC130143F92511bC2D18124D3E414ed429",
+        "byteLength": 5072
+      }
+    },
+    {
+      "name": "contract WBTC",
+      "status": "pass",
+      "ms": 78,
+      "data": {
+        "address": "0x5eBfE302200a5b22E182a5C0D10444Fe44b2A678",
+        "byteLength": 5072
+      }
+    },
+    {
+      "name": "contract WETH",
+      "status": "pass",
+      "ms": 71,
+      "data": {
+        "address": "0x43D7c8434A5290a32C8725224870ad6f85132a31",
+        "byteLength": 5072
+      }
+    },
+    {
+      "name": "factory address prediction",
+      "status": "pass",
+      "ms": 79,
+      "data": "0xb05D03B3196c0dd9101a88Bf4aAC3483AFDB3e13"
+    },
+    {
+      "name": "sample account entryPoint",
+      "status": "pass",
+      "ms": 65,
+      "data": "0x03afbAee23525d3eC11790912ef3C05f41DB7fae"
+    },
+    {
+      "name": "sample account activeValidator",
+      "status": "pass",
+      "ms": 66,
+      "data": "0xF8A81767e52DFdBfA96F2e89628b6068a7996567"
+    },
+    {
+      "name": "paymaster EntryPoint deposit",
+      "status": "pass",
+      "ms": 69,
+      "data": {
+        "qms": "0.01"
+      }
+    },
+    {
+      "name": "token metadata WQMS",
+      "status": "pass",
+      "ms": 134,
+      "data": {
+        "symbol": "WQMS",
+        "decimals": 18
+      }
+    },
+    {
+      "name": "token metadata USDC",
+      "status": "pass",
+      "ms": 136,
+      "data": {
+        "symbol": "USDC",
+        "decimals": 6
+      }
+    },
+    {
+      "name": "token metadata USDT",
+      "status": "pass",
+      "ms": 140,
+      "data": {
+        "symbol": "USDT",
+        "decimals": 6
+      }
+    },
+    {
+      "name": "token metadata WBTC",
+      "status": "pass",
+      "ms": 168,
+      "data": {
+        "symbol": "WBTC",
+        "decimals": 8
+      }
+    },
+    {
+      "name": "token metadata WETH",
+      "status": "pass",
+      "ms": 145,
+      "data": {
+        "symbol": "WETH",
+        "decimals": 18
+      }
+    },
+    {
+      "name": "QMS -> USDC live quote",
+      "status": "pass",
+      "ms": 276,
+      "data": {
+        "inputQms": "0.1",
+        "output": "0.049743",
+        "minimum": "0.049245",
+        "priceImpact": 0.29
+      }
+    },
+    {
+      "name": "QMS -> USDT live quote",
+      "status": "pass",
+      "ms": 214,
+      "data": {
+        "inputQms": "0.1",
+        "output": "0.049801",
+        "minimum": "0.049302",
+        "priceImpact": 0.3
+      }
+    },
+    {
+      "name": "QMS -> WBTC live quote",
+      "status": "pass",
+      "ms": 211,
+      "data": {
+        "inputQms": "0.1",
+        "output": "0.00000103",
+        "minimum": "0.00000101",
+        "priceImpact": 0
+      }
+    },
+    {
+      "name": "QMS -> WETH live quote",
+      "status": "pass",
+      "ms": 207,
+      "data": {
+        "inputQms": "0.1",
+        "output": "0.000032534281208226",
+        "minimum": "0.000032208938396143",
+        "priceImpact": 0.3
+      }
+    },
+    {
+      "name": "activity RPC logs (100-block window)",
+      "status": "pass",
+      "ms": 293,
+      "data": {
+        "count": 0
+      }
+    },
+    {
+      "name": "explorer activity API",
+      "status": "pass",
+      "ms": 584,
+      "data": {
+        "status": "0",
+        "rows": 0
+      }
+    },
+    {
+      "name": "explorer CORS",
+      "status": "pass",
+      "ms": 526,
+      "data": {
+        "http": 400,
+        "allowOrigin": "*"
+      }
+    },
+    {
+      "name": "RPC browser CORS",
+      "status": "pass",
+      "ms": 69,
+      "data": {
+        "http": 204,
+        "allowOrigin": "http://localhost:5178"
+      }
+    }
+  ]
+}

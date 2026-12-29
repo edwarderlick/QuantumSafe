@@ -50,19 +50,19 @@ describe('previous generations', () => {
     assert.equal(retired.accountFactory, '0x04c55d9EaB127210B284D278449f45510776E35b');
     assert.equal(retired.hashBasedValidator, '0x8A7f64a8f3a9D78B06f1359bf1Bc43504FFB4Ad9');
     assert.equal(isKnownHashValidator(retired.hashBasedValidator, QMS_CHAIN_ID), true);
-    assert.equal(getPreviousGenerations(QMS_CHAIN_ID).length, 4);
+    assert.equal(getPreviousGenerations(QMS_CHAIN_ID).length, 5);
     for (const id of [BASE_SEPOLIA_CHAIN_ID, ARBITRUM_SEPOLIA_CHAIN_ID]) {
       assert.equal(getPreviousGenerationByEntryPoint(retired.entryPoint, id), null);
       assert.equal(getPreviousGenerations(id).length, 3);
     }
   });
 
-  it('uses the v2 QMS suite with Hybrid configured and QMS as the only enabled network', () => {
+  it('uses the v3 QMS suite with Hybrid configured and QMS as the only enabled network', () => {
     const active = CHAINS_CONFIG[QMS_CHAIN_ID];
-    assert.equal(active.contracts.entryPoint, '0x03afbAee23525d3eC11790912ef3C05f41DB7fae');
-    assert.equal(active.contracts.accountFactory, '0x251E9521bE6B4A42A8F424a0778e13f85FE9FB1E');
-    assert.equal(active.contracts.hybridValidator, '0xB24f55907aa5A43e772B1Ea0d3955c802767adE5');
-    assert.equal(active.hashBasedValidatorDeployBlock, 182588);
+    assert.equal(active.contracts.entryPoint, '0x80b02dfad89fbf69b69c4ffcccf218a3aaad7396');
+    assert.equal(active.contracts.accountFactory, '0x0f3df29caa2ceb10f3c5e078962339b0c053ec17');
+    assert.equal(active.contracts.hybridValidator, '0x35b2ff179177934c2734b5e2f42f0238d0260044');
+    assert.equal(active.hashBasedValidatorDeployBlock, 247157);
     assert.deepEqual(ENABLED_CHAIN_IDS, [QMS_CHAIN_ID]);
   });
 

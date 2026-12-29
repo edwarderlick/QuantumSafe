@@ -1,0 +1,127 @@
+ .gitignore                                        |   15 +
+ artifacts/QuantumSafe-Premium.html                | 1936 ++++++++++++++++
+ package-lock.json                                 |  403 +++-
+ package.json                                      |    9 +-
+ public/brand/quantumsafe-live.svg                 |   12 +
+ public/brand/quantumsafe.svg                      |   12 +
+ public/brand/qwap.svg                             |   12 +
+ public/chains/ethereum.png                        |  Bin 0 -> 2984 bytes
+ public/chains/polygon.png                         |  Bin 0 -> 10248 bytes
+ public/fonts/prototype-bricolage-grotesque.woff2  |  Bin 0 -> 119492 bytes
+ public/fonts/prototype-instrument-sans.woff2      |  Bin 0 -> 75004 bytes
+ public/fonts/prototype-inter.woff2                |  Bin 0 -> 64140 bytes
+ public/fonts/prototype-jetbrains-mono.woff2       |  Bin 0 -> 37780 bytes
+ public/fonts/prototype-sora.woff2                 |  Bin 0 -> 34972 bytes
+ public/tokens/qms.png                             |  Bin 0 -> 16240 bytes
+ public/tokens/usdc.png                            |  Bin 0 -> 9276 bytes
+ public/tokens/usdc.svg                            |    6 +
+ public/tokens/usdt.png                            |  Bin 0 -> 19144 bytes
+ public/tokens/usdt.svg                            |    1 +
+ public/tokens/wbtc.png                            |  Bin 0 -> 33856 bytes
+ public/tokens/wbtc.svg                            |    1 +
+ public/tokens/weth.png                            |  Bin 0 -> 2984 bytes
+ public/tokens/weth.svg                            |   21 +
+ public/tokens/wqms.png                            |  Bin 0 -> 16240 bytes
+ scripts/build-wallet-html.mjs                     |  241 ++
+ scripts/check-live-qwap.mjs                       |    1 +
+ scripts/check-qwap-assets.mjs                     |    2 +
+ src/App.jsx                                       |   69 +-
+ src/components/BatchTransferForm.jsx              |  368 ++-
+ src/components/DashboardOverview.jsx              |   51 +
+ src/components/Layout.jsx                         |   36 +-
+ src/components/PremiumSurface.jsx                 |   60 +
+ src/components/PremiumSwapReview.jsx              |   32 +
+ src/components/PrototypeBridgePanel.jsx           |   64 +
+ src/components/PrototypeDashboard.jsx             |   38 +
+ src/components/PrototypeSwapPanel.jsx             |   57 +
+ src/components/PrototypeWalletWorkspace.jsx       |  213 ++
+ src/components/ReceiveModal.jsx                   |  125 +-
+ src/components/SeedVaultDialog.jsx                |  170 +-
+ src/components/SwapTokenPicker.jsx                |   14 +-
+ src/components/WalletModal.jsx                    |   73 +-
+ src/components/WalletWorkspace.jsx                |   77 +
+ src/components/premiumGlyphs.js                   |    8 +
+ src/components/premiumIcons.js                    |   13 +
+ src/components/ui.jsx                             |   18 +-
+ src/config/addresses.js                           |    1 +
+ src/config/wagmi.js                               |   21 +-
+ src/context/WalletContext.jsx                     |  585 ++++-
+ src/contracts/abis.js                             |   31 +-
+ src/contracts/accountService.js                   |  413 ++--
+ src/contracts/addresses.js                        |   48 +-
+ src/contracts/v3/BasicPaymaster.json              |  692 ++++++
+ src/contracts/v3/ECDSAValidator.json              |  129 ++
+ src/contracts/v3/EntryPoint.json                  |  361 +++
+ src/contracts/v3/HashBasedValidator.json          |  775 +++++++
+ src/contracts/v3/HybridValidator.json             |  813 +++++++
+ src/contracts/v3/QuantumSafeAccount.json          |  731 ++++++
+ src/contracts/v3/QuantumSafeAccountFactory.json   |  128 ++
+ src/crypto/seedSession.js                         |   30 +-
+ src/crypto/seedStore.js                           |    2 +-
+ src/crypto/wots.js                                |  124 +-
+ src/main.jsx                                      |    1 +
+ src/pages/BridgePage.jsx                          |    1 +
+ src/pages/ConnectWalletPage.jsx                   |  281 +--
+ src/pages/CreateAccountPage.jsx                   |  458 ++--
+ src/pages/DashboardPage.jsx                       |    6 +-
+ src/pages/HistoryPage.jsx                         |  505 ++--
+ src/pages/LandingPage.jsx                         |   37 +-
+ src/pages/SendTransferPage.jsx                    | 1347 ++++-------
+ src/pages/SettingsPage.jsx                        | 1889 +++------------
+ src/pages/SwapPage.jsx                            |   46 +-
+ src/pages/ValidatorSwitchPage.jsx                 | 1047 ++-------
+ src/pages/WalletWelcomePage.jsx                   |  105 +
+ src/styles/prototype-integration.css              |  150 ++
+ src/styles/prototype-system.css                   |  524 +++++
+ src/styles/prototype-trade.css                    |  450 ++++
+ src/styles/seed-vault.css                         |   62 +
+ src/styles/theme.css                              |   20 +-
+ src/styles/workspace.css                          |   41 +
+ src/utils/accountDeployment.js                    |   70 +
+ src/utils/accountDiscovery.js                     |   26 +
+ src/utils/activityLog.js                          |   19 +-
+ src/utils/brandLogos.js                           |   86 +
+ src/utils/chainActivity.js                        |   37 +-
+ src/utils/fixtures/qms-cancel-switch-receipt.json |   53 +
+ src/utils/fixtures/v3-client-batch.json           |   10 +
+ src/utils/fixtures/v3-wots-foundry.json           |   87 +
+ src/utils/formatCompactAmount.js                  |   59 +
+ src/utils/hybridValidator.js                      |   15 +-
+ src/utils/injectedWallets.js                      |  473 ++++
+ src/utils/navigation.js                           |   57 +
+ src/utils/newAccountEscape.js                     |    9 +
+ src/utils/paymasterEligibility.js                 |    2 +-
+ src/utils/premiumAccountState.js                  |   21 +
+ src/utils/premiumDeposit.js                       |   28 +
+ src/utils/premiumMigration.js                     |   17 +
+ src/utils/premiumParity.js                        |    6 +
+ src/utils/premiumSecurityBridge.js                |   32 +
+ src/utils/premiumWalletFlow.js                    |  462 ++++
+ src/utils/quoridgeBridge.js                       |   74 +
+ src/utils/qwap.js                                 |   40 +-
+ src/utils/qwapActivity.js                         |   95 +-
+ src/utils/qwapChart.js                            |  145 ++
+ src/utils/readCache.js                            |    4 +-
+ src/utils/rpcReads.js                             |   13 +
+ src/utils/securityUi.js                           |   33 +
+ src/utils/spendingKeyForm.js                      |   46 +
+ src/utils/spentLeaves.js                          |   17 +-
+ src/utils/transactionProgress.js                  |   20 +
+ src/utils/transactionSafety.js                    |    2 +-
+ src/utils/userErrors.js                           |   35 +-
+ src/utils/v2Account.js                            |   39 +-
+ src/utils/v3Protocol.js                           |   17 +
+ src/utils/vaultValidation.js                      |   39 +
+ src/utils/walletChain.js                          |   71 +
+ src/utils/walletConnectDapp.js                    |  140 ++
+ src/utils/walletDialogFocus.js                    |   36 +
+ src/wallet-controller.js                          |  692 ++++++
+ src/wallet-entry.jsx                              |  910 ++++++++
+ src/wallet-flow-ui.js                             | 2552 +++++++++++++++++++++
+ src/wallet-flow.css                               |  974 ++++++++
+ src/wallet-responsive-trade.css                   |   19 +
+ src/wallet-trade-motion.css                       |   16 +
+ vercel.json                                       |   70 +-
+ vite.config.js                                    |   55 +-
+ wallet.html                                       | 1615 +++++++++++++
+ 126 files changed, 20745 insertions(+), 4605 deletions(-)

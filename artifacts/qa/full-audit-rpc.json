@@ -1,0 +1,54 @@
+{
+  "chainId": 19480,
+  "block": 244117,
+  "contracts": [
+    {
+      "name": "entryPoint",
+      "address": "0x03afbAee23525d3eC11790912ef3C05f41DB7fae",
+      "hasCode": true,
+      "bytes": 5035
+    },
+    {
+      "name": "senderCreator",
+      "address": "0xA41aBE550085d5fA6FC45786F5151B4733bD6e27",
+      "hasCode": true,
+      "bytes": 790
+    },
+    {
+      "name": "ecdsaValidator",
+      "address": "0xF8A81767e52DFdBfA96F2e89628b6068a7996567",
+      "hasCode": true,
+      "bytes": 1169
+    },
+    {
+      "name": "hashBasedValidator",
+      "address": "0x4540148D88a1D7dB5811824b05d4d10132bf406D",
+      "hasCode": true,
+      "bytes": 7970
+    },
+    {
+      "name": "hybridValidator",
+      "address": "0xB24f55907aa5A43e772B1Ea0d3955c802767adE5",
+      "hasCode": true,
+      "bytes": 9065
+    },
+    {
+      "name": "basicPaymaster",
+      "address": "0x027985143467e4B5b9A5F808E98Dea80c14eA5d0",
+      "hasCode": true,
+      "bytes": 4175
+    },
+    {
+      "name": "accountFactory",
+      "address": "0x251E9521bE6B4A42A8F424a0778e13f85FE9FB1E",
+      "hasCode": true,
+      "bytes": 11660
+    },
+    {
+      "name": "sampleAccount",
+      "address": "0xDffd04eD14cB4BAa7AF653a7dCED05615cE03af3",
+      "hasCode": true,
+      "bytes": 9856
+    }
+  ]
+}

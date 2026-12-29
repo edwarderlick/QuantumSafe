@@ -1,0 +1,81 @@
+{
+  "results": [
+    {
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "title": "Create your smart account",
+      "bodyText": "Create your smart accountChoose protection for your new v3 account. It is active immediately. Future switches take 24 hours.🔑ECDSAClassical signing with your owner wallet.Standard🛡️W-OTS+Pure hash-based post-quantum signing.Post-Quantum🔐HybridDual-layer ECDSA and post-quantum signing.Maximum · RecommendedConnected wallet0x1111…1111Paid byConnected walletWallet balance1 QMSSave a passphrase and encrypted backup first. Your account starts with 64 one-time keys.Change owner walletSave keys and create",
+      "top": 137.62710571289062,
+      "bottom": 765.1222229003906,
+      "height": 627.4951171875,
+      "modalScroll": 629,
+      "modalHeight": 629,
+      "bodyScroll": 507,
+      "bodyHeight": 507,
+      "buttonVisible": true,
+      "choiceCount": 3,
+      "selected": "true"
+    },
+    {
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "title": "Create your smart account",
+      "bodyText": "Create your smart accountChoose protection for your new v3 account. It is active immediately. Future switches take 24 hours.🔑ECDSAClassical signing with your owner wallet.Standard🛡️W-OTS+Pure hash-based post-quantum signing.Post-Quantum🔐HybridDual-layer ECDSA and post-quantum signing.Maximum · RecommendedConnected wallet0x1111…1111Paid byConnected walletWallet balance1 QMSSave a passphrase and encrypted backup first. Your account starts with 64 one-time keys.Change owner walletSave keys and create",
+      "top": 77.09970092773438,
+      "bottom": 786.8846130371094,
+      "height": 709.784912109375,
+      "modalScroll": 737,
+      "modalHeight": 737,
+      "bodyScroll": 624,
+      "bodyHeight": 624,
+      "buttonVisible": true,
+      "choiceCount": 3,
+      "selected": "true"
+    },
+    {
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "title": "Create your smart account",
+      "bodyText": "Create your smart accountChoose protection for your new v3 account. It is active immediately. Future switches take 24 hours.🔑ECDSAClassical signing with your owner wallet.Standard🛡️W-OTS+Pure hash-based post-quantum signing.Post-Quantum🔐HybridDual-layer ECDSA and post-quantum signing.Maximum · RecommendedConnected wallet0x1111…1111Paid byConnected walletWallet balance1 QMSSave a passphrase and encrypted backup first. Your account starts with 64 one-time keys.Change owner walletSave keys and create",
+      "top": 136.565673828125,
+      "bottom": 765.2451171875,
+      "height": 628.679443359375,
+      "modalScroll": 629,
+      "modalHeight": 629,
+      "bodyScroll": 507,
+      "bodyHeight": 507,
+      "buttonVisible": true,
+      "choiceCount": 3,
+      "selected": "true"
+    },
+    {
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "title": "Create your smart account",
+      "bodyText": "Create your smart accountChoose protection for your new v3 account. It is active immediately. Future switches take 24 hours.🔑ECDSAClassical signing with your owner wallet.Standard🛡️W-OTS+Pure hash-based post-quantum signing.Post-Quantum🔐HybridDual-layer ECDSA and post-quantum signing.Maximum · RecommendedConnected wallet0x1111…1111Paid byConnected walletWallet balance1 QMSSave a passphrase and encrypted backup first. Your account starts with 64 one-time keys.Change owner walletSave keys and create",
+      "top": 53.2271728515625,
+      "bottom": 791.4952392578125,
+      "height": 738.26806640625,
+      "modalScroll": 737,
+      "modalHeight": 737,
+      "bodyScroll": 624,
+      "bodyHeight": 624,
+      "buttonVisible": true,
+      "choiceCount": 3,
+      "selected": "true"
+    }
+  ],
+  "errors": []
+}

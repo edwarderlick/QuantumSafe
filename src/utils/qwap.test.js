@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, encodeFunctionResult, parseEther } from 'viem';
+import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionData, encodeFunctionResult, parseEther } from 'viem';
 import { QWAP, QWAP_TOKENS, QWAP_ROUTER_ABI, QWAP_APPROVAL_ABI, WQMS_ABI, isQwapSupportedChain, quoteQwapSwap, qwapMinOut, buildQwapSwapCalls, fetchQwapUsdPrices } from './qwap.js';
+import { activityReceivedLabel, readQwapSwapReceived } from './qwapActivity.js';
 import { encodeAccountCalls, decodeAccountCalls, normalizeAccountCalls, preflightAccountCalls } from './accountCalls.js';
 import { QuantumSafeAccountABI, EntryPointABI } from '../contracts/abis.js';
 import { decodeNativeActivity, decodeUserOpActivity, enrichChainUserOps } from './chainActivity.js';
-import { activityStats, ACTIVITY_TYPES } from './activityLog.js';
+import { activityStats, ACTIVITY_TYPES, mergeActivity } from './activityLog.js';
 import { addCustomToken, listWalletTokens, listCustomTokens, setTokenStorage } from './tokens.js';
 import { guardAppPath } from './walletGates.js';
 import { setPendingUserOpStorage, writePendingUserOp, readPendingUserOp, deserializeUserOp } from './pendingUserOp.js';
@@ -40,13 +41,14 @@ describe('QWAP quotes and routing', () => {
       const quote = await quoteQwapSwap({ client, tokenIn, tokenOut, amountInWei: parseEther('2') });
       assert.equal(quote.mode, mode); assert.equal(quote.amountOutWei, parseEther('2'));
       assert.equal(quote.amountOutMin, quote.amountOutWei); assert.equal(quote.rate, 1); assert.equal(quote.feeBps, 0);
+      assert.equal(quote.priceImpact, 0);
     }
   });
   it('chooses the best 2-hop quote and applies integer slippage rounding', async () => {
     const quote = await quoteQwapSwap({ client: routingClient, tokenIn: usdt.address, tokenOut: btc.address, amountInWei: 1000000n });
     assert.deepEqual(quote.path, [usdt.address, QWAP.wqms, btc.address]);
     assert.equal(quote.amountOutWei, 25000000n); assert.equal(quote.amountOutMin, 24750000n);
-    assert.equal(quote.rate, 0.25); assert.equal(quote.priceImpact, 0);
+    assert.equal(quote.rate, 0.25); assert.equal(quote.priceImpact, null);
     assert.equal(qwapMinOut(101n, 50), 100n);
     assert.equal(qwapMinOut(10000n, 1000), 9000n);
   });
@@ -63,6 +65,68 @@ describe('QWAP quotes and routing', () => {
   it('uses WQMS as the native path endpoint without redundant hops', async () => {
     const quote = await quoteQwapSwap({ client: routingClient, tokenIn: 'native', tokenOut: QWAP.usdc, amountInWei: 1000000n });
     assert.deepEqual(quote.path, [QWAP.wqms, QWAP.usdc]);
+  });
+  it('computes swap price impact from pool reserves', async () => {
+    const tokenA = usdt.address, tokenB = btc.address;
+    const aIs0 = tokenA.toLowerCase() < tokenB.toLowerCase();
+    const reserveIn = 1_000_000_000_000n, reserveOut = 20_000_000_000n, amount = 1_000_000n;
+    const pair = '0x4444444444444444444444444444444444444444';
+    const client = { readContract: async ({ functionName, args }) => {
+      if (functionName === 'getAmountsOut') {
+        const [amt, path] = args;
+        if (path.length !== 2) throw Error('no hop');
+        return [amt, amt * 997n * reserveOut / (reserveIn * 1000n + amt * 997n)];
+      }
+      if (functionName === 'getPair') return pair;
+      if (functionName === 'getReserves') return aIs0 ? [reserveIn, reserveOut, 0] : [reserveOut, reserveIn, 0];
+      throw Error(functionName);
+    } };
+    const quote = await quoteQwapSwap({ client, tokenIn: tokenA, tokenOut: tokenB, amountInWei: amount });
+    const spot = amount * reserveOut / reserveIn;
+    assert.equal(quote.path.length, 2);
+    assert.equal(quote.priceImpact, Number((spot - quote.amountOutWei) * 10000n / spot) / 100);
+    assert.ok(quote.priceImpact > 0);
+  });
+  it('compounds 2-hop price impact from each pool and stays unavailable without reserves', async () => {
+    const tokenA = usdt.address, tokenB = btc.address, mid = QWAP.wqms;
+    const pair1 = '0x5555555555555555555555555555555555555555', pair2 = '0x6666666666666666666666666666666666666666';
+    const rIn1 = 1_000_000_000_000n, rOut1 = 50n * 10n ** 18n, rIn2 = 40n * 10n ** 18n, rOut2 = 8_000_000_000n;
+    const amount = 1_000_000n;
+    const hop = (amt, rin, rout) => amt * 997n * rout / (rin * 1000n + amt * 997n);
+    const client = { readContract: async ({ functionName, args, address }) => {
+      if (functionName === 'getAmountsOut') {
+        const [amt, path] = args;
+        if (path.length !== 3) throw Error('direct missing');
+        const midOut = hop(amt, rIn1, rOut1);
+        return [amt, midOut, hop(midOut, rIn2, rOut2)];
+      }
+      if (functionName === 'getPair') {
+        const [a, b] = args.map((x) => x.toLowerCase());
+        if (a === tokenA.toLowerCase() && b === mid.toLowerCase() || b === tokenA.toLowerCase() && a === mid.toLowerCase()) return pair1;
+        if (a === mid.toLowerCase() && b === tokenB.toLowerCase() || b === mid.toLowerCase() && a === tokenB.toLowerCase()) return pair2;
+        return '0x0000000000000000000000000000000000000000';
+      }
+      if (functionName === 'getReserves') {
+        if (address.toLowerCase() === pair1.toLowerCase()) {
+          return tokenA.toLowerCase() < mid.toLowerCase() ? [rIn1, rOut1, 0] : [rOut1, rIn1, 0];
+        }
+        return mid.toLowerCase() < tokenB.toLowerCase() ? [rIn2, rOut2, 0] : [rOut2, rIn2, 0];
+      }
+      throw Error(functionName);
+    } };
+    const quote = await quoteQwapSwap({ client, tokenIn: tokenA, tokenOut: tokenB, amountInWei: amount });
+    const spot = amount * rOut1 / rIn1 * rOut2 / rIn2;
+    assert.deepEqual(quote.path, [tokenA, mid, tokenB]);
+    assert.equal(quote.priceImpact, Number((spot - quote.amountOutWei) * 10000n / spot) / 100);
+    assert.ok(quote.priceImpact > 0);
+    const unread = { readContract: async ({ functionName, args }) => {
+      if (functionName === 'getAmountsOut') {
+        const [amt, path] = args;
+        return path.map((_, index) => index === 0 ? amt : amt * 20n);
+      }
+      throw Error('no pair');
+    } };
+    assert.equal((await quoteQwapSwap({ client: unread, tokenIn: tokenA, tokenOut: tokenB, amountInWei: amount })).priceImpact, null);
   });
   it('rejects empty liquidity, invalid slippage, equal assets, and invalid amounts', async () => {
     const args = { client: routingClient, tokenIn: usdt.address, tokenOut: btc.address, amountInWei: 1000000n };
@@ -184,7 +248,10 @@ describe('QWAP Activity decoding', () => {
   it('summarizes exact approve + swap as one swap and resolves known symbols', () => {
     const decoded = decodeNativeActivity(encodeAccountCalls(plan()), 'QMS');
     assert.equal(decoded.type, 'swap'); assert.equal(decoded.title, 'Swapped USDC -> QMS on QWAP');
+    assert.equal(decoded.from, 'USDC'); assert.equal(decoded.to, 'QMS'); assert.equal(decoded.symbol, 'USDC'); assert.equal(decoded.symbolOut, 'QMS');
+    assert.equal(decoded.amountOut, undefined); assert.equal(decoded.amountOutMin, '0.1'); assert.equal(decoded.amountOutExact, undefined);
     assert.match(decoded.note, /Approval batched atomically/); assert.match(decoded.note, /Minimum output: 0.1 QMS/);
+    assert.equal(activityReceivedLabel({ ...decoded, success: true }), 'Min 0.1 QMS');
     assert.equal(activityStats([{ ...decoded, success: true }]).sends, 0);
   });
   it('decodes all Router swap entrypoints, wrap and unwrap', () => {
@@ -215,5 +282,66 @@ describe('QWAP Activity decoding', () => {
     assert.equal(decodeUserOpActivity({ ...item, chainId: 84532 }, transaction, entryPoint, 'ETH').type, 'userop');
     const enriched = await enrichChainUserOps({ items: [item, { type: 'deposit', source: 'chain', txHash: '0xdef', amount: '1' }], client: { getTransaction: async () => transaction }, entryPoint, symbol: 'QMS' });
     assert.equal(enriched.length, 1); assert.equal(enriched[0].type, 'unwrap');
+    assert.equal(enriched[0].amountOutExact, true);
+    assert.equal(activityReceivedLabel(enriched[0]), `+${enriched[0].amountOut} QMS`);
+  });
+  it('reads the actual swap output from receipt logs and caches it', async () => {
+    const pair = '0x5555555555555555555555555555555555555555';
+    const transferEvent = { type: 'event', name: 'Transfer', inputs: [
+      { name: 'from', type: 'address', indexed: true }, { name: 'to', type: 'address', indexed: true }, { name: 'value', type: 'uint256', indexed: false },
+    ] };
+    const transferLog = (token, from, to, value) => ({
+      address: token,
+      topics: encodeEventTopics({ abi: [transferEvent], eventName: 'Transfer', args: { from, to } }),
+      data: encodeAbiParameters([{ type: 'uint256' }], [value]),
+    });
+    const calls = plan({ tokenOut: usdt.address, path: [QWAP.usdc, usdt.address], currentAllowance: 1000000n, amountOutMin: 990000n });
+    const callData = encodeAccountCalls(calls);
+    const decoded = decodeNativeActivity(callData, 'QMS');
+    assert.equal(decoded.amountOutMin, '0.99');
+    assert.equal(decoded.amountOut, undefined);
+    assert.equal(readQwapSwapReceived([transferLog(usdt.address, pair, account, 1000000n)], { account, outputToken: usdt.address }).amountOut, '1');
+    const op = { sender: account, nonce: 1n, initCode: '0x', callData, callGasLimit: 100000n, verificationGasLimit: 100000n, preVerificationGas: 10000n, maxFeePerGas: 1n, maxPriorityFeePerGas: 1n, paymasterAndData: '0x', signature: '0x' };
+    const transaction = { to: entryPoint, input: encodeFunctionData({ abi: EntryPointABI, functionName: 'handleOps', args: [[op], account] }) };
+    const item = { type: 'userop', success: true, source: 'chain', account, chainId: 19480, nonce: '1', userOpHash: '0xabc', txHash: '0xdef' };
+    const receipt = { logs: [transferLog(usdt.address, pair, account, 1000000n)] };
+    const enriched = await enrichChainUserOps({ items: [item], client: { getTransaction: async () => transaction, getTransactionReceipt: async () => receipt }, entryPoint, symbol: 'QMS' });
+    assert.equal(enriched[0].amountOut, '1');
+    assert.equal(enriched[0].amountOutExact, true);
+    assert.equal(enriched[0].amountOutMin, '0.99');
+    assert.equal(activityReceivedLabel(enriched[0]), '+1 USDT');
+    const cached = mergeActivity([{ ...decoded, id: '0xabc', userOpHash: '0xabc', txHash: '0xdef', source: 'local' }], enriched);
+    assert.equal(cached[0].amountOut, '1');
+    assert.equal(cached[0].amountOutExact, true);
+    const again = await enrichChainUserOps({ items: cached, client: { getTransaction: async () => transaction, getTransactionReceipt: async () => { throw new Error('must use cache'); } }, entryPoint, symbol: 'QMS' });
+    assert.equal(again[0].amountOut, '1');
+  });
+  it('labels the swap minimum when the receipt has no output, and omits received amounts for failed or pending swaps', async () => {
+    const withdrawalEvent = { type: 'event', name: 'Withdrawal', inputs: [
+      { name: 'src', type: 'address', indexed: true }, { name: 'wad', type: 'uint256', indexed: false },
+    ] };
+    const nativeCalls = plan();
+    const callData = encodeAccountCalls(nativeCalls);
+    const op = { sender: account, nonce: 1n, initCode: '0x', callData, callGasLimit: 100000n, verificationGasLimit: 100000n, preVerificationGas: 10000n, maxFeePerGas: 1n, maxPriorityFeePerGas: 1n, paymasterAndData: '0x', signature: '0x' };
+    const transaction = { to: entryPoint, input: encodeFunctionData({ abi: EntryPointABI, functionName: 'handleOps', args: [[op], account] }) };
+    const item = { type: 'userop', success: true, source: 'chain', account, chainId: 19480, nonce: '1', userOpHash: '0xabc', txHash: '0xdef' };
+    const unlabeled = await enrichChainUserOps({ items: [item], client: { getTransaction: async () => transaction }, entryPoint, symbol: 'QMS' });
+    assert.equal(unlabeled[0].amountOutExact, undefined);
+    assert.equal(unlabeled[0].amountOutMin, '0.1');
+    assert.equal(activityReceivedLabel(unlabeled[0]), 'Min 0.1 QMS');
+    assert.equal(activityReceivedLabel({ type: 'swap', amountOut: '0.99', symbolOut: 'USDT' }), 'Min 0.99 USDT');
+    assert.equal(activityReceivedLabel({ type: 'swap', success: false, amountOut: '1', amountOutExact: true, symbolOut: 'USDT' }), undefined);
+    assert.equal(activityReceivedLabel({ type: 'swap', unconfirmed: true, amountOutMin: '1', symbolOut: 'USDT' }), undefined);
+    const wrap = decodeNativeActivity(encodeAccountCalls(plan({ tokenIn: 'native', tokenOut: QWAP.wqms, amountInWei: parseEther('2') })), 'QMS');
+    assert.equal(wrap.type, 'wrap');
+    assert.equal(wrap.amountOutExact, true);
+    assert.equal(activityReceivedLabel(wrap), '+2 WQMS');
+    const wad = parseEther('0.12');
+    const withdrawal = {
+      address: QWAP.wqms,
+      topics: encodeEventTopics({ abi: [withdrawalEvent], eventName: 'Withdrawal', args: { src: QWAP.router } }),
+      data: encodeAbiParameters([{ type: 'uint256' }], [wad]),
+    };
+    assert.equal(readQwapSwapReceived([withdrawal], { account, outputToken: 'native', nativeOut: true }).amountOut, '0.12');
   });
 });

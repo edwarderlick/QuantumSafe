@@ -1,0 +1,209 @@
+{
+  "checks": [
+    {
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "name": "Developer tools",
+      "fits": true,
+      "copyButtons": 8,
+      "download": true,
+      "recheck": true
+    },
+    {
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "name": "Escape closes utility popup",
+      "ok": true
+    },
+    {
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "name": "Send controls",
+      "percent": 3,
+      "faucet": true
+    },
+    {
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "name": "Security controls",
+      "batch": "Checking current batch 64 keys per batch",
+      "spender": true,
+      "gas": true,
+      "faucet": true,
+      "reseed": true
+    },
+    {
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "name": "UserOps filter",
+      "ok": true
+    },
+    {
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "name": "Swap controls",
+      "presets": 4,
+      "refresh": true
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "name": "Developer tools",
+      "fits": true,
+      "copyButtons": 8,
+      "download": true,
+      "recheck": true
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "name": "Escape closes utility popup",
+      "ok": true
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "name": "Send controls",
+      "percent": 3,
+      "faucet": true
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "name": "Security controls",
+      "batch": "Checking current batch 64 keys per batch",
+      "spender": true,
+      "gas": true,
+      "faucet": true,
+      "reseed": true
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "name": "UserOps filter",
+      "ok": true
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "name": "Swap controls",
+      "presets": 4,
+      "refresh": true
+    },
+    {
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "name": "Developer tools",
+      "fits": true,
+      "copyButtons": 8,
+      "download": true,
+      "recheck": true
+    },
+    {
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "name": "Escape closes utility popup",
+      "ok": true
+    },
+    {
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "name": "Send controls",
+      "percent": 3,
+      "faucet": true
+    },
+    {
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "name": "Security controls",
+      "batch": "Checking current batch 64 keys per batch",
+      "spender": true,
+      "gas": true,
+      "faucet": true,
+      "reseed": true
+    },
+    {
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "name": "UserOps filter",
+      "ok": true
+    },
+    {
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "name": "Swap controls",
+      "presets": 4,
+      "refresh": true
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "name": "Developer tools",
+      "fits": true,
+      "copyButtons": 8,
+      "download": true,
+      "recheck": true
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "name": "Escape closes utility popup",
+      "ok": true
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "name": "Send controls",
+      "percent": 3,
+      "faucet": true
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "name": "Security controls",
+      "batch": "Checking current batch 64 keys per batch",
+      "spender": true,
+      "gas": true,
+      "faucet": true,
+      "reseed": true
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "name": "UserOps filter",
+      "ok": true
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "name": "Swap controls",
+      "presets": 4,
+      "refresh": true
+    }
+  ],
+  "errors": []
+}

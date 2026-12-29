@@ -1,0 +1,11 @@
+{
+  "scenario": "Explorer unavailable and every RPC log chunk fails",
+  "rejected": false,
+  "items": 0,
+  "scannedTo": "100",
+  "source": "rpc",
+  "warnings": [
+    "Explorer activity fetch failed Simulated explorer outage",
+    "UserOperationEvent getLogs chunk failed 1 100 Simulated temporary RPC outage"
+  ]
+}

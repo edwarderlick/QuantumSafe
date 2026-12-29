@@ -1,0 +1,85 @@
+{
+  "checks": [
+    {
+      "theme": "dark",
+      "width": 1440,
+      "gap": 16,
+      "separateRows": false,
+      "overflow": false,
+      "buttons": 3
+    },
+    {
+      "theme": "dark",
+      "width": 1280,
+      "gap": 16,
+      "separateRows": false,
+      "overflow": false,
+      "buttons": 3
+    },
+    {
+      "theme": "dark",
+      "width": 1024,
+      "gap": 16,
+      "separateRows": false,
+      "overflow": false,
+      "buttons": 3
+    },
+    {
+      "theme": "dark",
+      "width": 820,
+      "gap": 16,
+      "separateRows": false,
+      "overflow": false,
+      "buttons": 3
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "gap": 16,
+      "separateRows": false,
+      "overflow": false,
+      "buttons": 3
+    },
+    {
+      "theme": "light",
+      "width": 1440,
+      "gap": 16,
+      "separateRows": false,
+      "overflow": false,
+      "buttons": 3
+    },
+    {
+      "theme": "light",
+      "width": 1280,
+      "gap": 16,
+      "separateRows": false,
+      "overflow": false,
+      "buttons": 3
+    },
+    {
+      "theme": "light",
+      "width": 1024,
+      "gap": 16,
+      "separateRows": false,
+      "overflow": false,
+      "buttons": 3
+    },
+    {
+      "theme": "light",
+      "width": 820,
+      "gap": 16,
+      "separateRows": false,
+      "overflow": false,
+      "buttons": 3
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "gap": 16,
+      "separateRows": false,
+      "overflow": false,
+      "buttons": 3
+    }
+  ],
+  "errors": []
+}

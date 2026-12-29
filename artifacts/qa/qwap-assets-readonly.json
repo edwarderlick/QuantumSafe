@@ -1,0 +1,50 @@
+[
+  {
+    "symbol": "QMS",
+    "points": 97,
+    "price": 0.49916370088743545,
+    "volume": true,
+    "sampled": false,
+    "durationMs": 4037
+  },
+  {
+    "symbol": "WQMS",
+    "points": 97,
+    "price": 0.49916370088743545,
+    "volume": true,
+    "sampled": false,
+    "durationMs": 3969
+  },
+  {
+    "symbol": "USDT",
+    "points": 99,
+    "price": 1.0003502044445927,
+    "volume": true,
+    "sampled": false,
+    "durationMs": 3664
+  },
+  {
+    "symbol": "USDC",
+    "points": 97,
+    "price": 0.9999999999999999,
+    "volume": true,
+    "sampled": false,
+    "durationMs": 3670
+  },
+  {
+    "symbol": "WBTC",
+    "points": 99,
+    "price": 48736.346920012256,
+    "volume": false,
+    "sampled": false,
+    "durationMs": 4081
+  },
+  {
+    "symbol": "WETH",
+    "points": 99,
+    "price": 1563.3757378608432,
+    "volume": false,
+    "sampled": false,
+    "durationMs": 4162
+  }
+]

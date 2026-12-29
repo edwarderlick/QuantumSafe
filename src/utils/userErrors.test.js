@@ -69,6 +69,13 @@ describe('humanizeUserError', () => {
     assert.match(info.message, /no UserOperation ran/i);
   });
 
+  it('explains a missing browser wallet and a canceled connection', () => {
+    const missing = humanizeUserError(new Error('No browser wallet detected. Please install MetaMask or use WalletConnect.'));
+    assert.equal(missing.title, 'No browser wallet found');
+    assert.match(missing.next, /WalletConnect/);
+    const canceled = humanizeUserError(new Error('Connection rejected'));
+    assert.equal(canceled.title, 'Connection canceled');
+  });
   it('does not call an inner UserOp revert a send when it was another action', () => {
     const err = new Error('The UserOperation ran, but the inner call failed (setValidator/execute reverted).');
     err.isUserOpReverted = true;

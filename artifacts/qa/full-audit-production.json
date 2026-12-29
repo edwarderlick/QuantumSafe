@@ -1,0 +1,36 @@
+{
+  "results": [
+    {
+      "route": "/",
+      "title": "Quantum Safe Wallet · Post-quantum ready smart accounts on QMS",
+      "wallet": false,
+      "hash": "",
+      "body": "Skip to content\nQuantum Safe\nAbout\nWallet\nNetwork\nQMS Testnet LIVE\nOpen wallet\nWINTERNITZ OTS\nERC-43"
+    },
+    {
+      "route": "/wallet.html",
+      "title": "QuantumSafe Wallet · QMS Testnet",
+      "wallet": true,
+      "hash": "#home",
+      "policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com https://fonts.reown.com; img-src 'self' data: blob: https: https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com https://api.web3modal.org; connect-src 'self' https://rpc.testnet.qms.finance https://testnet.qmsscan.io https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com wss://*.walletconnect.com wss://*.walletconnect.org wss://*.reown.com https://api.web3modal.org; frame-src 'self' https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'",
+      "body": "QuantumSafe\nConnect wallet\nGet started\nWallet\nHome\nSwap\nSend\nBatch send\nBridge\nActivity\nManage\nSecur"
+    },
+    {
+      "route": "/dashboard",
+      "title": "QuantumSafe Wallet · QMS Testnet",
+      "wallet": true,
+      "hash": "#home",
+      "policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com https://fonts.reown.com; img-src 'self' data: blob: https: https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com https://api.web3modal.org; connect-src 'self' https://rpc.testnet.qms.finance https://testnet.qmsscan.io https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com wss://*.walletconnect.com wss://*.walletconnect.org wss://*.reown.com https://api.web3modal.org; frame-src 'self' https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'",
+      "body": "QuantumSafe\nConnect wallet\nGet started\nWallet\nHome\nSwap\nSend\nBatch send\nBridge\nActivity\nManage\nSecur"
+    },
+    {
+      "route": "/security",
+      "title": "QuantumSafe Wallet · QMS Testnet",
+      "wallet": true,
+      "hash": "#security",
+      "policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com https://fonts.reown.com; img-src 'self' data: blob: https: https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com https://api.web3modal.org; connect-src 'self' https://rpc.testnet.qms.finance https://testnet.qmsscan.io https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com wss://*.walletconnect.com wss://*.walletconnect.org wss://*.reown.com https://api.web3modal.org; frame-src 'self' https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'",
+      "body": "QuantumSafe\nConnect wallet\nGet started\nWallet\nHome\nSwap\nSend\nBatch send\nBridge\nActivity\nManage\nSecur"
+    }
+  ],
+  "errors": []
+}

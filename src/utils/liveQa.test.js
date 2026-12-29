@@ -1,3 +1,4 @@
+import { vaultValidation } from './vaultValidation.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -8,6 +9,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { encodeFunctionData, parseEther } from 'viem';
 import { EntryPointABI, QuantumSafeAccountABI } from '../contracts/abis.js';
+import { getContractAddresses } from '../contracts/addresses.js';
 import { decodeNativeActivity, decodeUserOpActivity, enrichChainUserOps } from './chainActivity.js';
 import { activeSpendingKeys, sessionEligibility, ZERO_ADDRESS } from './sessionKeys.js';
 import { activityStats, mergeActivity, normalizeActivity, ACTIVITY_TYPES } from './activityLog.js';
@@ -105,6 +107,15 @@ describe('chain-synced native transfer activity', () => {
   const event = (patch = {}) => ({ id: txHash, txHash, userOpHash: opHash, account, nonce: '0', success: true, source: 'chain', type: 'userop', ...patch });
   const sync = (items, tx) => enrichChainUserOps({ items, client: { getTransaction: async () => tx }, entryPoint, symbol: 'QMS' });
 
+  it('labels validator proposals as protection activity without counting transfers', () => {
+    const addresses = getContractAddresses(19480);
+    for(const [validator,label] of [[addresses.hybridValidator,'Hybrid'],[addresses.hashBasedValidator,'W-OTS+']]) {
+      const callData=encodeFunctionData({abi:QuantumSafeAccountABI,functionName:'proposeValidatorSwitch',args:[validator,'0x']});
+      const item=decodeUserOpActivity(event(),transaction([operation(callData)]),entryPoint,'QMS');
+      assert.equal(item.title,'Proposed '+label+' protection');assert.equal(item.type,'switch');
+      assert.equal(activityStats([item]).sends,0);assert.equal(activityStats([item]).volume,0);
+    }
+  });
   it('decodes spending-key authorization as Security activity without transfer volume', () => {
     const callData = encodeFunctionData({ abi: QuantumSafeAccountABI, functionName: 'addSessionKey', args: [recipient, 100, 200, parseEther('0.01'), parseEther('0.05'), ZERO_ADDRESS] });
     const item = decodeUserOpActivity(event(), transaction([operation(callData)]), entryPoint, 'QMS');
@@ -273,4 +284,153 @@ describe('production HTTP security policy', () => {
     for (const required of ["script-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'none'", 'fonts.googleapis.com', 'fonts.gstatic.com', 'data:', 'blob:', 'https://rpc.testnet.qms.finance', 'wss://*.walletconnect.com', 'wss://*.walletconnect.org', 'wss://*.reown.com']) assert.ok(csp.includes(required));
     assert.ok(!csp.includes('unsafe-eval'));
   });
+});
+
+
+describe('deployment activity reconciliation',()=>{
+ it('merges local and chain creation records with the same transaction and type',async()=>{
+  const {mergeActivity,activityStats}=await import('./activityLog.js');
+  const rows=mergeActivity([{id:'local',type:'deploy',source:'local',txHash:'0xABC',title:'Created smart account',ts:1}],
+    [{id:'chain',type:'deploy',source:'chain',txHash:'0xabc',blockNumber:12,ts:2}]);
+  assert.equal(rows.length,1);assert.equal(rows[0].title,'Created smart account');assert.equal(rows[0].blockNumber,12);
+  assert.equal(activityStats(rows).total,1);assert.equal(activityStats(rows).sends,0);
+  assert.equal(mergeActivity([], [...rows,{...rows[0],id:'old-duplicate'}]).length,1);
+ });
+ it('keeps different operation types and user operations in one transaction distinct',async()=>{
+  const {mergeActivity}=await import('./activityLog.js');
+  const rows=mergeActivity([],[{type:'deploy',txHash:'0x1'},{type:'send',txHash:'0x1',userOpHash:'0x2'},{type:'send',txHash:'0x1',userOpHash:'0x3'}]);
+  assert.equal(rows.length,3);
+ });
+});
+
+
+const navBundle = await build({entryPoints:['src/components/Layout.jsx'],bundle:true,platform:'node',format:'cjs',packages:'external',write:false,logLevel:'silent',plugins:[{name:'navbar-fixtures',setup(builder){
+ builder.onResolve({filter:/^react$/},()=>({path:'react',external:true}));
+ builder.onResolve({filter:/context\/WalletContext$|^\.\/ui$|^\.\.\/motion$/},args=>({path:args.path,namespace:'nav-qa'}));
+ builder.onLoad({filter:/.*/,namespace:'nav-qa'},args=>({contents:args.path.endsWith('WalletContext')?'export const useWallet=()=>__qaNavbarWallet;':args.path.endsWith('/motion')?'export const SPRING={};export const EASE={};':
+  "import React from 'react';export const Icon=()=>null;export const LogoMark=()=>React.createElement('span',null,'Q');export const BrandLockup=LogoMark;export const WalletLogo=LogoMark;export const WalletLogoRow=LogoMark;export const ChainLogo=LogoMark;export const detectInjectedWallet=()=>null;export const BRAND_NAME='QuantumSafe';"}));
+}}]});
+const navModule={exports:{}};const navContext={module:navModule,exports:navModule.exports,require:createRequire(import.meta.url),__qaNavbarWallet:{}};
+runInNewContext(navBundle.outputFiles[0].text,navContext);
+describe('standalone-wallet landing navigation',()=>{
+ it('shows QMS Testnet LIVE and a single Open wallet link for connected and disconnected visitors',()=>{
+  const {StaticRouter}=createRequire(import.meta.url)('react-router-dom/server');
+  for(const isConnected of [false,true]){
+   navContext.__qaNavbarWallet={chainConfig:{chainId:19480,name:'QMS Testnet',shortName:'QMS',contracts:getContractAddresses(19480)},isConnected,isAccountDeployed:true,isCorrectChain:true,address:'0x1111111111111111111111111111111111111111',shortAddress:'0x111...111'};
+   const html=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(navModule.exports.NavBar)));
+   assert.match(html,/QMS Testnet/);assert.match(html,/LIVE/);assert.match(html,/href="\/wallet.html#home"/);
+   assert.equal((html.match(/>Open wallet</g)||[]).length,1);assert.doesNotMatch(html,/header-direct-disconnect-btn|0x111/);
+  }
+ });
+});
+
+const vaultBundle=await build({entryPoints:['src/components/SeedVaultDialog.jsx'],bundle:true,platform:'node',format:'cjs',packages:'external',write:false,logLevel:'silent',plugins:[{name:'vault-layout-fixtures',setup(builder){
+ builder.onResolve({filter:/^react$/},()=>({path:'react',external:true}));
+ builder.onResolve({filter:/\.css$/},args=>({path:args.path,namespace:'vault-css'}));builder.onLoad({filter:/.*/,namespace:'vault-css'},()=>({contents:''}));
+ builder.onResolve({filter:/^react-dom$|^\.\/ui$|crypto\/(seedVault|passkeyVault)$|utils\/userErrors$/},args=>({path:args.path,namespace:'vault-qa'}));
+ builder.onLoad({filter:/.*/,namespace:'vault-qa'},args=>({contents:args.path==='react-dom'?'export const createPortal=children=>children;':args.path.endsWith('passkeyVault')?'export const passkeySupport=()=>({supported:false});':args.path.endsWith('seedVault')?'export const MAX_PASSPHRASE_HINT_LENGTH=80;export const MIN_PASSPHRASE_LENGTH=10;export const peekBackupPassphraseHint=()=>null;':args.path.endsWith('userErrors')?'export const humanizeUserError=()=>({title:"Error"});':
+  "import React from 'react';export const Button=({children,disabled,type})=>React.createElement('button',{disabled,type},children);export const Alert=({children,title,icon})=>React.createElement('aside',null,icon,title,children);export const ErrorDetails=()=>null;export const Icon=()=>null;"}));
+}}]});
+const vaultModule={exports:{}};runInNewContext(vaultBundle.outputFiles[0].text,{module:vaultModule,exports:vaultModule.exports,require:createRequire(import.meta.url),document:{body:{}}});
+describe('compact vault layouts',()=>{
+ it('keeps setup, unlock, restore and saved-backup actions outside the field scrolling region',()=>{
+  for(const mode of ['setup','unlock','restore','backup-confirm']){
+   const html=renderToStaticMarkup(React.createElement(vaultModule.exports.default,{open:true,mode,busy:false,onSubmit(){},onCancel(){},onDownloadAgain(){}}));
+   assert.match(html,/qs-vault-grid/);assert.match(html,/qs-vault-intro/);assert.match(html,/qs-vault-fields/);assert.match(html,/qs-vault-actions/);assert.match(html,/>Cancel</);
+   assert.ok(html.indexOf('qs-vault-actions')>html.indexOf('qs-vault-fields'));
+   if(mode==='setup'){assert.match(html,/Save this passphrase/);assert.doesNotMatch(html,/Save this passphrase \u2014/);}
+   if(mode==='restore')assert.match(html,/type="file"/);
+   if(mode==='backup-confirm')assert.match(html,/<button[^>]*disabled[^>]*>Continue/);
+  }
+ });
+});
+
+
+describe('vault status emoji semantics',()=>{
+ it('uses warning, backup and lock badges while keeping actions and labels intact',()=>{
+  for(const [mode,glyph]of [['setup','\ud83d\udd10'],['unlock','\ud83d\udd10'],['restore','\ud83d\udcbe'],['backup-confirm','\ud83d\udcbe'],['restore-conflict','\u26a0\ufe0f']]){
+   const html=renderToStaticMarkup(React.createElement(vaultModule.exports.default,{open:true,mode,busy:false,onSubmit(){},onCancel(){},onDownloadAgain(){}}));
+   assert.ok(html.includes(glyph),mode+' has a native status emoji');
+   assert.match(html,/aria-hidden="true"/);assert.match(html,/aria-labelledby="seed-vault-title"/);assert.match(html,/>Cancel</);
+   if(mode==='setup'){assert.ok(html.includes('\u26a0\ufe0f'));assert.match(html,/Save this passphrase/);assert.match(html,/It cannot be reset/);}
+  }
+  const restored=missing=>renderToStaticMarkup(React.createElement(vaultModule.exports.default,{open:true,mode:'restore-warn',spentLedgerMissing:missing,onSubmit(){},onCancel(){}}));
+  assert.ok(restored(false).includes('\u2705'));
+  assert.ok(restored(true).includes('\u26a0\ufe0f'));
+  assert.ok(!restored(true).includes('\u2705'));
+ });
+});
+
+
+// Drive the component's own field callbacks without a wallet, browser vault or DOM.
+function vaultFormHarness(mode) {
+ const slots=[];let cursor=0;const submissions=[];
+ const props={open:true,mode,busy:false,onSubmit:fields=>submissions.push(fields),onCancel(){},onDownloadAgain(){}};
+ function tree(){
+  cursor=0;const originals={useState:React.useState,useEffect:React.useEffect,useRef:React.useRef};
+  try {
+   React.useState=initial=>{const index=cursor++;if(!(index in slots))slots[index]=typeof initial==='function'?initial():initial;return[slots[index],value=>{slots[index]=typeof value==='function'?value(slots[index]):value;}];};
+   React.useEffect=()=>{};
+   React.useRef=initial=>{const index=cursor++;if(!(index in slots))slots[index]={current:initial};return slots[index];};
+   return vaultModule.exports.default(props);
+  }finally{Object.assign(React,originals);}
+ }
+ function find(predicate,node=tree()){
+  if(!node||typeof node!=='object')return null;
+  if(predicate(node))return node;
+  for(const child of React.Children.toArray(node.props?.children)){const result=find(predicate,child);if(result)return result;}
+  return null;
+ }
+ return{props,submissions,html:()=>renderToStaticMarkup(tree()),find,
+  change(id,value){const field=find(el=>el.props?.id===id);assert.ok(field,'Field exists: '+id);field.props.onChange({target:{value}});},
+  acknowledge(value=true){find(el=>el.type==='input'&&el.props.type==='checkbox').props.onChange({target:{checked:value}});},
+  submit(){find(el=>el.type==='form').props.onSubmit({preventDefault(){}});},
+  disabled(){return find(el=>el.props?.type==='submit').props.disabled;},
+ };
+}
+
+describe('live vault validation',()=>{
+ it('explains the exact 8/10 deficit, updates mismatches, and never submits until the checkbox is checked',()=>{
+  const h=vaultFormHarness('setup');assert.equal(h.disabled(),true);h.submit();assert.equal(h.submissions.length,0);
+  h.change('qs-vault-passphrase','12345678');let html=h.html();assert.match(html,/8 \/ 10/);assert.match(html,/2 more needed/);assert.match(html,/aria-invalid="true"/);
+  h.change('qs-vault-confirm','wrong');assert.match(h.html(),/Passphrases do not match/);h.submit();assert.equal(h.submissions.length,0);
+  h.change('qs-vault-passphrase','1234567890');assert.match(h.html(),/10\+ characters/);assert.doesNotMatch(h.html(),/2 more needed/);
+  h.change('qs-vault-confirm','1234567890');assert.match(h.html(),/Passphrases match/);assert.match(h.html(),/Check saved-passphrase box/);assert.equal(h.disabled(),true);
+  h.acknowledge();assert.equal(h.disabled(),false);h.submit();assert.equal(h.submissions.length,1);assert.equal(h.submissions[0].passphrase,'1234567890');
+  h.change('qs-vault-passphrase','tiny');assert.equal(h.disabled(),true);assert.match(h.html(),/Passphrases do not match/);
+ });
+ it('accepts an existing short unlock passphrase without claiming it has been verified',()=>{
+  const h=vaultFormHarness('unlock');assert.equal(h.disabled(),true);assert.match(h.html(),/Enter passphrase/);
+  h.change('qs-vault-passphrase','oldpass');assert.equal(h.disabled(),false);assert.match(h.html(),/Use your saved passphrase/);assert.doesNotMatch(h.html(),/Passphrase needs at least/);
+  h.submit();assert.equal(h.submissions[0].passphrase,'oldpass');
+ });
+ it('shows file reading errors and requires a readable backup before restoring',async()=>{
+  const h=vaultFormHarness('restore');h.change('qs-vault-passphrase','oldpass');assert.equal(h.disabled(),true);
+  const file=()=>h.find(el=>el.type==='input'&&el.props.type==='file');
+  await file().props.onChange({target:{files:[{name:'broken.json',text:async()=>{throw Error('unreadable');}}]}});
+  assert.match(h.html(),/Could not read this file/);assert.equal(h.disabled(),true);h.submit();assert.equal(h.submissions.length,0);
+  let finish;const reading=file().props.onChange({target:{files:[{name:'backup.json',text:()=>new Promise(resolve=>{finish=resolve;})}]}});
+  assert.match(h.html(),/Reading backup file/);assert.equal(h.disabled(),true);
+  finish('{"backup":"fixture"}');await reading;assert.equal(h.disabled(),false);h.submit();assert.equal(h.submissions[0].raw,'{"backup":"fixture"}');
+ });
+ it('keeps the latest backup selection when an older file finishes later',async()=>{
+  const h=vaultFormHarness('restore');h.change('qs-vault-passphrase','oldpass');let finish;
+  const file=()=>h.find(el=>el.type==='input'&&el.props.type==='file');
+  const old=file().props.onChange({target:{files:[{name:'old.json',text:()=>new Promise(resolve=>{finish=resolve;})}]}});
+  await file().props.onChange({target:{files:[{name:'new.json',text:async()=>'{"backup":"new"}'}]}});
+  finish('{"backup":"old"}');await old;h.submit();assert.equal(h.submissions[0].raw,'{"backup":"new"}');
+ });
+ it('validates current and new passphrases before submitting a change',()=>{
+  const h=vaultFormHarness('change-passphrase');assert.match(h.html(),/Enter current passphrase/);
+  h.change('qs-vault-current','oldpass');h.change('qs-vault-passphrase','12345678');assert.match(h.html(),/2 more needed/);
+  h.change('qs-vault-passphrase','1234567890');h.change('qs-vault-confirm','1234567890');h.acknowledge();assert.equal(h.disabled(),false);
+  h.submit();assert.equal(h.submissions[0].currentPassphrase,'oldpass');assert.equal(h.submissions[0].passphrase,'1234567890');
+ });
+ it('explains every disabled mode and requires saved-backup confirmation before replacement',()=>{
+  for(const mode of ['setup','migrate','unlock','restore','change-passphrase','backup-confirm','restore-conflict']){
+   const result=vaultValidation({mode});assert.equal(result.disabled,true,mode);assert.ok(result.hint.length>0);assert.ok(result.issues.length>0);
+  }
+  assert.equal(vaultValidation({mode:'restore-conflict',saved:true}).disabled,false);
+  assert.equal(vaultValidation({mode:'unlock',passphrase:'existing',busy:true}).hint,'Working. Please wait.');
+ });
 });

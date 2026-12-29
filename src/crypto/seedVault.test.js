@@ -1,3 +1,5 @@
+import { getPublicClient } from '../contracts/accountService.js';
+import { QMS_V2_CONTRACTS } from '../contracts/addresses.js';
 import assert from 'node:assert/strict';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import {
@@ -44,6 +46,8 @@ import {
   createRandomEncryptedSeed,
   getSessionPassphraseHint,
   lockWotsSession,
+  markBackupConfirmed,
+  hasBackupConfirmed,
   migratePlaintextSeeds,
   readVaultPassphraseHint,
   restoreWotsBackup,
@@ -205,7 +209,9 @@ describe('encrypted Winternitz OTS seed vault', () => {
     assert.equal(isIncompleteSpentLedger(19480, ACCOUNT), true);
   });
 
+  const originalReadContract=getPublicClient(19480).readContract;
   beforeEach(() => {
+    getPublicClient(19480).readContract=async args=>args.functionName==='entryPoint'?QMS_V2_CONTRACTS.entryPoint:originalReadContract(args);
     const storage = new MemoryStorage();
     setSeedStorage(storage);
     setSpentLeafStorage(storage);
@@ -217,6 +223,7 @@ describe('encrypted Winternitz OTS seed vault', () => {
   });
 
   afterEach(() => {
+    getPublicClient(19480).readContract=originalReadContract;
     setExplorerFetch(null);
     setPqHistoryRpcLookup(null);
   });
@@ -1614,4 +1621,28 @@ describe('encrypted Winternitz OTS seed vault', () => {
     assert.equal(getSessionSeed(ACCOUNT, 1, 19480).toLowerCase(), seed1.toLowerCase());
     assert.equal(getSessionSeed(ACCOUNT, 2, 19480).toLowerCase(), seed2.toLowerCase());
   });
+});
+
+
+describe('vault-specific saved-backup acknowledgement',()=>{
+ let previous;
+ beforeEach(()=>{previous=globalThis.localStorage;globalThis.localStorage=new MemoryStorage();setSeedStorage(globalThis.localStorage);lockWotsSession();});
+ afterEach(()=>{lockWotsSession();if(previous===undefined)delete globalThis.localStorage;else globalThis.localStorage=previous;});
+ it('survives locking the same vault and expires when its encrypted keys change',async()=>{
+  await createRandomEncryptedSeed({accountAddress:ACCOUNT,chainId:19480,batchNumber:1,passphrase:PASS,iterations:ITER});
+  assert.equal(hasBackupConfirmed(ACCOUNT,19480),false);
+  markBackupConfirmed(ACCOUNT,19480);lockWotsSession();
+  assert.equal(hasBackupConfirmed(ACCOUNT,19480),true);
+  assert.equal(hasBackupConfirmed(ACCOUNT,1),false);
+  assert.equal(hasBackupConfirmed(VALIDATOR,19480),false);
+  await createRandomEncryptedSeed({accountAddress:ACCOUNT,chainId:19480,batchNumber:2,passphrase:PASS,iterations:ITER});
+  assert.equal(hasBackupConfirmed(ACCOUNT,19480),false);
+ });
+ it('requires a new acknowledgement for a replaced vault at the same address',async()=>{
+  await createRandomEncryptedSeed({accountAddress:ACCOUNT,chainId:19480,batchNumber:1,passphrase:PASS,iterations:ITER});
+  markBackupConfirmed(ACCOUNT,19480);
+  const old=readEncryptedBlob(ACCOUNT,1,19480);
+  const replacement=await encryptSeedHex(randomSeedHex(),PASS,{iterations:ITER});writeEncryptedBlob(ACCOUNT,1,19480,replacement);
+  assert.notDeepEqual(old,replacement);assert.equal(hasBackupConfirmed(ACCOUNT,19480),false);
+ });
 });

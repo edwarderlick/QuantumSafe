@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { encodeFunctionData, encodeEventTopics, encodeAbiParameters, parseAbi } from 'viem';
@@ -76,4 +78,27 @@ describe('UserOperation receipt identity', () => {
     assert.equal(result.found, true); assert.equal(result.success, false);
     assert.equal(readUserOpOutcome({ logs: [{ ...log(), data: '0x' }] }, hash, newEp).found, false);
   });
+});
+
+
+describe('receipt-verified submission reporting',()=>{
+ const receipt=JSON.parse(fs.readFileSync(new URL('./fixtures/qms-cancel-switch-receipt.json',import.meta.url),'utf8'));
+ const opHash='0x4ea398d3ffa9fe2f980bbc1f0bc66fd3b2e81429d6a0dba7a5448135f86438cb';
+ const ep='0x03afbaee23525d3ec11790912ef3c05f41db7fae';
+ function harness(resultReceipt){
+  const source=fs.readFileSync(new URL('../contracts/accountService.js',import.meta.url),'utf8');
+  const start=source.indexOf('async function submitSignedUserOp({'),end=source.indexOf('\n/**',start),events=[];
+  const context={accountCtx:async()=>({client:{waitForTransactionReceipt:async()=>resultReceipt},addrs:{entryPoint:ep}}),chainCtx:()=>({client:{waitForTransactionReceipt:async()=>resultReceipt}}),getContractAddresses:()=>({entryPoint:ep}),ensureUserOpCanPay:async()=>{},submitHandleOps:async()=>receipt.transactionHash,
+   reportTxStage:(stage)=>events.push(stage),receiptFailed:()=>false,readUserOpOutcome:(...args)=>{events.push('verified');return readUserOpOutcome(...args);},maybeClearPendingAfterNonce:async()=>{throw Error('Confirmation must not wait on another nonce read');},readPendingUserOp:()=>null,clearPendingUserOp:()=>{},failUserOp:()=>{throw Error('Account action reverted');},isUnderpricedFeeError:()=>false,sleep:async()=>{},findLandedUserOp:async()=>({found:false}),};
+  vm.createContext(context);vm.runInContext(source.slice(start,end),context);return {events,run:()=>context.submitSignedUserOp({walletClient:{account:{address:account}},userOp:{},userOpHash:opHash,ownerAddress:account,chainId:19480,entryPoint:ep,accountAddress:account})};
+ }
+ it('accepts the supplied successful cancellation receipt and announces success after verification',async()=>{
+  const outcome=readUserOpOutcome(receipt,opHash,ep);assert.equal(outcome.success,true);assert.equal(outcome.txHash,receipt.transactionHash);
+  const h=harness(receipt);await h.run();assert.deepEqual(h.events,['verified','success']);
+ });
+ it('never announces success for a mined transaction with a failed inner operation',async()=>{
+  const failed=structuredClone(receipt),log=failed.logs.at(-1);
+  log.data=encodeAbiParameters([{type:'uint256'},{type:'bool'},{type:'uint256'},{type:'uint256'}],[1n,false,121442850094n,121442n]);
+  const h=harness(failed);await assert.rejects(h.run(),/Account action reverted/);assert.ok(!h.events.includes('success'));
+ });
 });

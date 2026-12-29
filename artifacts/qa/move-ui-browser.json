@@ -1,0 +1,102 @@
+{
+  "results": [
+    {
+      "theme": "dark",
+      "width": 1440,
+      "step": "destination",
+      "title": "Move QMS to your new account",
+      "height": 531.0525512695312,
+      "top": 189.282958984375,
+      "bottom": 720.3355102539062,
+      "overflow": false,
+      "visible": true,
+      "logos": 2
+    },
+    {
+      "theme": "dark",
+      "width": 1440,
+      "step": "review",
+      "title": "Review QMS move",
+      "height": 712.75,
+      "top": 93.625,
+      "bottom": 806.375,
+      "overflow": false,
+      "visible": true,
+      "logos": 3
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "step": "destination",
+      "title": "Move QMS to your new account",
+      "height": 516.8643798828125,
+      "top": 166.72195434570312,
+      "bottom": 683.5863342285156,
+      "overflow": false,
+      "visible": true,
+      "logos": 2
+    },
+    {
+      "theme": "dark",
+      "width": 390,
+      "step": "review",
+      "title": "Review QMS move",
+      "height": 678.109375,
+      "top": 82.9375,
+      "bottom": 761.046875,
+      "overflow": false,
+      "visible": true,
+      "logos": 3
+    },
+    {
+      "theme": "light",
+      "width": 1440,
+      "step": "destination",
+      "title": "Move QMS to your new account",
+      "height": 519.81005859375,
+      "top": 200.09500122070312,
+      "bottom": 719.9050598144531,
+      "overflow": false,
+      "visible": true,
+      "logos": 2
+    },
+    {
+      "theme": "light",
+      "width": 1440,
+      "step": "review",
+      "title": "Review QMS move",
+      "height": 712.75,
+      "top": 93.625,
+      "bottom": 806.375,
+      "overflow": false,
+      "visible": true,
+      "logos": 3
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "step": "destination",
+      "title": "Move QMS to your new account",
+      "height": 516.8724365234375,
+      "top": 166.71414184570312,
+      "bottom": 683.5865783691406,
+      "overflow": false,
+      "visible": true,
+      "logos": 2
+    },
+    {
+      "theme": "light",
+      "width": 390,
+      "step": "review",
+      "title": "Review QMS move",
+      "height": 678.109375,
+      "top": 82.9375,
+      "bottom": 761.046875,
+      "overflow": false,
+      "visible": true,
+      "logos": 3
+    }
+  ],
+  "errors": [],
+  "note": "Read-only fixture. Transaction methods blocked."
+}

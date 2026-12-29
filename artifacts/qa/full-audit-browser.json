@@ -1,0 +1,1041 @@
+{
+  "results": [
+    {
+      "page": "landing",
+      "viewport": "desktop",
+      "title": "Quantum Safe Wallet · Post-quantum ready smart accounts on QMS",
+      "width": 1440,
+      "scrollWidth": 1425,
+      "openWallet": [
+        {
+          "href": "/wallet.html#home",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "page": "home",
+      "theme": "light",
+      "viewport": "desktop",
+      "hash": "#home",
+      "heading": [],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "Testnet\nWrapped QMS\nWQMS\n↗\n0.000000WQMS\n$0.00\nQMS Testnet\nUSD Coin\nUSDC\n↗\n0.000000USDC\n$0.00\nQMS Testnet\nTether USD\nUSDT\n↗\n0.000000USDT\n$0.00\nQMS Testnet\nWrapped Ether\nWETH\n↗\n0.000000WETH\n$0.00\nQMS Testnet\nWrapped Bitcoin\nWBTC\n↗\n0.000000WBTC\n$0.00\nQMS Testnet\nRecent activity\nAll activity ↗\nConnect to see activity\n\nConnect the owner wallet for your QuantumSafe account to load sends, swaps, and receives from QMS Testnet.\n\nConnect wallet\nEvery transaction shows your balance changes before you sign."
+    },
+    {
+      "page": "send",
+      "theme": "light",
+      "viewport": "desktop",
+      "hash": "#send",
+      "heading": [
+        "Send"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "App\nQMS Testnet\n🔑\nConnect wallet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet\nSend\n\nSend tokens to any QMS Testnet wallet.\n\nSingle\nBatch\nTo\nA QMS Testnet wallet\nPaste\nAmount\nYou send\nBalance 0Max\nQMS\n≈ $0.00\nConnect wallet\n\nCheck the recipient and balance changes before signing.\n\nAfter this transfer\n\nThe balance you keep is just as clear as the amount you send.\n\nYOUR NEW BALANCE\nEnter an amount to see the change."
+    },
+    {
+      "page": "batch",
+      "theme": "light",
+      "viewport": "desktop",
+      "hash": "#batch",
+      "heading": [
+        "Batch send"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "· QMS Testnet\nLanding ↗\nWallet / Batch send\nConnect dApp\nQMS Testnet\n🔑\nConnect wallet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet\nBatch send\n\nPay 2–10 wallets with one signature.\n\nSingle\nBatch\nRecipients\n2 / 10\nRecipient 1\n−\nQMS\nRecipient 2\n−\nQMS\n+ Add recipientConnect wallet\nBatch summary\n\nAll recipients. One transaction. One key.\n\nRecipients\n2\nSignatures needed\n1\nBalance preview\nAdd amounts to see the changes."
+    },
+    {
+      "page": "swap",
+      "theme": "light",
+      "viewport": "desktop",
+      "hash": "#swap",
+      "heading": [
+        "Swap"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "QuantumSafe\nConnect wallet\nGet started\nWallet\nHome\nSwap\nSend\nBatch send\nBridge\nActivity\nManage\nSecurity\nSettings\nSigning keys\nW-OTS+\nConnect wallet to activate one-time keys\nLive · QMS Testnet\nLanding ↗\nWallet / Swap\nConnect dApp\nQMS Testnet\n🔑\nConnect wallet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet"
+    },
+    {
+      "page": "bridge",
+      "theme": "light",
+      "viewport": "desktop",
+      "hash": "#bridge",
+      "heading": [
+        "Bridge"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "QuantumSafe\nConnect wallet\nGet started\nWallet\nHome\nSwap\nSend\nBatch send\nBridge\nActivity\nManage\nSecurity\nSettings\nSigning keys\nW-OTS+\nConnect wallet to activate one-time keys\nLive · QMS Testnet\nLanding ↗\nWallet / Bridge\nConnect dApp\nQMS Testnet\n🔑\nConnect wallet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet"
+    },
+    {
+      "page": "activity",
+      "theme": "light",
+      "viewport": "desktop",
+      "hash": "#activity",
+      "heading": [
+        "Activity"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "onnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet\nActivity\n\nReview your transfers, swaps and bridges.\n\nAll\nSent\nReceived\nSwaps\nBridge\nBatch\nSecurity\nSync from chain\nTransactions\n0\nAll time\nReceived\n0\nIncoming transfers\nSent\n0\nSingle and batch\nSwaps\n0\nOn QWAP\nHistory\nNewest first\nConnect to see activity\n\nConnect the owner wallet for your QuantumSafe account to load sends, swaps, and receives from QMS Testnet.\n\nConnect wallet"
+    },
+    {
+      "page": "security",
+      "theme": "light",
+      "viewport": "desktop",
+      "hash": "#security",
+      "heading": [
+        "Security"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "💾\nEncrypted backup\nSetup needed\n\nConnect your owner wallet, then create a smart account. After that you can choose ECDSA, W-OTS+, or Hybrid and download a backup.\n\nConnect wallet\nI have a backup\nToken approvals\nRefresh\n\nContracts allowed to spend tokens from your smart account.\n\nConnect and create your smart account to check approvals.\n\nSpending keys\nNot enabled\n\nCreate your smart account to check spending-key support.\n\nRecovery\nNot enabled\n\nConnect your smart account to check recovery support."
+    },
+    {
+      "page": "settings",
+      "theme": "light",
+      "viewport": "desktop",
+      "hash": "#settings",
+      "heading": [
+        "Settings"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "ailable\nPaymaster\nPrevious versions\nNo leftover previous-generation funds\nView\nBalance preview\nAlways shown before a transfer or swap\nAlways on\nConnection\nNot connected\nManage\nNetwork\n\nQMS Testnet · 19480. Test tokens have no monetary value. Prices, when available, are indicative.\n\nBridge is a visual preview. Base and Arbitrum are not connected to this wallet.\n\nConnected dApps\n\nConnect your smart account using a WalletConnect link. Every transaction and message needs your approval.\n\nManage dApps"
+    },
+    {
+      "page": "dialog-network",
+      "theme": "light",
+      "viewport": "desktop",
+      "clicked": true,
+      "open": true,
+      "heading": "Network details",
+      "scroll": 345,
+      "client": 345,
+      "bottom": 623.6875,
+      "viewportHeight": 900,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(240, 243, 237)",
+          "bottom": 325.296875
+        },
+        {
+          "text": "Done",
+          "label": null,
+          "disabled": false,
+          "background": "rgb(173, 25, 127)",
+          "bottom": 600.6875
+        }
+      ]
+    },
+    {
+      "page": "dialog-updates",
+      "theme": "light",
+      "viewport": "desktop",
+      "clicked": true,
+      "open": true,
+      "heading": "Wallet updates",
+      "scroll": 290,
+      "client": 290,
+      "bottom": 595.78125,
+      "viewportHeight": 900,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(240, 243, 237)",
+          "bottom": 353.21875
+        },
+        {
+          "text": "⏳Open ActivityTransfers, swaps and transaction receipts.↗",
+          "label": null,
+          "disabled": false,
+          "background": "rgba(0, 0, 0, 0)",
+          "bottom": 438.40625
+        },
+        {
+          "text": "🛡️Open SecurityPending operations, signing keys and protection.↗",
+          "label": null,
+          "disabled": false,
+          "background": "rgba(0, 0, 0, 0)",
+          "bottom": 509.59375
+        },
+        {
+          "text": "Done",
+          "label": null,
+          "disabled": false,
+          "background": "rgb(173, 25, 127)",
+          "bottom": 572.78125
+        }
+      ]
+    },
+    {
+      "page": "dialog-dapps",
+      "theme": "light",
+      "viewport": "desktop",
+      "clicked": true,
+      "open": true,
+      "heading": "Connect a dApp",
+      "scroll": 400,
+      "client": 400,
+      "bottom": 651.046875,
+      "viewportHeight": 900,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(240, 243, 237)",
+          "bottom": 297.953125
+        },
+        {
+          "text": "Connect",
+          "label": null,
+          "disabled": true,
+          "background": "rgb(244, 245, 241)",
+          "bottom": 628.046875
+        }
+      ]
+    },
+    {
+      "page": "dialog-connect",
+      "theme": "light",
+      "viewport": "desktop",
+      "clicked": true,
+      "open": true,
+      "heading": "Your wallet starts here",
+      "scroll": 488,
+      "client": 488,
+      "bottom": 694.9375,
+      "viewportHeight": 900,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(240, 243, 237)",
+          "bottom": 254.046875
+        },
+        {
+          "text": "Connect a mobile walletScan a WalletConnect QR code↗",
+          "label": null,
+          "disabled": false,
+          "background": "rgba(127, 127, 127, 0.08)",
+          "bottom": 545.46875
+        },
+        {
+          "text": "I have a backup",
+          "label": null,
+          "disabled": false,
+          "background": "rgb(240, 243, 237)",
+          "bottom": 671.9375
+        }
+      ]
+    },
+    {
+      "page": "home",
+      "theme": "dark",
+      "viewport": "desktop",
+      "hash": "#home",
+      "heading": [
+        "Your wallet starts here"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": " your balance changes before you sign.\nYour wallet starts here\n\nConnect the owner wallet you use with QuantumSafe. We’ll find your existing account, or help you create one. Connecting does not move funds.\n\nNo browser wallet is installed in this browser. Install MetaMask, Rabby, or another extension, or connect a mobile wallet.\nConnect a mobile wallet\nScan a WalletConnect QR code\n↗\n\nHave an encrypted backup? Connect its original owner wallet first, then restore your signing keys.\n\nI have a backup"
+    },
+    {
+      "page": "send",
+      "theme": "dark",
+      "viewport": "desktop",
+      "hash": "#send",
+      "heading": [
+        "Send",
+        "Your wallet starts here"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "NCE\nEnter an amount to see the change.\nYour wallet starts here\n\nConnect the owner wallet you use with QuantumSafe. We’ll find your existing account, or help you create one. Connecting does not move funds.\n\nNo browser wallet is installed in this browser. Install MetaMask, Rabby, or another extension, or connect a mobile wallet.\nConnect a mobile wallet\nScan a WalletConnect QR code\n↗\n\nHave an encrypted backup? Connect its original owner wallet first, then restore your signing keys.\n\nI have a backup"
+    },
+    {
+      "page": "batch",
+      "theme": "dark",
+      "viewport": "desktop",
+      "hash": "#batch",
+      "heading": [
+        "Batch send",
+        "Your wallet starts here"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "review\nAdd amounts to see the changes.\nYour wallet starts here\n\nConnect the owner wallet you use with QuantumSafe. We’ll find your existing account, or help you create one. Connecting does not move funds.\n\nNo browser wallet is installed in this browser. Install MetaMask, Rabby, or another extension, or connect a mobile wallet.\nConnect a mobile wallet\nScan a WalletConnect QR code\n↗\n\nHave an encrypted backup? Connect its original owner wallet first, then restore your signing keys.\n\nI have a backup"
+    },
+    {
+      "page": "swap",
+      "theme": "dark",
+      "viewport": "desktop",
+      "hash": "#swap",
+      "heading": [
+        "Swap",
+        "Your wallet starts here"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "te your smart account.\n\nConnect wallet\nYour wallet starts here\n\nConnect the owner wallet you use with QuantumSafe. We’ll find your existing account, or help you create one. Connecting does not move funds.\n\nNo browser wallet is installed in this browser. Install MetaMask, Rabby, or another extension, or connect a mobile wallet.\nConnect a mobile wallet\nScan a WalletConnect QR code\n↗\n\nHave an encrypted backup? Connect its original owner wallet first, then restore your signing keys.\n\nI have a backup"
+    },
+    {
+      "page": "bridge",
+      "theme": "dark",
+      "viewport": "desktop",
+      "hash": "#bridge",
+      "heading": [
+        "Bridge",
+        "Your wallet starts here"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "te your smart account.\n\nConnect wallet\nYour wallet starts here\n\nConnect the owner wallet you use with QuantumSafe. We’ll find your existing account, or help you create one. Connecting does not move funds.\n\nNo browser wallet is installed in this browser. Install MetaMask, Rabby, or another extension, or connect a mobile wallet.\nConnect a mobile wallet\nScan a WalletConnect QR code\n↗\n\nHave an encrypted backup? Connect its original owner wallet first, then restore your signing keys.\n\nI have a backup"
+    },
+    {
+      "page": "activity",
+      "theme": "dark",
+      "viewport": "desktop",
+      "hash": "#activity",
+      "heading": [
+        "Activity",
+        "Your wallet starts here"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "ives from QMS Testnet.\n\nConnect wallet\nYour wallet starts here\n\nConnect the owner wallet you use with QuantumSafe. We’ll find your existing account, or help you create one. Connecting does not move funds.\n\nNo browser wallet is installed in this browser. Install MetaMask, Rabby, or another extension, or connect a mobile wallet.\nConnect a mobile wallet\nScan a WalletConnect QR code\n↗\n\nHave an encrypted backup? Connect its original owner wallet first, then restore your signing keys.\n\nI have a backup"
+    },
+    {
+      "page": "security",
+      "theme": "dark",
+      "viewport": "desktop",
+      "hash": "#security",
+      "heading": [
+        "Security",
+        "Your wallet starts here"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "rt account to check recovery support.\n\nYour wallet starts here\n\nConnect the owner wallet you use with QuantumSafe. We’ll find your existing account, or help you create one. Connecting does not move funds.\n\nNo browser wallet is installed in this browser. Install MetaMask, Rabby, or another extension, or connect a mobile wallet.\nConnect a mobile wallet\nScan a WalletConnect QR code\n↗\n\nHave an encrypted backup? Connect its original owner wallet first, then restore your signing keys.\n\nI have a backup"
+    },
+    {
+      "page": "settings",
+      "theme": "dark",
+      "viewport": "desktop",
+      "hash": "#settings",
+      "heading": [
+        "Settings",
+        "Your wallet starts here"
+      ],
+      "scrollWidth": 1440,
+      "width": 1440,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "age needs your approval.\n\nManage dApps\nYour wallet starts here\n\nConnect the owner wallet you use with QuantumSafe. We’ll find your existing account, or help you create one. Connecting does not move funds.\n\nNo browser wallet is installed in this browser. Install MetaMask, Rabby, or another extension, or connect a mobile wallet.\nConnect a mobile wallet\nScan a WalletConnect QR code\n↗\n\nHave an encrypted backup? Connect its original owner wallet first, then restore your signing keys.\n\nI have a backup"
+    },
+    {
+      "page": "dialog-network",
+      "theme": "dark",
+      "viewport": "desktop",
+      "clicked": true,
+      "open": true,
+      "heading": "Network details",
+      "scroll": 345,
+      "client": 345,
+      "bottom": 623.6875,
+      "viewportHeight": 900,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(39, 39, 39)",
+          "bottom": 325.296875
+        },
+        {
+          "text": "Done",
+          "label": null,
+          "disabled": false,
+          "background": "rgb(240, 107, 204)",
+          "bottom": 600.6875
+        }
+      ]
+    },
+    {
+      "page": "dialog-updates",
+      "theme": "dark",
+      "viewport": "desktop",
+      "clicked": true,
+      "open": true,
+      "heading": "Wallet updates",
+      "scroll": 290,
+      "client": 290,
+      "bottom": 595.78125,
+      "viewportHeight": 900,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(39, 39, 39)",
+          "bottom": 353.21875
+        },
+        {
+          "text": "⏳Open ActivityTransfers, swaps and transaction receipts.↗",
+          "label": null,
+          "disabled": false,
+          "background": "rgba(0, 0, 0, 0)",
+          "bottom": 438.40625
+        },
+        {
+          "text": "🛡️Open SecurityPending operations, signing keys and protection.↗",
+          "label": null,
+          "disabled": false,
+          "background": "rgba(0, 0, 0, 0)",
+          "bottom": 509.59375
+        },
+        {
+          "text": "Done",
+          "label": null,
+          "disabled": false,
+          "background": "rgb(240, 107, 204)",
+          "bottom": 572.78125
+        }
+      ]
+    },
+    {
+      "page": "dialog-dapps",
+      "theme": "dark",
+      "viewport": "desktop",
+      "clicked": true,
+      "open": true,
+      "heading": "Connect a dApp",
+      "scroll": 400,
+      "client": 400,
+      "bottom": 651.046875,
+      "viewportHeight": 900,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(39, 39, 39)",
+          "bottom": 297.953125
+        },
+        {
+          "text": "Connect",
+          "label": null,
+          "disabled": true,
+          "background": "rgb(37, 37, 37)",
+          "bottom": 628.046875
+        }
+      ]
+    },
+    {
+      "page": "dialog-connect",
+      "theme": "dark",
+      "viewport": "desktop",
+      "clicked": true,
+      "open": true,
+      "heading": "Your wallet starts here",
+      "scroll": 488,
+      "client": 488,
+      "bottom": 694.9375,
+      "viewportHeight": 900,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(39, 39, 39)",
+          "bottom": 254.046875
+        },
+        {
+          "text": "Connect a mobile walletScan a WalletConnect QR code↗",
+          "label": null,
+          "disabled": false,
+          "background": "rgba(127, 127, 127, 0.08)",
+          "bottom": 545.46875
+        },
+        {
+          "text": "I have a backup",
+          "label": null,
+          "disabled": false,
+          "background": "rgba(0, 0, 0, 0)",
+          "bottom": 671.9375
+        }
+      ]
+    },
+    {
+      "page": "landing",
+      "viewport": "mobile",
+      "title": "Quantum Safe Wallet · Post-quantum ready smart accounts on QMS",
+      "width": 390,
+      "scrollWidth": 390,
+      "openWallet": [
+        {
+          "href": "/wallet.html#home",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "page": "home",
+      "theme": "light",
+      "viewport": "mobile",
+      "hash": "#home",
+      "heading": [],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "text": ""
+        },
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "text": ""
+        },
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "text": ""
+        },
+        {
+          "tag": "SPAN",
+          "cls": "wc-mark",
+          "text": ""
+        },
+        {
+          "tag": "svg",
+          "cls": "[object SVGAnimatedString]",
+          "text": ""
+        }
+      ],
+      "emptyButtons": [],
+      "body": "Connect dApp\nQMS Testnet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet\nOverview\nAssets\nActivity\nPortfolio\n◦\n—\nUSD unavailable\nConnect your wallet to see live balances on QMS Testnet.\nReceive\nSend\nSwap\nBridge\nBatch send\nConnect wallet\nMetaMask · Rabby · WC\n↗\nSmart account\nQMS Testnet · 19480\n🔑\nQuantum-safe keys\n—Connect to see signing keys\n↗"
+    },
+    {
+      "page": "send",
+      "theme": "light",
+      "viewport": "mobile",
+      "hash": "#send",
+      "heading": [
+        "Send"
+      ],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "Connect dApp\nQMS Testnet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet\nSend\n\nSend tokens to any QMS Testnet wallet.\n\nSingle\nBatch\nTo\nA QMS Testnet wallet\nPaste\nAmount\nYou send\nBalance 0Max\nQMS\n≈ $0.00\nBalance preview\n↗\nConnect wallet\n\nCheck the recipient and balance changes before signing."
+    },
+    {
+      "page": "batch",
+      "theme": "light",
+      "viewport": "mobile",
+      "hash": "#batch",
+      "heading": [
+        "Batch send"
+      ],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "Connect dApp\nQMS Testnet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet\nBatch send\n\nPay 2–10 wallets with one signature.\n\nSingle\nBatch\nRecipients\n2 / 10\nRecipient 1\n−\nQMS\nRecipient 2\n−\nQMS\n+ Add recipient\nBalance preview\n↗\nConnect wallet"
+    },
+    {
+      "page": "swap",
+      "theme": "light",
+      "viewport": "mobile",
+      "hash": "#swap",
+      "heading": [
+        "Swap"
+      ],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "Connect dApp\nQMS Testnet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet"
+    },
+    {
+      "page": "bridge",
+      "theme": "light",
+      "viewport": "mobile",
+      "hash": "#bridge",
+      "heading": [
+        "Bridge"
+      ],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "Connect dApp\nQMS Testnet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet"
+    },
+    {
+      "page": "activity",
+      "theme": "light",
+      "viewport": "mobile",
+      "hash": "#activity",
+      "heading": [
+        "Activity"
+      ],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "Connect dApp\nQMS Testnet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet\nActivity\n\nReview your transfers, swaps and bridges.\n\nAll\nSent\nReceived\nSwaps\nBridge\nBatch\nSecurity\nSync from chain\nTransactions\n0\nReceived\n0\nSent\n0\nSwaps\n0\nHistory\nNewest first\nConnect to see activity\n\nConnect the owner wallet for your QuantumSafe account to load sends, swaps, and receives from QMS Testnet.\n\nConnect wallet"
+    },
+    {
+      "page": "security",
+      "theme": "light",
+      "viewport": "mobile",
+      "hash": "#security",
+      "heading": [
+        "Security"
+      ],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "Connect dApp\nQMS Testnet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet\nSecurity\nOverview\nControls\n🔑\nSigning protection\nConnect before you choose protection\nConnect your owner wallet, then create a smart account. After that you can choose ECDSA, W-OTS+, or Hybrid and download a backup.\n\nW-OTS+ and Hybrid use one-time keys. ECDSA does not."
+    },
+    {
+      "page": "settings",
+      "theme": "light",
+      "viewport": "mobile",
+      "hash": "#settings",
+      "heading": [
+        "Settings"
+      ],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": " wallet\nNot connected\nConnect to manage your QMS Testnet smart account\nConnect\nWallet\nSecurity & backup\nAbout\nWallet\nSaved contacts\nAdd, rename or delete saved recipients\nOpen\nCustom tokens\nAdd or remove ERC-20s for this account\nManage\nGas & Paymaster\nPaid from your smart account\nPaymaster deposit: Not available\nPaymaster\nPrevious versions\nNo leftover previous-generation funds\nView\nBalance preview\nAlways shown before a transfer or swap\nAlways on\nConnection\nNot connected\nManage\n1–1 of 3 cards\n‹\n›"
+    },
+    {
+      "page": "dialog-network",
+      "theme": "light",
+      "viewport": "mobile",
+      "clicked": true,
+      "open": true,
+      "heading": "Network details",
+      "scroll": 352,
+      "client": 352,
+      "bottom": 599.1875,
+      "viewportHeight": 844,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(240, 243, 237)",
+          "bottom": 291.796875
+        },
+        {
+          "text": "Done",
+          "label": null,
+          "disabled": false,
+          "background": "rgb(173, 25, 127)",
+          "bottom": 580.1875
+        }
+      ]
+    },
+    {
+      "page": "dialog-updates",
+      "theme": "light",
+      "viewport": "mobile",
+      "clicked": true,
+      "open": true,
+      "heading": "Wallet updates",
+      "scroll": 308,
+      "client": 308,
+      "bottom": 576.78125,
+      "viewportHeight": 844,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(240, 243, 237)",
+          "bottom": 314.21875
+        },
+        {
+          "text": "⏳Open ActivityTransfers, swaps and transaction receipts.↗",
+          "label": null,
+          "disabled": false,
+          "background": "rgba(0, 0, 0, 0)",
+          "bottom": 411.40625
+        },
+        {
+          "text": "🛡️Open SecurityPending operations, signing keys and protection.↗",
+          "label": null,
+          "disabled": false,
+          "background": "rgba(0, 0, 0, 0)",
+          "bottom": 496.59375
+        },
+        {
+          "text": "Done",
+          "label": null,
+          "disabled": false,
+          "background": "rgb(173, 25, 127)",
+          "bottom": 557.78125
+        }
+      ]
+    },
+    {
+      "page": "dialog-dapps",
+      "theme": "light",
+      "viewport": "mobile",
+      "clicked": true,
+      "open": true,
+      "heading": "Connect a dApp",
+      "scroll": 392,
+      "client": 392,
+      "bottom": 619.046875,
+      "viewportHeight": 844,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(240, 243, 237)",
+          "bottom": 271.953125
+        },
+        {
+          "text": "Connect",
+          "label": null,
+          "disabled": true,
+          "background": "rgb(244, 245, 241)",
+          "bottom": 600.046875
+        }
+      ]
+    },
+    {
+      "page": "dialog-connect",
+      "theme": "light",
+      "viewport": "mobile",
+      "clicked": false,
+      "open": false,
+      "scroll": 0,
+      "client": 0,
+      "bottom": 436.97998046875,
+      "viewportHeight": 844,
+      "buttons": []
+    },
+    {
+      "page": "home",
+      "theme": "dark",
+      "viewport": "mobile",
+      "hash": "#home",
+      "heading": [],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "text": ""
+        },
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "text": ""
+        },
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "text": ""
+        },
+        {
+          "tag": "SPAN",
+          "cls": "wc-mark",
+          "text": ""
+        },
+        {
+          "tag": "svg",
+          "cls": "[object SVGAnimatedString]",
+          "text": ""
+        }
+      ],
+      "emptyButtons": [],
+      "body": "Connect dApp\nQMS Testnet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet\nOverview\nAssets\nActivity\nPortfolio\n◦\n—\nUSD unavailable\nConnect your wallet to see live balances on QMS Testnet.\nReceive\nSend\nSwap\nBridge\nBatch send\nConnect wallet\nMetaMask · Rabby · WC\n↗\nSmart account\nQMS Testnet · 19480\n🔑\nQuantum-safe keys\n—Connect to see signing keys\n↗"
+    },
+    {
+      "page": "send",
+      "theme": "dark",
+      "viewport": "mobile",
+      "hash": "#send",
+      "heading": [
+        "Send"
+      ],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "Connect dApp\nQMS Testnet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet\nSend\n\nSend tokens to any QMS Testnet wallet.\n\nSingle\nBatch\nTo\nA QMS Testnet wallet\nPaste\nAmount\nYou send\nBalance 0Max\nQMS\n≈ $0.00\nBalance preview\n↗\nConnect wallet\n\nCheck the recipient and balance changes before signing."
+    },
+    {
+      "page": "batch",
+      "theme": "dark",
+      "viewport": "mobile",
+      "hash": "#batch",
+      "heading": [
+        "Batch send"
+      ],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "Connect dApp\nQMS Testnet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet\nBatch send\n\nPay 2–10 wallets with one signature.\n\nSingle\nBatch\nRecipients\n2 / 10\nRecipient 1\n−\nQMS\nRecipient 2\n−\nQMS\n+ Add recipient\nBalance preview\n↗\nConnect wallet"
+    },
+    {
+      "page": "swap",
+      "theme": "dark",
+      "viewport": "mobile",
+      "hash": "#swap",
+      "heading": [
+        "Swap"
+      ],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "Connect dApp\nQMS Testnet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet"
+    },
+    {
+      "page": "bridge",
+      "theme": "dark",
+      "viewport": "mobile",
+      "hash": "#bridge",
+      "heading": [
+        "Bridge"
+      ],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "Connect dApp\nQMS Testnet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet"
+    },
+    {
+      "page": "activity",
+      "theme": "dark",
+      "viewport": "mobile",
+      "hash": "#activity",
+      "heading": [
+        "Activity"
+      ],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "Connect dApp\nQMS Testnet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet\nActivity\n\nReview your transfers, swaps and bridges.\n\nAll\nSent\nReceived\nSwaps\nBridge\nBatch\nSecurity\nSync from chain\nTransactions\n0\nReceived\n0\nSent\n0\nSwaps\n0\nHistory\nNewest first\nConnect to see activity\n\nConnect the owner wallet for your QuantumSafe account to load sends, swaps, and receives from QMS Testnet.\n\nConnect wallet"
+    },
+    {
+      "page": "security",
+      "theme": "dark",
+      "viewport": "mobile",
+      "hash": "#security",
+      "heading": [
+        "Security"
+      ],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": "Connect dApp\nQMS Testnet\n🛡️\nConnect your wallet\n\nStart here. Connect MetaMask, Rabby, or WalletConnect, then create your smart account.\n\nConnect wallet\nSecurity\nOverview\nControls\n🔑\nSigning protection\nConnect before you choose protection\nConnect your owner wallet, then create a smart account. After that you can choose ECDSA, W-OTS+, or Hybrid and download a backup.\n\nW-OTS+ and Hybrid use one-time keys. ECDSA does not."
+    },
+    {
+      "page": "settings",
+      "theme": "dark",
+      "viewport": "mobile",
+      "hash": "#settings",
+      "heading": [
+        "Settings"
+      ],
+      "scrollWidth": 390,
+      "width": 390,
+      "overflow": [],
+      "emptyButtons": [],
+      "body": " wallet\nNot connected\nConnect to manage your QMS Testnet smart account\nConnect\nWallet\nSecurity & backup\nAbout\nWallet\nSaved contacts\nAdd, rename or delete saved recipients\nOpen\nCustom tokens\nAdd or remove ERC-20s for this account\nManage\nGas & Paymaster\nPaid from your smart account\nPaymaster deposit: Not available\nPaymaster\nPrevious versions\nNo leftover previous-generation funds\nView\nBalance preview\nAlways shown before a transfer or swap\nAlways on\nConnection\nNot connected\nManage\n1–1 of 3 cards\n‹\n›"
+    },
+    {
+      "page": "dialog-network",
+      "theme": "dark",
+      "viewport": "mobile",
+      "clicked": true,
+      "open": true,
+      "heading": "Network details",
+      "scroll": 352,
+      "client": 352,
+      "bottom": 599.1875,
+      "viewportHeight": 844,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(39, 39, 39)",
+          "bottom": 291.796875
+        },
+        {
+          "text": "Done",
+          "label": null,
+          "disabled": false,
+          "background": "rgb(240, 107, 204)",
+          "bottom": 580.1875
+        }
+      ]
+    },
+    {
+      "page": "dialog-updates",
+      "theme": "dark",
+      "viewport": "mobile",
+      "clicked": true,
+      "open": true,
+      "heading": "Wallet updates",
+      "scroll": 308,
+      "client": 308,
+      "bottom": 576.78125,
+      "viewportHeight": 844,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(39, 39, 39)",
+          "bottom": 314.21875
+        },
+        {
+          "text": "⏳Open ActivityTransfers, swaps and transaction receipts.↗",
+          "label": null,
+          "disabled": false,
+          "background": "rgba(0, 0, 0, 0)",
+          "bottom": 411.40625
+        },
+        {
+          "text": "🛡️Open SecurityPending operations, signing keys and protection.↗",
+          "label": null,
+          "disabled": false,
+          "background": "rgba(0, 0, 0, 0)",
+          "bottom": 496.59375
+        },
+        {
+          "text": "Done",
+          "label": null,
+          "disabled": false,
+          "background": "rgb(240, 107, 204)",
+          "bottom": 557.78125
+        }
+      ]
+    },
+    {
+      "page": "dialog-dapps",
+      "theme": "dark",
+      "viewport": "mobile",
+      "clicked": true,
+      "open": true,
+      "heading": "Connect a dApp",
+      "scroll": 392,
+      "client": 392,
+      "bottom": 619.046875,
+      "viewportHeight": 844,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(39, 39, 39)",
+          "bottom": 271.953125
+        },
+        {
+          "text": "Connect",
+          "label": null,
+          "disabled": true,
+          "background": "rgb(37, 37, 37)",
+          "bottom": 600.046875
+        }
+      ]
+    },
+    {
+      "page": "dialog-connect",
+      "theme": "dark",
+      "viewport": "mobile",
+      "clicked": true,
+      "open": true,
+      "heading": "Your wallet starts here",
+      "scroll": 494,
+      "client": 494,
+      "bottom": 669.9375,
+      "viewportHeight": 844,
+      "buttons": [
+        {
+          "text": "",
+          "label": "Close",
+          "disabled": false,
+          "background": "rgb(39, 39, 39)",
+          "bottom": 221.046875
+        },
+        {
+          "text": "Connect a mobile walletScan a WalletConnect QR code↗",
+          "label": null,
+          "disabled": false,
+          "background": "rgba(127, 127, 127, 0.08)",
+          "bottom": 526.46875
+        },
+        {
+          "text": "I have a backup",
+          "label": null,
+          "disabled": false,
+          "background": "rgba(0, 0, 0, 0)",
+          "bottom": 650.9375
+        }
+      ]
+    }
+  ],
+  "errors": []
+}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createSessionKeyAndRefresh, keyHealthAction, mustCreateSecurityAccount } from './securityUi.js';
+import { createSessionKeyAndRefresh, keyHealthAction, mustCreateSecurityAccount, SECURITY_ENGINES, securityProtectionAction } from './securityUi.js';
 import PendingSwitchDisclosure from '../components/PendingSwitchDisclosure.js';
 
 const liveV2 = { isAccountDeployed: true, isV2Account: true, needsMigration: true, isFactoryAccountDeployed: false, activeValidator: 'ecdsa' };
@@ -97,5 +97,32 @@ describe('pending validator switch disclosure', () => {
     const first = PendingSwitchDisclosure({ pending: true, scope: 'account-a:proposal-1', children: controls });
     const next = PendingSwitchDisclosure({ pending: true, scope: 'account-a:proposal-2', children: controls });
     assert.notEqual(first.key, next.key);
+  });
+});
+
+
+describe('protection explanations and actions', () => {
+  const ready = { ready:true, isConnected:true, isCorrectChain:true, isAccountDeployed:true, activeValidator:'ecdsa' };
+  it('assigns explicit comparative levels and accurate signing and backup requirements', () => {
+    assert.deepEqual(SECURITY_ENGINES.map(e => [e.id,e.strength]), [['ecdsa',1],['pq',2],['hybrid',3]]);
+    assert.equal(SECURITY_ENGINES[0].rating, 'Standard');
+    assert.equal(SECURITY_ENGINES[1].rating, 'Post-Quantum');
+    assert.equal(SECURITY_ENGINES[2].rating, 'Maximum \u00b7 Recommended');
+    assert.match(SECURITY_ENGINES[0].backup,/No additional/);
+    assert.match(SECURITY_ENGINES[1].signing,/One one-time hash key/);
+    assert.match(SECURITY_ENGINES[2].signing,/Both your owner wallet/);
+    for (const engine of SECURITY_ENGINES) {
+      assert.doesNotMatch(Object.values(engine).join(' '), /\u2014/);
+      if(engine.id!=='ecdsa')assert.match(engine.backup,/Encrypted backup and passphrase.*16-key batches/);
+    }
+  });
+  it('gates setup, current protection, and a pending switch', () => {
+    assert.equal(securityProtectionAction(null,'hybrid').disabled,true);
+    assert.equal(securityProtectionAction({...ready,mustCreate:true},'hybrid').disabled,true);
+    assert.deepEqual(securityProtectionAction(ready,'ecdsa'),{disabled:true,label:'Current protection'});
+    assert.deepEqual(securityProtectionAction(ready,'hybrid'),{disabled:false,label:'Switch to Hybrid'});
+    assert.deepEqual(securityProtectionAction({...ready,pendingValidatorSwitch:pending},'pq'),{disabled:true,label:'Switch pending'});
+    assert.equal(securityProtectionAction({...ready,pendingValidatorSwitch:{}},'pq').disabled,false);
+    assert.equal(securityProtectionAction(ready,'unknown').disabled,true);
   });
 });

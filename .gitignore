@@ -53,3 +53,6 @@ comparison-screenshots/
 **/broadcast/
 src/*.generated.js
 public/generated/
+
+# Temporary isolated browser profiles are never source reports
+artifacts/qa/*browser-profile/

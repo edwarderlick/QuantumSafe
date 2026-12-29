@@ -1,0 +1,32 @@
+[
+  {
+    "url": "http://localhost:5178/",
+    "status": 200,
+    "wallet": false
+  },
+  {
+    "url": "http://localhost:5178/wallet.html",
+    "status": 200,
+    "wallet": true
+  },
+  {
+    "url": "http://localhost:5178/dashboard",
+    "status": 200,
+    "wallet": true
+  },
+  {
+    "url": "http://127.0.0.1:5180/",
+    "status": 200,
+    "wallet": false
+  },
+  {
+    "url": "http://127.0.0.1:5180/wallet.html",
+    "status": 200,
+    "wallet": true
+  },
+  {
+    "url": "http://127.0.0.1:5180/dashboard",
+    "status": 200,
+    "wallet": true
+  }
+]

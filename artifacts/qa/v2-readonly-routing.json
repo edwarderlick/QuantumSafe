@@ -1,0 +1,8 @@
+{
+  "chainId": 19480,
+  "addressAsProvided": "0xEeF140188305adbf43Cd11C5484EbEc2C7Bfa08e",
+  "checksummedAddress": "0xeeF140188305aDbF43cD11c5484Ebec2c7bFA08E",
+  "bytecodeBytes": 0,
+  "status": "No bytecode returned by current public QMS RPC. Live v2 transactions not tested. Routing verified with isolated v2 fixtures.",
+  "transactionsSent": 0
+}

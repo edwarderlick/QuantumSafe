@@ -1,0 +1,30 @@
+{
+  "results": [
+    {
+      "mode": "ecdsa",
+      "selected": "ecdsa",
+      "createBound": "function",
+      "calls": 0
+    },
+    {
+      "mode": "pq",
+      "selected": "pq",
+      "createBound": "function",
+      "calls": 0
+    },
+    {
+      "mode": "hybrid",
+      "selected": "hybrid",
+      "createBound": "function",
+      "calls": 0
+    }
+  ],
+  "completed": {
+    "title": "v3 account ready",
+    "calls": 1,
+    "protection": "hybrid",
+    "upgrade": true
+  },
+  "errors": [],
+  "note": "Mocked deploy action only. No on-chain transaction."
+}
