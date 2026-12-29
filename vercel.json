@@ -1,6 +1,74 @@
 {
   "rewrites": [
     {
+      "source": "/wallet.html",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/dashboard",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/swap",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/send-transfer",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/send",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/bridge",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/history",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/activity",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/validator-switch",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/switch-validator",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/security",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/settings",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/welcome",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/app",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/connect-wallet",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/connect",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/create-account",
+      "destination": "/wallet.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
@@ -27,7 +95,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com https://fonts.reown.com; img-src 'self' data: blob: https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com https://api.web3modal.org; connect-src 'self' https://rpc.testnet.qms.finance https://testnet.qmsscan.io https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com wss://*.walletconnect.com wss://*.walletconnect.org wss://*.reown.com https://api.web3modal.org; frame-src 'self' https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com https://fonts.reown.com; img-src 'self' data: blob: https: https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com https://api.web3modal.org; connect-src 'self' https://ethereum-sepolia-rpc.publicnode.com https://sepolia.drpc.org https://sepolia.gateway.tenderly.co https://rpc.testnet.qms.finance https://testnet.qmsscan.io https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com wss://*.walletconnect.com wss://*.walletconnect.org wss://*.reown.com https://api.web3modal.org; frame-src 'self' https://*.walletconnect.com https://*.walletconnect.org https://*.reown.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
         }
       ]
     }

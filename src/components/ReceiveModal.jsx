@@ -1,14 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'framer-motion';
 import { getAddress, isAddress } from 'viem';
-import { Alert, AddressCopy, Badge, Button, Icon } from './ui';
-import { EASE } from '../motion';
 
 export default function ReceiveModal({ open, onClose, address, chainConfig }) {
   const [qrUrl, setQrUrl] = useState('');
   const [qrError, setQrError] = useState('');
-  const network = chainConfig?.name || 'this network';
+  const [copied, setCopied] = useState(false);
+  const network = chainConfig?.name || 'QMS Testnet';
   const addressOk = !!(address && isAddress(address, { strict: false }));
 
   useEffect(() => {
@@ -22,6 +20,7 @@ export default function ReceiveModal({ open, onClose, address, chainConfig }) {
     if (!open) {
       setQrUrl('');
       setQrError('');
+      setCopied(false);
       return undefined;
     }
     if (!addressOk) {
@@ -35,95 +34,83 @@ export default function ReceiveModal({ open, onClose, address, chainConfig }) {
     import('qrcode')
       .then((mod) => {
         const QR = mod?.default && typeof mod.default.toDataURL === 'function' ? mod.default : mod;
-        if (typeof QR?.toDataURL !== 'function') {
-          throw new Error('qrcode missing');
-        }
+        if (typeof QR?.toDataURL !== 'function') throw new Error('qrcode missing');
         return QR.toDataURL(payload, {
           margin: 1,
           width: 240,
           errorCorrectionLevel: 'M',
-          color: { dark: '#0b101b', light: '#ffffff' },
+          color: { dark: '#1b1620', light: '#ffffff' },
         });
       })
-      .then((url) => {
-        if (alive) setQrUrl(url);
-      })
+      .then((url) => { if (alive) setQrUrl(url); })
       .catch(() => {
         if (alive) {
           setQrUrl('');
           setQrError('Could not draw the QR code. Copy the address instead.');
         }
       });
-    return () => {
-      alive = false;
-    };
+    return () => { alive = false; };
   }, [open, address, addressOk]);
 
+  if (!open) return null;
+
+  const target = document.querySelector('.premium-wallet-root') || document.body;
+  const copyAddr = async () => {
+    if (!address) return;
+    try {
+      await navigator.clipboard.writeText(address);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+
   return createPortal(
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          className="modal-backdrop"
-          onMouseDown={(e) => e.target === e.currentTarget && onClose && onClose()}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0.2 } }}
-          transition={{ duration: 0.22 }}
-        >
-          <motion.div
-            className="modal receive-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="receive-title"
-            initial={{ opacity: 0, y: 26, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 14, scale: 0.98, transition: { duration: 0.16 } }}
-            transition={{ type: 'spring', stiffness: 400, damping: 30, mass: 0.8 }}
-          >
-            <div className="modal-head">
-              <h2 id="receive-title">Receive</h2>
-              <button type="button" className="close-btn" onClick={onClose} aria-label="Close">
-                <Icon name="close" size={16} />
-              </button>
-            </div>
-            <p className="text-muted mt-0">Scan or copy your smart account address.</p>
-            <div className="receive-qr">
+    <div
+      className="overlay open"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose && onClose()}
+    >
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="receive-title">
+        <div className="m-head">
+          <h2 id="receive-title">Receive</h2>
+          <button type="button" className="x" onClick={onClose} aria-label="Close">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <div className="m-body">
+          <div className="center" style={{ paddingTop: 0 }}>
+            <div className="qr">
               {qrUrl ? (
                 <img
-                  className="receive-qr-img"
                   src={qrUrl}
-                  width={220}
-                  height={220}
+                  width={180}
+                  height={180}
                   alt={`QR code for smart account ${address}`}
+                  style={{ width: '100%', height: '100%', display: 'block', borderRadius: 8 }}
                 />
               ) : (
-                <div className="receive-qr-placeholder" aria-hidden="true">
-                  <Icon name="qr" size={36} />
+                <div style={{ display: 'grid', placeItems: 'center', width: '100%', height: '100%', color: 'var(--pp-muted)', fontSize: 12 }}>
+                  {qrError || 'Generating QR…'}
                 </div>
               )}
             </div>
-            {qrError ? (
-              <div className="mt-12">
-                <Alert tone="warn">{qrError}</Alert>
-              </div>
-            ) : null}
-            <div className="mt-16 stack-sm">
-              <div className="row between" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <span className="label">Smart account</span>
-                <Badge>{network}</Badge>
-              </div>
-              {address ? <AddressCopy value={address} /> : <span className="text-muted">No account yet</span>}
-              <Alert tone="warn" title={`Only on ${network}`}>
-                Only send native or ERC-20 tokens on {network} to this address.
-              </Alert>
-              <Button variant="secondary" block onClick={onClose}>
-                Done
-              </Button>
+            <p>Send {chainConfig?.symbol || 'QMS'} or tokens on {network} to this address.</p>
+            <div className="hash" style={{ width: '100%' }}>
+              <b title={address || ''}>{address || 'No smart account created yet'}</b>
+              {address && (
+                <button type="button" className="link" onClick={copyAddr}>
+                  {copied ? 'Copied' : 'Copy'}
+                </button>
+              )}
             </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>,
-    document.body
+            <button type="button" className="btn primary block" onClick={onClose}>
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>,
+    target
   );
 }

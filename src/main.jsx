@@ -7,6 +7,7 @@ import { config, queryClient } from './config/wagmi';
 import { WalletProvider } from './context/WalletContext';
 import App from './App';
 import './styles/theme.css';
+import './styles/workspace.css';
 
 const onVis = () => document.documentElement.classList.toggle('tab-hidden', document.hidden);
 onVis();

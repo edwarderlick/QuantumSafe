@@ -13,6 +13,7 @@ import { previousKeyUsedNote, shouldHideMigrateBanner, shouldResumeNextLegacySwe
 import { goToCreateAccountForm } from '../utils/navigation.js';
 import ConfirmDialog from './ConfirmDialog';
 import ActionTxModal from './ActionTxModal';
+import { listInjectedWallets } from '../utils/injectedWallets.js';
 
 /* Small inline icon set (stroke icons) */
 const paths = {
@@ -87,7 +88,7 @@ export function LogoMark({ size = 30, className = '' }) {
         </linearGradient>
       </defs>
       <polygon points="22,6 42,6 58,22 58,42 42,58 22,58 6,42 6,22" fill="none" stroke={'url(#' + gid + ')'} strokeWidth="7" strokeLinejoin="round" />
-      <polygon points="32,22 42,32 32,42 22,32" fill="#0b101b" />
+      <polygon points="32,22 42,32 32,42 22,32" fill="#ffffff" />
       <line x1="40" y1="40" x2="54" y2="54" stroke={'url(#' + gid + ')'} strokeWidth="7" strokeLinecap="round" />
     </svg>
   );
@@ -103,15 +104,12 @@ export function BrandLockup({ size = 72, wordmark = BRAND_NAME }) {
 }
 
 export function detectInjectedWallet() {
-  if (typeof window === 'undefined' || !window.ethereum) {
-    return { id: 'metamask', name: 'MetaMask', detected: false };
+  const list = typeof window === 'undefined' ? [] : listInjectedWallets();
+  if (list.length) {
+    const preferred = list.find((w) => w.id === 'metamask') || list[0];
+    return { id: preferred.id, name: preferred.name, detected: true, wallets: list };
   }
-  const e = window.ethereum;
-  if (e.isRabby) return { id: 'rabby', name: 'Rabby', detected: true };
-  if (e.isBraveWallet) return { id: 'brave', name: 'Brave Wallet', detected: true };
-  if (e.isCoinbaseWallet) return { id: 'coinbase', name: 'Coinbase Wallet', detected: true };
-  if (e.isMetaMask) return { id: 'metamask', name: 'MetaMask', detected: true };
-  return { id: 'browser', name: 'Browser wallet', detected: true };
+  return { id: 'metamask', name: 'MetaMask', detected: false, wallets: [] };
 }
 
 const WALLET_ASSETS = {
@@ -246,7 +244,7 @@ export function Alert({ tone = 'info', title, children, onClose, icon }) {
       animate={tone === 'error' ? { opacity: 1, y: 0, scale: 1, x: [0, -6, 6, -4, 4, 0] } : { opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.45, ease: EASE }}
     >
-      <Icon name={ic} size={20} />
+      {React.isValidElement(ic) ? ic : <Icon name={ic} size={20} />}
       <div className="grow">
         {title && <div className="alert-title">{title}</div>}
         <div>{children}</div>

@@ -6,6 +6,7 @@ import { useWallet } from '../context/WalletContext';
 import { Icon, LogoMark, BrandLockup, WalletLogo, WalletLogoRow, ChainLogo, detectInjectedWallet, BRAND_NAME } from './ui';
 import { CHAINS_CONFIG, SUPPORTED_CHAIN_IDS, getExplorerAddressUrl, isChainEnabled } from '../contracts/addresses';
 import { guardAppPath } from '../utils/walletGates';
+import { goToWalletApp, walletAppUrl } from '../utils/navigation';
 
 export const GITHUB_URL = 'https://github.com/edwarderlick/QuantumSafe';
 export const X_URL = 'https://x.com/QMSNetwork';
@@ -201,6 +202,11 @@ function goTo(target, navigate, pathname) {
     window.open(target, '_blank', 'noopener,noreferrer');
     return;
   }
+  const walletHref = walletAppUrl(target);
+  if (walletHref) {
+    window.location.assign(walletHref);
+    return;
+  }
   if (target.startsWith('/#')) {
     const hash = target.slice(2);
     const onHome = pathname === '/' || pathname === '/landing';
@@ -327,7 +333,7 @@ function WalletButton() {
   if (isConnected && shortAddress) {
     return (
       <>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={openModal} title={'Connected: ' + address + '\nClick to view details or disconnect'}>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => goToWalletApp('/connect-wallet')} title={'Connected: ' + address + '\nClick to view details or disconnect'}>
           <WalletLogo id={injected.id} size={18} />
           <span className="mono">{shortAddress}</span>
         </button>
@@ -348,7 +354,7 @@ function WalletButton() {
     );
   }
   return (
-    <button type="button" className="btn btn-primary btn-sm no-arrow" onClick={openModal}>
+    <button type="button" className="btn btn-primary btn-sm no-arrow" onClick={() => goToWalletApp('/connect-wallet')}>
       {isConnecting ? <span className="spinner" /> : <Icon name="wallet" size={16} />}
       <span>
         {isConnecting ? 'Connecting…' : <>Connect<span className="wallet-btn-label-long"> wallet</span></>}
@@ -427,6 +433,13 @@ function WotsLeafPill({ className = '' }) {
   );
 }
 
+export function LandingWalletActions() {
+  return <div className="landing-wallet-actions">
+    <span className="landing-live-badge"><ChainLogo chainId={19480} size={18} className="landing-network-logo" /><span>QMS Testnet <small>LIVE</small></span></span>
+    <a className="btn btn-primary btn-sm landing-open-wallet" href="/wallet.html#home">Open wallet</a>
+  </div>;
+}
+
 export function NavBar() {
   const [open, setOpen] = useState(false);
   const [mega, setMega] = useState(null);
@@ -434,6 +447,7 @@ export function NavBar() {
   const location = useLocation();
   const navigate = useNavigate();
   const { chainConfig, isConnected, isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed } = useWallet();
+  const isLanding = location.pathname === '/' || location.pathname === '/landing';
   const MENUS = getMenus(chainConfig);
   const gate = (target) => guardAppPath(target, {
     isConnected,
@@ -541,12 +555,14 @@ export function NavBar() {
           })}
         </div>
         <div className="nav-right">
+          {isLanding ? <LandingWalletActions /> : <>
           {!isConnected ? <SocialLinks className="nav-social hide-sm" /> : null}
           <NetworkPill className="hide-sm" />
           <WotsLeafPill className="hide-sm" />
           <div className="nav-wallet">
             <WalletButton />
           </div>
+          </>}
           <button type="button" className="menu-btn" aria-label="Open menu" aria-expanded={open} onClick={() => { setOpen((o) => !o); setMega(null); }}>
             <Icon name={open ? 'close' : 'menu'} size={20} />
           </button>
@@ -659,20 +675,20 @@ export function Footer() {
         </div>
         <div className="footer-col">
           <h4>Wallet</h4>
-          <button type="button" onClick={() => navigate('/connect-wallet')}>Connect wallet</button>
-          <button type="button" onClick={() => navigate('/dashboard')}>Dashboard</button>
-          <button type="button" onClick={() => navigate('/create-account')}>Create account</button>
-          <button type="button" onClick={() => navigate(gate('/send-transfer'))}>Send</button>
-          <button type="button" onClick={() => navigate(gate('/swap'))}>Swap</button>
-          <button type="button" onClick={() => navigate('/history')}>Activity</button>
-          <button type="button" onClick={() => navigate('/settings')}>Settings</button>
+          <button type="button" onClick={() => goToWalletApp('/connect-wallet')}>Connect wallet</button>
+          <button type="button" onClick={() => goToWalletApp('/dashboard')}>Dashboard</button>
+          <button type="button" onClick={() => goToWalletApp('/create-account')}>Create account</button>
+          <button type="button" onClick={() => goToWalletApp(gate('/send-transfer'))}>Send</button>
+          <button type="button" onClick={() => goToWalletApp(gate('/swap'))}>Swap</button>
+          <button type="button" onClick={() => goToWalletApp('/history')}>Activity</button>
+          <button type="button" onClick={() => goToWalletApp('/settings')}>Settings</button>
         </div>
         <div className="footer-col">
           <h4>About</h4>
           <button type="button" onClick={() => goTo('/#how', navigate, location.pathname)}>How it works</button>
           <button type="button" onClick={() => goTo('/#quantum', navigate, location.pathname)}>The quantum problem</button>
           <button type="button" onClick={() => goTo('/#wots', navigate, location.pathname)}>Winternitz OTS hash chains</button>
-          <button type="button" onClick={() => navigate(gate('/validator-switch'))}>Turn on Winternitz OTS</button>
+          <button type="button" onClick={() => goToWalletApp(gate('/validator-switch'))}>Turn on Winternitz OTS</button>
         </div>
         <div className="footer-col">
           <h4>Network</h4>

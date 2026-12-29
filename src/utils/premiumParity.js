@@ -1,0 +1,6 @@
+import {decodeEventLog,parseAbiItem,formatUnits} from 'viem';
+const transfer=parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
+export function actualSwapReceived(receipt,token,account,decimals=18){let found=false,total=0n;for(const log of receipt?.logs||[]){if(String(log.address).toLowerCase()!==String(token).toLowerCase())continue;try{const {args}=decodeEventLog({abi:[transfer],...log});if(args.to.toLowerCase()===account.toLowerCase()){found=true;total+=args.value;}}catch{}}return found?formatUnits(total,decimals):null;}
+export function formatChartPrice(value){const n=Number(value);return new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',...(Math.abs(n)>=1?{minimumFractionDigits:2,maximumFractionDigits:2}:{maximumSignificantDigits:6})}).format(n);}
+
+export function portionOfAmount(value,percent){const text=String(value),m=text.match(/^(\d+)(?:\.(\d+))?$/);if(!m)throw Error('Balance unavailable. Refresh balances.');const fraction=m[2]||'',scale=10n**BigInt(fraction.length),raw=BigInt(m[1])*scale+BigInt(fraction||0),result=raw*BigInt(percent)/100n;const whole=result/scale,tail=(result%scale).toString().padStart(fraction.length,'0').replace(/0+$/,'');return whole.toString()+(tail?'.'+tail:'');}

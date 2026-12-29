@@ -1,3 +1,4 @@
+import { generationForValidator, DEFAULT_CHAIN_ID } from '../contracts/addresses.js';
 import { concatHex, encodeAbiParameters, isAddress, recoverMessageAddress, size, sliceHex } from 'viem';
 
 const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
@@ -12,6 +13,8 @@ export function detectValidatorMode(validator, addresses = {}) {
   if (hybridAvailable(addresses) && same(validator, addresses.hybridValidator)) return 'hybrid';
   if (same(validator, addresses.hashBasedValidator)) return 'pq';
   if (same(validator, addresses.ecdsaValidator)) return 'ecdsa';
+  const known = generationForValidator(DEFAULT_CHAIN_ID, validator);
+  if (known && known !== addresses) { if (same(validator, known.hybridValidator)) return 'hybrid'; if (same(validator,known.hashBasedValidator)) return 'pq'; if (same(validator,known.ecdsaValidator)) return 'ecdsa'; }
   return 'unknown';
 }
 
@@ -20,18 +23,18 @@ function validHex(value) {
 }
 
 // Solidity wire format: r(32) || s(32) || v(1) || Merkle WOTS(2304 or 2336).
-export function encodeHybridSignature(ecdsaSig, wotsSig) {
+export function encodeHybridSignature(ecdsaSig, wotsSig, protocolVersion = 2) {
   if (!validHex(ecdsaSig) || size(ecdsaSig) !== 65) throw new Error('Expected 65-byte ECDSA signature');
-  if (!validHex(wotsSig) || ![2304, 2336].includes(size(wotsSig))) throw new Error('Expected Merkle WOTS signature (2304 or 2336 bytes)');
-  if (BigInt(sliceHex(wotsSig, 0, 32)) >= 16n) throw new Error('Invalid WOTS leaf index');
+  if (!validHex(wotsSig) || !(Number(protocolVersion) === 3 ? [2400,2432] : [2304,2336]).includes(size(wotsSig))) throw new Error('Expected Merkle WOTS signature (2304 or 2336 bytes)');
+  if (BigInt(sliceHex(wotsSig, 0, 32)) >= (Number(protocolVersion) === 3 ? 64n : 16n)) throw new Error('Invalid WOTS leaf index');
   return concatHex([ecdsaSig, wotsSig]);
 }
 
-export function decodeHybridSignature(signature) {
-  if (!validHex(signature) || ![2369, 2401].includes(size(signature))) throw new Error('Invalid hybrid signature length');
+export function decodeHybridSignature(signature, protocolVersion = 2) {
+  if (!validHex(signature) || !(Number(protocolVersion) === 3 ? [2465,2497] : [2369,2401]).includes(size(signature))) throw new Error('Invalid hybrid signature length');
   const ecdsaSig = sliceHex(signature, 0, 65);
   const wotsSig = sliceHex(signature, 65);
-  encodeHybridSignature(ecdsaSig, wotsSig);
+  encodeHybridSignature(ecdsaSig, wotsSig, protocolVersion);
   return { ecdsaSig, wotsSig };
 }
 

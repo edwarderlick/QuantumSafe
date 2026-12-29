@@ -1,8 +1,9 @@
 import { mustCreateFirst } from '../utils/walletGates.js';
 import { usesWots, validatorLabel } from '../utils/hybridValidator.js';
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import Layout from '../components/Layout';
+import DashboardOverview from '../components/PrototypeDashboard';
 import { useWallet } from '../context/WalletContext';
 import { Alert, Badge, Button, Icon, PageHead, WalletLogo, LiveNet, FaucetLink, detectInjectedWallet, MigrateAccountBanner, FundsWaitingBanner, WotsBurnNote, WotsRotationPrompt, AddressCopy, ErrorDetails, formatBalance } from '../components/ui';
 import { humanizeUserError } from '../utils/userErrors';
@@ -28,6 +29,7 @@ import { AnimatedNumber, Stagger, StaggerItem, TiltCard, Skeleton, EASE } from '
 import { PageAura } from '../components/Atmosphere';
 
 export default function DashboardPage() {
+  const showDetails = new URLSearchParams(useLocation().search).get('details') === '1';
   const navigate = useNavigate();
   const wallet = useWallet();
   const {
@@ -187,6 +189,8 @@ export default function DashboardPage() {
       onClick: () => navigate('/send-transfer'),
     };
   }
+
+  if (!showDetails) return <><DashboardOverview wallet={wallet} tokens={tokenRows} loading={tokenLoading} recentActivity={recentActivity} usdEstimate={usdEstimate} usdPrices={usdPrices} mustCreate={mustCreate} main={main} onReceive={openReceive} /><ReceiveModal open={receiveOpen} onClose={() => setReceiveOpen(false)} address={smartAccountAddress} chainConfig={chainConfig} /></>;
 
   return (
     <Layout>

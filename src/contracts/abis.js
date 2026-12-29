@@ -1,3 +1,10 @@
+import EntryPointV3ABI from './v3/EntryPoint.json' with { type: 'json' };
+import QuantumSafeAccountFactoryV3ABI from './v3/QuantumSafeAccountFactory.json' with { type: 'json' };
+import QuantumSafeAccountV3ABI from './v3/QuantumSafeAccount.json' with { type: 'json' };
+import ECDSAValidatorV3ABI from './v3/ECDSAValidator.json' with { type: 'json' };
+import HashBasedValidatorV3ABI from './v3/HashBasedValidator.json' with { type: 'json' };
+import HybridValidatorV3ABI from './v3/HybridValidator.json' with { type: 'json' };
+import BasicPaymasterV3ABI from './v3/BasicPaymaster.json' with { type: 'json' };
 import { parseAbi } from 'viem';
 
 export const SessionKeyABI = parseAbi([
@@ -16,7 +23,7 @@ export const SessionKeyABI = parseAbi([
  * Contract ABIs for QuantumSafe on QMS Testnet
  */
 
-export const EntryPointABI = [
+const EntryPointV2ABI = [
   {
     "type": "receive",
     "stateMutability": "payable"
@@ -373,7 +380,7 @@ export const EntryPointABI = [
   }
 ];
 
-export const ECDSAValidatorABI = [
+const ECDSAValidatorV2ABI = [
   {
     "type": "function",
     "name": "initAccount",
@@ -461,7 +468,7 @@ export const ECDSAValidatorABI = [
   }
 ];
 
-export const HashBasedValidatorABI = [
+const HashBasedValidatorV2ABI = [
   {
     "type": "function",
     "name": "DIGIT_COUNT",
@@ -1042,7 +1049,7 @@ export const HashBasedValidatorABI = [
   }
 ];
 
-export const BasicPaymasterABI = [
+const BasicPaymasterV2ABI = [
   {
     "type": "constructor",
     "inputs": [
@@ -1614,7 +1621,7 @@ export const BasicPaymasterABI = [
   }
 ];
 
-export const QuantumSafeAccountFactoryABI = [
+const QuantumSafeAccountFactoryV2ABI = [
   {
     "type": "constructor",
     "inputs": [
@@ -1743,7 +1750,7 @@ export const QuantumSafeAccountFactoryABI = [
   }
 ];
 
-export const QuantumSafeAccountABI = [
+const QuantumSafeAccountV2ABI = [
   { type: 'function', name: 'MAX_BATCH_SIZE', inputs: [], outputs: [{ type: 'uint256' }], stateMutability: 'view' },
   ...SessionKeyABI,
   {
@@ -2207,4 +2214,14 @@ export const QuantumSafeAccountABI = [
 
 
 /** Hybrid inherits the WOTS state/read/rotation API and the ECDSA owner API. */
-export const HybridValidatorABI = [...HashBasedValidatorABI, ...ECDSAValidatorABI.filter((item) => item.name === 'owners' || item.name === 'OwnerSet')];
+const HybridValidatorV2ABI = [...HashBasedValidatorV2ABI, ...ECDSAValidatorV2ABI.filter((item) => item.name === 'owners' || item.name === 'OwnerSet')];
+
+// Superset keeps all v2 selectors and adds the deployed v3 capabilities.
+const mergeAbi = (oldAbi, next) => { const map = new Map(); for (const item of [...oldAbi,...next]) map.set(JSON.stringify([item.type,item.name,item.inputs?.map(i=>i.type)]),item); return [...map.values()]; };
+export const EntryPointABI = mergeAbi(EntryPointV2ABI, EntryPointV3ABI);
+export const QuantumSafeAccountFactoryABI = mergeAbi(QuantumSafeAccountFactoryV2ABI, QuantumSafeAccountFactoryV3ABI);
+export const QuantumSafeAccountABI = mergeAbi(QuantumSafeAccountV2ABI, QuantumSafeAccountV3ABI);
+export const ECDSAValidatorABI = mergeAbi(ECDSAValidatorV2ABI, ECDSAValidatorV3ABI);
+export const HashBasedValidatorABI = mergeAbi(HashBasedValidatorV2ABI, HashBasedValidatorV3ABI);
+export const HybridValidatorABI = mergeAbi(HybridValidatorV2ABI, HybridValidatorV3ABI);
+export const BasicPaymasterABI = mergeAbi(BasicPaymasterV2ABI, BasicPaymasterV3ABI);

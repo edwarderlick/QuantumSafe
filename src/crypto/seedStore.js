@@ -243,7 +243,7 @@ export function hasPlaintextSeed(accountAddress, batchNumber = 1, chainId = QMS_
 }
 
 export function listWotsBatches(candidateIds, maxBatch = MAX_WOTS_BATCH, chainId = QMS_CHAIN_ID) {
-  const ids = [...new Set((candidateIds || []).filter(Boolean).map((id) => String(id).toLowerCase()))];
+  const ids = [...new Set((typeof candidateIds === 'string' ? [candidateIds] : Array.isArray(candidateIds) ? candidateIds : []).filter(Boolean).map((id) => String(id).toLowerCase()))];
   const out = [];
   for (const id of ids) {
     for (let b = 1; b <= maxBatch; b++) {

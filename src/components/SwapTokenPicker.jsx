@@ -2,20 +2,18 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatUnits } from 'viem';
 import { QWAP_TOKENS } from '../utils/qwapConfig';
+import { tokenLogoSrc } from '../utils/brandLogos';
 import { Icon } from './ui';
 
-// Local artwork only. Imported tokens never inherit a verified token's logo by symbol.
 export function SwapTokenLogo({ token }) {
   const address = token?.address?.toLowerCase();
-  const known = QWAP_TOKENS.find((item) => item.address.toLowerCase() === address);
+  const known = address === 'native' ? { symbol: 'QMS' } : QWAP_TOKENS.find((item) => item.address.toLowerCase() === address);
   const symbol = address === 'native' ? 'QMS' : known?.symbol;
+  const src = tokenLogoSrc({ address: token?.address, symbol });
+  const letter = String(token?.symbol || '?').replace(/^0x/i, '').slice(0, 1).toUpperCase() || '?';
   return <span className={'swap-token-logo swap-token-logo--' + (symbol || 'custom').toLowerCase()} aria-hidden="true">
-    {symbol === 'QMS' || symbol === 'WQMS' ? <><img src="/chains/qms.png" alt="" />{symbol === 'WQMS' && <small>W</small>}</> :
-      symbol === 'WETH' ? <svg viewBox="0 0 32 32"><path fill="#fff" d="m16 3-8 13 8 5 8-5z"/><path fill="#bfc4ff" d="m16 3 8 13-8 5z"/><path fill="#fff" d="m8 18 8 11 8-11-8 5z"/></svg> :
-      symbol === 'WBTC' ? <span className="swap-bitcoin-mark">₿</span> :
-      symbol === 'USDT' ? <svg viewBox="0 0 32 32"><path fill="#fff" d="M7 7h18v4h-7v5h-4v-5H7z"/><ellipse cx="16" cy="16" rx="10" ry="2.5" fill="none" stroke="#fff" strokeWidth="1.5"/><path stroke="#fff" strokeWidth="4" d="M16 16v10"/></svg> :
-      symbol === 'USDC' ? <svg viewBox="0 0 32 32"><path d="M10 7a11 11 0 0 0 0 18M22 7a11 11 0 0 1 0 18M19.5 11.5c-1-2-7-2-7 1s7 2 7 5-6 3-7 1M16 7.5v17" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round"/></svg> :
-      <span>{token?.symbol?.slice(0, 2) || '?'}</span>}
+    {src ? <img src={src} alt="" /> : <span>{letter}</span>}
+    {symbol === 'WQMS' && src ? <small>W</small> : null}
   </span>;
 }
 

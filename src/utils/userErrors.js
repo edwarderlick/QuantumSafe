@@ -34,6 +34,38 @@ export function humanizeUserError(err) {
   if (code === 'NOT_CONNECTED') {
     return { title: 'Connect your wallet', message: 'This step needs a connected wallet.', next: 'Connect, then try again.', raw };
   }
+  if (code === 'NO_INJECTED' || hit(/no browser wallet|install metamask|injected connector not available/i)) {
+    return {
+      title: 'No browser wallet found',
+      message: 'This browser does not have MetaMask, Rabby, or another injected wallet.',
+      next: 'Install a browser wallet, or use Connect a mobile wallet with WalletConnect.',
+      raw,
+    };
+  }
+  if (code === 'CONNECT_PENDING' || hit(/already waiting in your wallet|already processing|request already pending/i)) {
+    return {
+      title: 'Wallet is already waiting',
+      message: 'A connection request is already open in your browser wallet.',
+      next: 'Open the extension, approve or reject that request, then try again.',
+      raw,
+    };
+  }
+  if (code === 'CONNECT_REJECTED' || hit(/you rejected the connection/i)) {
+    return {
+      title: 'Connection rejected',
+      message: 'You rejected the connection in your wallet.',
+      next: 'Choose a wallet again when you are ready to approve the request.',
+      raw,
+    };
+  }
+  if (hit(/walletconnect session rejected|connection rejected|user denied account authorization|connection request reset|proposal expired|connect.*canceled|connect.*cancelled/i)) {
+    return {
+      title: 'Connection canceled',
+      message: 'The wallet did not connect.',
+      next: 'Approve the request in your wallet, or choose a different wallet.',
+      raw,
+    };
+  }
   if (code === 'WRONG_NETWORK') {
     return { title: 'Wrong network', message: 'Quantum Safe only runs on QMS Testnet, Base Sepolia, and Arbitrum Sepolia.', next: 'Switch network from the pill in the header, then try again.', raw };
   }
@@ -419,7 +451,8 @@ export function humanizeUserError(err) {
     };
   }
 
-  const fallbackMsg = err?.message || err?.shortMessage || err?.msg || 'Something went wrong.';
+  const originalFallback=err?.shortMessage||err?.message||err?.msg||'Something went wrong.';
+  const fallbackMsg=/Request Arguments:|Version:|viem@|HTTP request failed|insufficient funds.*ETH/i.test(originalFallback)?'QMS Testnet could not complete this request. Check your QMS balance and connection.':originalFallback;
   return {
     title: err?.title && !/failed|reverted|userop/i.test(err.title) ? err.title : 'That did not work',
     message: /reverted|userop|handleops|aa\d+/i.test(fallbackMsg)

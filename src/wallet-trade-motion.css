@@ -1,0 +1,16 @@
+/* Stable swap/bridge pointer targets, including the mobile 90-degree orientation. */
+.flip,.flip:is(:hover,:active){transform:var(--qs-flip-rest,none)}
+.flip svg{transition:transform .2s cubic-bezier(.2,.7,.3,1);transform-origin:center}
+.act-item:hover{transform:none}
+@container(max-width:500px){.flip{--qs-flip-rest:rotate(90deg)}}
+@media(hover:hover) and (pointer:fine){.flip:hover svg{transform:rotate(180deg)}}
+@media(prefers-reduced-motion:reduce){.flip svg,.flip:hover svg,.flip:active svg{transform:none!important;transition:none!important}}
+
+/* Native warning emoji in trade validation states; action arrows stay as icons. */
+.err.show:not(:empty){position:relative;padding:10px 11px 10px 47px;min-height:48px;border-radius:11px;background:color-mix(in srgb,#e8b663 8%,transparent)}
+.err.show:not(:empty):before{content:"⚠️";position:absolute;left:9px;top:9px;display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:#e8b6631c;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;font-size:20px;line-height:1;letter-spacing:0}
+
+/* Shadow-root Swap and Bridge need their own light-mode text tokens. */
+:host(:not([data-theme="dark"])){
+ --muted:#665b60;--pink:#ad197f;--pink-2:#a01776;--neg:#a72b41;
+}

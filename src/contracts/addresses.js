@@ -2,9 +2,9 @@
  * QuantumSafe deployed contracts, keyed by chain.
  * QMS Testnet (19480) is the default flagship network.
  *
- * QMS uses v2: Hybrid, Session Keys, Batch Sends, Timelock, and Recovery Leaves.
+ * QMS defaults to v3. Operational v2 accounts keep their original signing suite.
  * L2 deployments remain unchanged and disabled. PREVIOUS_GENERATION_CATALOG
- * retains every retired suite, including QMS v1, for Move all funds migration.
+ * retains operational v2 and older rescue-only suites without changing their addresses.
  */
 
 export const QMS_CHAIN_ID = 19480;
@@ -23,20 +23,20 @@ export const CHAINS_CONFIG = {
     explorerName: 'QMSScan',
     faucetUrl: 'https://faucet.testnet.qms.finance',
     explorerApiUrl: 'https://testnet.qmsscan.io/api',
-    hashBasedValidatorDeployBlock: 182588,
+    hashBasedValidatorDeployBlock: 247157,
     logo: '/chains/qms.png?v=2',
     isPrimary: true,
     enabled: true,
     comingSoon: false,
     contracts: {
-      entryPoint: '0x03afbAee23525d3eC11790912ef3C05f41DB7fae',
-      senderCreator: '0xA41aBE550085d5fA6FC45786F5151B4733bD6e27',
-      ecdsaValidator: '0xF8A81767e52DFdBfA96F2e89628b6068a7996567',
-      hashBasedValidator: '0x4540148D88a1D7dB5811824b05d4d10132bf406D',
-      hybridValidator: import.meta.env?.VITE_QMS_HYBRID_VALIDATOR || '0xB24f55907aa5A43e772B1Ea0d3955c802767adE5',
-      basicPaymaster: '0x027985143467e4B5b9A5F808E98Dea80c14eA5d0',
-      accountFactory: '0x251E9521bE6B4A42A8F424a0778e13f85FE9FB1E',
-      sampleAccount: '0xDffd04eD14cB4BAa7AF653a7dCED05615cE03af3',
+      entryPoint: '0x80b02dfad89fbf69b69c4ffcccf218a3aaad7396',
+      senderCreator: '0x6947a23c13d6f0222dd5277c724cfbfedebc1b22',
+      ecdsaValidator: '0x69e001645d57da9e8422c90ac2041bd70cacce5a',
+      hashBasedValidator: '0xe9fc870d131421e9f32d3cb48bbc397b73f07c65',
+      hybridValidator: '0x35b2ff179177934c2734b5e2f42f0238d0260044',
+      basicPaymaster: '0x4a24c2f1e1bda0f767898749747bdd0c82f15413',
+      accountFactory: '0x0f3df29caa2ceb10f3c5e078962339b0c053ec17',
+      sampleAccount: null,
     },
   },
   [BASE_SEPOLIA_CHAIN_ID]: {
@@ -215,8 +215,23 @@ export const RETIRED_QMS_V1_CONTRACTS = {
   sampleAccount: '0x764f31dFb1fDF2e8984a121c8ffF17dE6e3C3FDb',
 };
 
+export const QMS_V2_CONTRACTS = {
+  id: 'qms-v2', name: 'QuantumSafe v2', protocolVersion: 2, operational: true,
+
+      entryPoint: '0x03afbAee23525d3eC11790912ef3C05f41DB7fae',
+      senderCreator: '0xA41aBE550085d5fA6FC45786F5151B4733bD6e27',
+      ecdsaValidator: '0xF8A81767e52DFdBfA96F2e89628b6068a7996567',
+      hashBasedValidator: '0x4540148D88a1D7dB5811824b05d4d10132bf406D',
+      hybridValidator: import.meta.env?.VITE_QMS_HYBRID_VALIDATOR || '0xB24f55907aa5A43e772B1Ea0d3955c802767adE5',
+      basicPaymaster: '0x027985143467e4B5b9A5F808E98Dea80c14eA5d0',
+      accountFactory: '0x251E9521bE6B4A42A8F424a0778e13f85FE9FB1E',
+      sampleAccount: '0xDffd04eD14cB4BAa7AF653a7dCED05615cE03af3',
+
+};
+
 export const PREVIOUS_GENERATION_CATALOG = {
   [QMS_CHAIN_ID]: [
+    QMS_V2_CONTRACTS,
     FIRST_GENERATION_CONTRACTS,
     FINDING_1_4_GENERATION[QMS_CHAIN_ID],
     FINDING_5_GENERATION[QMS_CHAIN_ID],
@@ -283,4 +298,15 @@ export function getExplorerAddressUrl(address, chainId = DEFAULT_CHAIN_ID) {
   const cfg = getChainConfig(chainId);
   if (!address) return cfg.explorerUrl;
   return `${cfg.explorerUrl}/address/${address}`;
+}
+
+/** Immutable EntryPoint determines the signature protocol, never the current default. */
+export function generationForEntryPoint(chainId, entryPoint) {
+  if (sameAddr(entryPoint, getContractAddresses(chainId).entryPoint)) return { ...getContractAddresses(chainId), protocolVersion: Number(chainId) === QMS_CHAIN_ID ? 3 : 1, operational: true };
+  return getPreviousGenerationByEntryPoint(entryPoint, chainId) || null;
+}
+export function operationalEntryPoint(chainId, entryPoint) { return generationForEntryPoint(chainId, entryPoint)?.operational === true; }
+export function generationForValidator(chainId, validator) {
+  const suites = [generationForEntryPoint(chainId, getContractAddresses(chainId).entryPoint), ...getPreviousGenerations(chainId)];
+  return suites.find(g => ['ecdsaValidator','hashBasedValidator','hybridValidator'].some(k => sameAddr(g[k],validator))) || null;
 }

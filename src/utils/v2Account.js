@@ -6,7 +6,7 @@
  */
 
 import { concat, encodeAbiParameters, hexToBytes, keccak256, pad, toHex } from 'viem';
-import { computeDigits, DIGIT_COUNT, getMerkleProof, getTreeSeed, MAX_KEYS } from '../crypto/wots.js';
+import { computeDigits, DIGIT_COUNT, getMerkleProof, getTreeSeed, MAX_KEYS, signWotsBatchDigest } from '../crypto/wots.js';
 
 export const VALIDATOR_SWITCH_DELAY_SECONDS = 86400; // 24 hours
 export const RECOVERY_DOMAIN = 'QUANTUMSAFE_RECOVERY_V2';
@@ -190,6 +190,7 @@ export function computeRecoveryDigest({
   recoveryEpoch,
   currentEpoch,
   newMerkleRoot,
+  protocolVersion = 2,
 } = {}) {
   return keccak256(
     encodeAbiParameters(
@@ -203,7 +204,7 @@ export function computeRecoveryDigest({
         { type: 'bytes32' },
       ],
       [
-        RECOVERY_DOMAIN,
+        Number(protocolVersion) === 3 ? 'QUANTUMSAFE_RECOVERY_V3' : RECOVERY_DOMAIN,
         BigInt(chainId),
         validatorAddress,
         accountAddress,
@@ -220,39 +221,17 @@ export function computeRecoveryDigest({
  * Never reads or mutates localStorage.
  */
 export function signWotsDigestWithBatch(batch, leafIndex, digestHex) {
-  const idx = Number(leafIndex);
-  if (!Number.isInteger(idx) || idx < 0 || idx >= MAX_KEYS) {
-    throw new Error(`Invalid WOTS leaf index: ${leafIndex}`);
-  }
-  if (!batch?.accountSeed || !Array.isArray(batch?.otsRoots)) {
-    throw new Error('Recovery WOTS batch is missing seed or Merkle tree.');
-  }
-  const digits = computeDigits(digestHex);
-  const sigLeaves = [];
-  for (let i = 0; i < DIGIT_COUNT; i++) {
-    let cur = getTreeSeed(batch.accountSeed, idx, i);
-    const steps = digits[i];
-    const digitByte = new Uint8Array([i]);
-    for (let s = 0; s < steps; s++) {
-      cur = keccak256(concat([hexToBytes(cur), digitByte]));
-    }
-    sigLeaves.push(cur);
-  }
-  const proof = getMerkleProof(batch, idx);
-  const leafIndexHex = pad(toHex(BigInt(idx)), { size: 32 });
-  return toHex(
-    concat([hexToBytes(leafIndexHex), ...sigLeaves.map(hexToBytes), ...proof.map(hexToBytes)])
-  );
+  return signWotsBatchDigest(batch, Number(leafIndex), digestHex);
 }
 
-export function normalizeRecoveryState(raw) {
+export function normalizeRecoveryState(raw, keyCount = MAX_KEYS) {
   if (!raw) {
     return {
       configured: false,
       recoveryRoot: '',
       recoveryEpoch: 0,
       usedCount: 0,
-      remainingCount: MAX_KEYS,
+      remainingCount: keyCount,
     };
   }
   const recoveryRootRaw = Array.isArray(raw) ? raw[0] : raw.recoveryRoot;
@@ -267,7 +246,7 @@ export function normalizeRecoveryState(raw) {
     recoveryRoot: configured ? rootStr : '',
     recoveryEpoch,
     usedCount,
-    remainingCount: Math.max(0, MAX_KEYS - usedCount),
+    remainingCount: Math.max(0, keyCount - usedCount),
   };
 }
 
@@ -277,6 +256,7 @@ export function createRecoveryBackupDocument({
   validator,
   recoveryRoot,
   encryptedSeed,
+  protocolVersion = 2,
   createdAt = Date.now(),
 } = {}) {
   return {
@@ -287,7 +267,8 @@ export function createRecoveryBackupDocument({
     validator: String(validator || '').toLowerCase(),
     recoveryRoot: String(recoveryRoot || '').toLowerCase(),
     encryptedSeed,
-    leaves: MAX_KEYS,
+    protocolVersion,
+    leaves: Number(protocolVersion) === 3 ? 64 : MAX_KEYS,
     createdAt: Number(createdAt) || Date.now(),
   };
 }

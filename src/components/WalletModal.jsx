@@ -2,7 +2,8 @@ import { validatorLabel } from '../utils/hybridValidator.js';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useWallet } from '../context/WalletContext';
-import { Icon, Badge, Alert, Button, WalletLogo, WalletLogoRow, LiveNet, detectInjectedWallet, AddressCopy, ErrorDetails } from './ui';
+import { Icon, Badge, Alert, Button, WalletLogo, WalletLogoRow, LiveNet, AddressCopy, ErrorDetails } from './ui';
+import { subscribeInjectedWallets } from '../utils/injectedWallets.js';
 import { humanizeUserError } from '../utils/userErrors';
 import { AnimatePresence, motion } from 'framer-motion';
 import { QuantumLoader, SuccessBurst, EASE } from '../motion';
@@ -20,6 +21,7 @@ export default function WalletModal() {
     isCorrectChain,
     connectBrowser,
     connectWalletConnect,
+    cancelConnect,
     disconnect,
     switchToQms,
     switchToChain,
@@ -31,6 +33,7 @@ export default function WalletModal() {
   const [hasInjected, setHasInjected] = useState(false);
   const [injectedName, setInjectedName] = useState('Browser Wallet');
   const [injectedId, setInjectedId] = useState('metamask');
+  const [injectedWallets, setInjectedWallets] = useState([]);
   const [localError, setLocalError] = useState('');
   const [activeRelay, setActiveRelay] = useState('');
   const [copied, setCopied] = useState(false);
@@ -45,12 +48,16 @@ export default function WalletModal() {
     }, 950);
   };
 
-  // Detect injected browser wallet
+  // Detect injected browser wallets (EIP-6963, then window.ethereum)
   useEffect(() => {
-    const w = detectInjectedWallet();
-    setHasInjected(w.detected);
-    setInjectedName(w.detected ? w.name : 'MetaMask / Browser extension');
-    setInjectedId(w.id);
+    const stop = subscribeInjectedWallets((list) => {
+      setInjectedWallets(list);
+      setHasInjected(list.length > 0);
+      const preferred = list.find((w) => w.id === 'metamask') || list[0];
+      setInjectedName(preferred?.name || 'MetaMask / Browser extension');
+      setInjectedId(preferred?.id || 'metamask');
+    });
+    return stop;
   }, [isModalOpen]);
 
   // Close on Escape
@@ -63,16 +70,17 @@ export default function WalletModal() {
     return () => window.removeEventListener('keydown', onKey);
   }, [isModalOpen, closeModal]);
 
-  const handleConnectInjected = async () => {
+  const handleConnectInjected = async (wallet) => {
     setLocalError('');
-    setActiveRelay(injectedName);
+    setActiveRelay(wallet?.name || injectedName);
     try {
-      await connectBrowser();
+      await connectBrowser(wallet);
       finishConnect();
     } catch (err) {
+      if (err?.code === 'CONNECT_CANCELLED') return;
       console.error('Injected connect error:', err);
       const msg = err?.message || 'Connection failed';
-      if (!hasInjected || msg.includes('not detected') || msg.includes('not found')) {
+      if (!hasInjected || err?.code === 'NO_INJECTED' || msg.includes('not detected') || msg.includes('not found')) {
         setLocalError('No browser extension found. Use WalletConnect to scan with your mobile wallet app.');
       } else {
         setLocalError(msg);
@@ -220,6 +228,7 @@ export default function WalletModal() {
                     type="button"
                     className="link-btn"
                     onClick={() => {
+                      cancelConnect?.();
                       disconnect();
                       setActiveRelay('');
                     }}
@@ -239,21 +248,39 @@ export default function WalletModal() {
             )}
 
             <div className="stack-sm mt-16">
-              <button type="button" className="wallet-option" onClick={handleConnectInjected} disabled={!!activeRelay}>
-                <span className="icon-tile brand">
-                  <WalletLogo id={injectedId} size={48} />
-                </span>
-                <span className="grow">
-                  <span className="title">
-                    {hasInjected ? injectedName : 'MetaMask / Browser extension'}
-                    {hasInjected && <Badge tone="green">Detected</Badge>}
+              {injectedWallets.length === 0 ? (
+                <div className="wallet-option" role="status">
+                  <span className="icon-tile brand">
+                    <WalletLogo id={injectedId} size={48} />
                   </span>
-                  <span className="sub">
-                    {hasInjected ? 'Use the wallet installed in this browser' : 'MetaMask, Rabby, Brave, Coinbase extension'}
+                  <span className="grow">
+                    <span className="title">No browser wallet installed</span>
+                    <span className="sub">Install MetaMask, Rabby, or another extension, or scan with WalletConnect below.</span>
                   </span>
-                </span>
-                {activeRelay === injectedName ? <span className="spinner" /> : <Icon name="arrow" />}
-              </button>
+                </div>
+              ) : injectedWallets.map((wallet) => (
+                <button
+                  type="button"
+                  className="wallet-option"
+                  key={wallet.rdns || wallet.uuid || wallet.id}
+                  onClick={() => handleConnectInjected(wallet)}
+                  disabled={!!activeRelay}
+                >
+                  <span className="icon-tile brand">
+                    {wallet.icon
+                      ? <img src={wallet.icon} alt="" width={48} height={48} />
+                      : <WalletLogo id={wallet.id} size={48} />}
+                  </span>
+                  <span className="grow">
+                    <span className="title">
+                      {wallet.name}
+                      <Badge tone="green">Detected</Badge>
+                    </span>
+                    <span className="sub">Use the wallet installed in this browser</span>
+                  </span>
+                  {activeRelay === wallet.name ? <span className="spinner" /> : <Icon name="arrow" />}
+                </button>
+              ))}
 
               <button type="button" className="wallet-option" onClick={handleConnectWalletConnect} disabled={!!activeRelay}>
                 <span className="icon-tile brand">

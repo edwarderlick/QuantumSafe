@@ -1,11 +1,12 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { motion, useInView, useScroll, useTransform, useSpring, AnimatePresence } from 'framer-motion';
 import Layout from '../components/Layout';
 import { Button, Icon, Badge, WalletLogoRow, LiveNet, FaucetLink } from '../components/ui';
 import { useWallet, GAS_ESTIMATES } from '../context/WalletContext';
 import { AnimatedNumber, EASE, Reveal, WordReveal, Skeleton } from '../motion';
 import { EdgeField, PointerGlow } from '../components/Atmosphere';
+import { goToWalletApp } from '../utils/navigation';
 
 const QuantumHero = lazy(() => import('../three/QuantumHero'));
 
@@ -112,8 +113,7 @@ const HeroVisual = React.memo(function HeroVisual() {
 });
 
 function Hero({ telemetry }) {
-  const navigate = useNavigate();
-  const { isConnected, openModal } = useWallet();
+  const { isConnected } = useWallet();
   const heroRef = useRef(null);
 
   useEffect(() => {
@@ -141,9 +141,9 @@ function Hero({ telemetry }) {
               <span className="live-pill" id="telemetry-ticker-stream">
                 <span className={telemetry.online === false ? 'dot red' : 'live-dot'} />
                 {telemetry.online === false ? (
-                  <span>QMS Testnet · 19480 · Base &amp; Arb coming soon</span>
+                  <span>QMS Testnet · 19480</span>
                 ) : (
-                  <span>QMS Testnet live · Base &amp; Arb coming soon</span>
+                  <span>QMS Testnet live</span>
                 )}
               </span>
             </motion.div>
@@ -157,19 +157,19 @@ function Hero({ telemetry }) {
               </span>
             </h1>
             <motion.p className="lead" style={{ marginTop: 24 }} initial={{ y: 10 }} animate={{ y: 0 }} transition={{ duration: 0.6, ease: EASE, delay: 0.08 }}>
-              Connect your wallet, create your QuantumSafe account, and choose your protection. Send and receive on QMS Testnet today. Base Sepolia and Arbitrum Sepolia are coming soon.
+              Connect your wallet, create your QuantumSafe account, add funds, then send or swap on QMS Testnet. Base Sepolia and Arbitrum Sepolia are coming soon.
             </motion.p>
 
             <motion.div className="hero2-actions" initial={{ y: 10 }} animate={{ y: 0 }} transition={{ duration: 0.5, ease: EASE, delay: 0.04 }}>
-              <Button size="lg" arrow onClick={() => navigate('/create-account')}>
+              <Button size="lg" arrow onClick={() => goToWalletApp('/create-account')}>
                 Create account
               </Button>
               {isConnected ? (
-                <Button size="lg" variant="outline" arrow onClick={() => navigate('/dashboard')}>
+                <Button size="lg" variant="outline" arrow onClick={() => goToWalletApp('/dashboard')}>
                   Open dashboard
                 </Button>
               ) : (
-                <Button size="lg" variant="outline" arrow id="heroConnectBtn" onClick={openModal}>
+                <Button size="lg" variant="outline" arrow id="heroConnectBtn" onClick={() => goToWalletApp('/connect-wallet')}>
                   Connect wallet
                 </Button>
               )}
@@ -480,16 +480,15 @@ function HashChain() {
 
 /* ---------- how it works: editorial rail, not three identical cards ---------- */
 function Steps() {
-  const navigate = useNavigate();
-  const { openModal, guardPath } = useWallet();
+  const { guardPath } = useWallet();
   const ref = useRef(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.85', 'end 0.6'] });
   const scaleY = useSpring(scrollYProgress, { stiffness: 120, damping: 26 });
   const steps = [
-    { n: '01', t: 'Plug in the wallet you already have', d: 'MetaMask, Rabby, WalletConnect. That wallet deploys the account and later submits UserOps. No new seed phrase.', cta: 'Connect', go: () => openModal(), logos: true },
-    { n: '02', t: 'Create your smart account', d: 'One ERC-4337 account on QMS Testnet (19480). Base Sepolia and Arbitrum Sepolia are coming soon. The factory deploys with ECDSA so the address stays fixed.', cta: 'Create account', go: () => navigate('/create-account') },
-    { n: '03', t: 'Turn on Winternitz OTS', d: 'Set a passphrase, save one encrypted backup, then sign one UserOp. Your address stays the same.', cta: 'Turn on Winternitz OTS', go: () => navigate(guardPath('/validator-switch')) },
-    { n: '04', t: 'Send. One key, one signature.', d: 'The one-time Winternitz OTS key is used locally. EntryPoint posts the user operation. Address does not change.', cta: 'Send', go: () => navigate(guardPath('/send-transfer')) },
+    { n: '01', t: 'Plug in the wallet you already have', d: 'MetaMask, Rabby, WalletConnect. That wallet deploys the account and later submits UserOps. No new seed phrase.', cta: 'Connect', go: () => goToWalletApp('/connect-wallet'), logos: true },
+    { n: '02', t: 'Create your smart account', d: 'One ERC-4337 account on QMS Testnet (19480). Base Sepolia and Arbitrum Sepolia are coming soon. The factory deploys with ECDSA so the address stays fixed.', cta: 'Create account', go: () => goToWalletApp('/create-account') },
+    { n: '03', t: 'Turn on Winternitz OTS', d: 'Set a passphrase, save one encrypted backup, then sign one UserOp. Your address stays the same.', cta: 'Turn on Winternitz OTS', go: () => goToWalletApp(guardPath('/validator-switch')) },
+    { n: '04', t: 'Send. One key, one signature.', d: 'The one-time Winternitz OTS key is used locally. EntryPoint posts the user operation. Address does not change.', cta: 'Send', go: () => goToWalletApp(guardPath('/send-transfer')) },
   ];
   return (
     <section className="section band band-pink" id="how">
@@ -553,7 +552,6 @@ function BigStats({ telemetry }) {
 
 /* ---------- manifesto bento — not four icon cards ---------- */
 function Features() {
-  const navigate = useNavigate();
   return (
     <section className="section band band-mint" style={{ paddingTop: 28 }}>
       <div className="container container-wide">
@@ -562,7 +560,7 @@ function Features() {
             <span className="eyebrow" style={{ color: '#ff7fcb' }}>The address does not move</span>
             <h2>16 one-time keys. Then a new batch. Same account.</h2>
             <p>Winternitz OTS keys are spent once. Reseed from Settings when you have a few left. The smart-account address on the selected chain stays put.</p>
-            <button type="button" className="link-btn" onClick={() => navigate('/settings')}>Keys &amp; batches →</button>
+            <button type="button" className="link-btn" onClick={() => goToWalletApp('/settings')}>Keys &amp; batches →</button>
           </Reveal>
           <Reveal delay={0.08} className="bento-tile pink">
             <span className="eyebrow">Owner</span>
@@ -582,7 +580,6 @@ function Features() {
 }
 
 export default function LandingPage() {
-  const navigate = useNavigate();
   const { hash } = useLocation();
   const telemetry = useTelemetry();
   const ecdsa = GAS_ESTIMATES.ecdsa;
@@ -672,10 +669,10 @@ export default function LandingPage() {
               <h2 className="mt-8">Try it on testnet.</h2>
               <p>About a minute. No real funds.</p>
               <div className="hero-actions">
-                <Button size="lg" arrow onClick={() => navigate('/create-account')}>
+                <Button size="lg" arrow onClick={() => goToWalletApp('/create-account')}>
                   Create account
                 </Button>
-                <Button size="lg" variant="secondary" onClick={() => navigate('/dashboard')}>
+                <Button size="lg" variant="secondary" onClick={() => goToWalletApp('/dashboard')}>
                   Dashboard
                 </Button>
               </div>

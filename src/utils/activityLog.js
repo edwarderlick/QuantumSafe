@@ -111,14 +111,12 @@ export function saveActivity(owner, account, chainId, items) {
 
 export function mergeActivity(existing, incoming) {
   const byId = new Map();
-  for (const item of existing || []) {
+  const mergeId = item => item.type === 'deploy' && item.txHash
+    ? ['deploy', norm(item.txHash)].join(':')
+    : item.userOpHash ? itemId(item) : item.id || itemId(item);
+  for (const item of [...(existing || []), ...(incoming || [])]) {
     if (!item) continue;
-    const id = item.userOpHash ? itemId(item) : item.id || itemId(item);
-    byId.set(id, { ...item, id });
-  }
-  for (const item of incoming || []) {
-    if (!item) continue;
-    const id = item.userOpHash ? itemId(item) : item.id || itemId(item);
+    const id = mergeId(item);
     const prev = byId.get(id) || {};
     const localWins = prev.source === 'local' || item.source !== 'local';
     const preferred = item.source === 'local' ? item : localWins && prev.source === 'local' ? prev : item;
@@ -129,6 +127,13 @@ export function mergeActivity(existing, incoming) {
       id,
       type: preferred.type && preferred.type !== 'userop' ? preferred.type : other.type || preferred.type || 'userop',
       amount: preferred.amount || other.amount,
+      amountOut: preferred.amountOutExact ? preferred.amountOut : other.amountOutExact ? other.amountOut : preferred.amountOut || other.amountOut,
+      amountOutMin: preferred.amountOutMin || other.amountOutMin,
+      amountOutExact: preferred.amountOutExact || other.amountOutExact || undefined,
+      symbolOut: preferred.symbolOut || other.symbolOut,
+      from: preferred.from || other.from,
+      outputToken: preferred.outputToken || other.outputToken,
+      nativeOut: preferred.nativeOut || other.nativeOut || undefined,
       to: preferred.to || other.to,
       symbol: preferred.symbol || other.symbol,
       tokenAddress: preferred.tokenAddress || other.tokenAddress,

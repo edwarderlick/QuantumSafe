@@ -3,17 +3,17 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { formatUnits } from 'viem';
 import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
-import { ActionReadyBanner, Alert, Badge, Button, Icon, PageHead, WotsBurnNote } from '../components/ui';
-import SwapTokenPicker from '../components/SwapTokenPicker';
+import { ActionReadyBanner, Alert, WotsBurnNote } from '../components/ui';
 import TransactionTokenFlow from '../components/TransactionTokenFlow';
 import ActionTxModal from '../components/ActionTxModal';
-import ConfirmDialog from '../components/ConfirmDialog';
+import PremiumSwapReview from '../components/PremiumSwapReview';
+import PrototypeSwapPanel from '../components/PrototypeSwapPanel';
 import PendingUserOpBanner from '../components/PendingUserOpBanner';
 import { getPublicClient } from '../contracts/accountService';
 import { fetchCustomTokenBalances, gasReserveWei, listWalletTokens, parseTokenAmount } from '../utils/tokens';
 import { QWAP, QWAP_APPROVAL_ABI, isQwapSupportedChain, quoteQwapSwap, buildQwapSwapCalls, qwapToken } from '../utils/qwap';
 import { mustCreateFirst } from '../utils/walletGates';
-import { usesWots, validatorLabel } from '../utils/hybridValidator';
+import { usesWots } from '../utils/hybridValidator';
 import { isCanceledByUser } from '../utils/userErrors';
 import { useTxStages } from '../motion';
 
@@ -93,38 +93,10 @@ export default function SwapPage() {
   const outputAmount = quote && output ? formatUnits(quote.amountOutWei, output.decimals) : '—';
   const minimum = quote && output ? `${formatUnits(quote.amountOutMin, output.decimals)} ${output.symbol}` : '—';
   const title = quote?.mode === 'wrap' ? 'Wrap QMS' : quote?.mode === 'unwrap' ? 'Unwrap WQMS' : 'Review swap';
-  return <Layout><div className="page swap-page"><div className="container swap-container">
-    <PageHead eyebrow="YOUR WALLET, MORE POSSIBILITIES" title="Swap" right={<span className="swap-network"><span className="swap-live-dot" />QMS Testnet</span>} /><ActionReadyBanner /><PendingUserOpBanner /><WotsBurnNote showMessages={false} />
-    {!supported && <Alert tone="info">Swaps are available on QMS Testnet only.</Alert>}
-    <section className="card swap-card">
-      <div className="swap-card-heading"><div><h2>A fresh pair. A simple swap.</h2><p>Trade tokens or wrap QMS, all from your wallet.</p></div><Badge tone="violet"><Icon name="shield" size={14} />{validatorLabel(activeValidator)}</Badge></div>
-      <div className="swap-pair">
-        <div className="swap-asset swap-asset-pay">
-          <div className="swap-asset-top"><label htmlFor="swap-from">You pay</label><span className="swap-asset-caption">From your wallet</span></div>
-          <div className="swap-asset-main"><input className="swap-amount" aria-label="Swap amount" inputMode="decimal" value={amount} placeholder="0.00" disabled={busy} onChange={(event) => setAmount(event.target.value)} /><SwapTokenPicker id="swap-from" label="You pay" token={input} assets={assets} disabled={busy} onChange={setFrom} /></div>
-          <div className="swap-asset-bottom"><span className="swap-balance" title={input ? formatUnits(balance, input.decimals) : ''}>Balance: {input ? formatUnits(balance, input.decimals) : '—'} {input?.symbol}</span><button type="button" className="swap-max" disabled={!input || busy || balancesLoading} onClick={() => setAmount(formatUnits(max, input.decimals))}>Max</button></div>
-        </div>
-        <button type="button" className="swap-flip" disabled={busy} aria-label="Flip swap direction" onClick={() => { setFrom(to); setTo(from); setAmount(''); }}><Icon name="swap" size={22} /></button>
-        <div className={'swap-asset swap-asset-receive' + (quoting ? ' is-quoting' : '')}>
-          <div className="swap-asset-top"><label htmlFor="swap-to">You receive</label><span className="swap-asset-caption">Estimated amount</span></div>
-          <div className="swap-asset-main"><output className="swap-output" aria-live="polite" title={quote ? outputAmount : undefined}>{quoting ? <span className="swap-quote-loading">Quoting<span>…</span></span> : quote ? outputAmount : '0.00'}</output><SwapTokenPicker id="swap-to" label="You receive" token={output} assets={assets} disabled={busy} onChange={setTo} /></div>
-          <div className="swap-asset-bottom"><span className="swap-balance" title={output ? formatUnits(output.balance ?? 0n, output.decimals) : ''}>Balance: {output ? formatUnits(output.balance ?? 0n, output.decimals) : '—'} {output?.symbol}</span><span className="swap-receive-label"><Icon name="wallet" size={14} />Your wallet</span></div>
-        </div>
-      </div>
-      <div className="swap-preferences">
-        <fieldset className="swap-slippage"><legend>Slippage tolerance</legend><div className="swap-slippage-options">{[['50', '0.5%'], ['100', '1%'], ['200', '2%'], ['custom', 'Custom']].map(([value, label]) => <button type="button" aria-pressed={slippage === value} key={value} onClick={() => setSlippage(value)} disabled={busy}>{label}</button>)}</div>{slippage === 'custom' && <label className="swap-custom-slippage">Custom % (0.1–10)<input className="input" type="number" min="0.1" max="10" step="0.1" value={customSlippage} disabled={busy} onChange={(event) => setCustomSlippage(event.target.value)} /></label>}</fieldset>
-        <button type="button" className="swap-refresh" onClick={() => setTick((value) => value + 1)} disabled={quoting || busy}><Icon name="refresh" size={15} />Refresh quote</button>
-      </div>
-      {quote && <div className="swap-quote-summary">
-        <div><span>Minimum received</span><strong>{minimum}</strong></div>
-        <details className="swap-quote-details"><summary>Swap details<Icon name="chevron" size={14} /></summary><div className="swap-quote-expanded"><p><span>Rate</span><strong>{Number.isFinite(quote.rate) ? `1 ${input.symbol} ≈ ${quote.rate.toPrecision(6)} ${output.symbol}` : '—'}</strong></p><p><span>Route</span><strong>{quote.mode === 'swap' ? quote.path.map((address) => qwapToken(address, tokens).symbol).join(' → ') : `${input.symbol} → ${output.symbol}`}</strong></p><p><span>Rough price impact</span><strong>{quote.priceImpact == null ? 'Unavailable' : `${quote.priceImpact.toFixed(2)}%`}</strong></p></div></details>
-      </div>}
-      <div className="swap-signing-note"><Icon name="lock" size={15} /><span>{quote?.mode === 'wrap' || quote?.mode === 'unwrap' ? '1:1 Wrap / Unwrap · 0% fee' : quote && from !== 'native' && quote.allowance < amountWei ? 'Atomic approve + swap · 1 signature via QWAP Router' : '1 signature via QWAP Router'}{usesWots(activeValidator) ? ' · Uses 1 PQ leaf' : ''}</span></div>
-      {(quoteError || (amount && validation)) && <Alert tone="warn">{quoteError || validation}</Alert>}
-      <Button block size="lg" arrow className="swap-submit" disabled={!ready} onClick={() => setConfirmation({ scope, quote, from, to, inputSymbol: input.symbol, outputSymbol: output.symbol, minimum })}>{title}</Button>
-      <footer className="swap-attribution"><span>Powered by <strong>QWAP</strong> · QMS Testnet</span><a className="link-btn" href="https://testnet.qwap.xyz/explore/pools" target="_blank" rel="noreferrer">Provide liquidity on QWAP <Icon name="external" size={13} /></a></footer>
-    </section>
-    <ConfirmDialog open={!!confirmation} id="swap-confirm" title={title} summary={confirmation ? `Pay ${formatUnits(confirmation.quote.amountInWei, input?.decimals ?? 18)} ${confirmation.inputSymbol}. Minimum received: ${confirmation.minimum}.` : ''} note="All calls execute atomically. If an approval is needed, it is for this exact input amount. Network fees still apply." confirmLabel="Confirm swap" onConfirm={run} onCancel={() => setConfirmation(null)} />
+  return <Layout>
+    <PendingUserOpBanner />{!supported && <div className="proto-notice warn"><div className="proto-notice-copy"><b>Swaps are available on QMS Testnet only</b><span>Switch to QMS Testnet to trade on QWAP.</span></div></div>}
+    <PrototypeSwapPanel wallet={wallet} assets={assets} input={input} output={output} from={from} to={to} amount={amount} amountWei={amountWei} max={max} quote={quote} quoting={quoting} quoteError={quoteError} validation={validation} ready={ready} busy={busy} balancesLoading={balancesLoading} blockedKeys={blockedKeys} slippage={slippage} customSlippage={customSlippage} setCustomSlippage={setCustomSlippage} setSlippage={setSlippage} onFrom={setFrom} onTo={setTo} onAmount={setAmount} onFlip={() => { setFrom(to); setTo(from); setAmount(''); }} onRefresh={() => setTick(value => value + 1)} onReview={() => setConfirmation({ scope, quote, from, to, inputSymbol: input.symbol, outputSymbol: output.symbol, minimum })} title={title} />
+    <PremiumSwapReview open={!!confirmation} wallet={wallet} saved={confirmation} input={input} output={output} title={title} onConfirm={run} onCancel={() => setConfirmation(null)} />
     <ActionTxModal open={modal.open} id="swap-transaction" status={modal.status} stage={stage} error={modal.error} onClose={() => setModal({ open: false, status: 'idle' })} pendingTitle="Confirming your swap" successTitle={modal.result?.activity?.title || 'Swap confirmed'} successVisual={<TransactionTokenFlow tokens={modal.tokens} direction />} txHash={modal.result?.txHash} userOpHash={modal.result?.userOpHash} steps={[{ label: 'Primary signature', sub: 'One signature for all calls' }, { label: 'Submitting', sub: 'Sending to QMS Testnet' }, { label: 'Confirming', sub: 'Waiting for the receipt' }]} />
-  </div></div></Layout>;
+  </Layout>;
 }

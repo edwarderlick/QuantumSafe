@@ -16,6 +16,7 @@ import {
   readPlaintextSeed,
   writeBatchMeta,
 } from './seedStore.js';
+import { protocolParameters } from '../utils/v3Protocol.js';
 import { getSessionSeed, setSessionSeed } from './seedSession.js';
 
 export const DIGIT_COUNT = 67;
@@ -74,20 +75,31 @@ function peekMerkleRoot(id, batchNumber, chainId) {
   if (meta?.merkleRoot) return meta.merkleRoot;
   const seed = readExistingWotsSeed(id, batchNumber, chainId);
   if (!seed) return null;
-  return buildBatchFromSeed(seed, id, batchNumber).merkleRoot;
+  return buildBatchFromSeed(seed, id, batchNumber, meta?.protocolVersion ?? 2).merkleRoot;
 }
 
 /** Cached Merkle proofs are only safe when they were built from this unlocked seed. */
 export function cachedTreeMatchesSeed(data, seed) {
   if (!data || !seed) return false;
-  if (!Array.isArray(data.otsRoots) || data.otsRoots.length !== MAX_KEYS) return false;
-  if (!Array.isArray(data.l1) || data.l1.length !== 8) return false;
-  if (!Array.isArray(data.l2) || data.l2.length !== 4) return false;
-  if (!Array.isArray(data.l3) || data.l3.length !== 2) return false;
+  if (!Array.isArray(data.otsRoots) || data.otsRoots.length !== protocolParameters(data.protocolVersion ?? 2).keyCount) return false;
+  if (!Array.isArray(data.l1) || data.l1.length !== data.otsRoots.length / 2) return false;
+  if (!Array.isArray(data.l2) || data.l2.length !== data.otsRoots.length / 4) return false;
+  if (!Array.isArray(data.l3) || data.l3.length !== data.otsRoots.length / 8) return false;
   if (!data.merkleRoot) return false;
   try {
+    if (Number(data.protocolVersion) === 3) {
+      if (!Array.isArray(data.layers) || data.layers.length !== 7 || data.layers[0].length !== 64 || data.layers[6].length !== 1) return false;
+      let layer=data.otsRoots;
+      if (layer.some((v,i)=>v!==data.layers[0][i])) return false;
+      for (let depth=1;depth<7;depth++) {
+        const next=Array.from({length:layer.length/2},(_,i)=>keccak256(concat([layer[i*2],layer[i*2+1]])));
+        if (next.some((v,i)=>v!==data.layers[depth]?.[i])) return false;
+        layer=next;
+      }
+      if (layer[0]!==data.merkleRoot) return false;
+    }
     return (
-      String(computeOtsPkLeaf(seed, 0)).toLowerCase() === String(data.otsRoots[0]).toLowerCase()
+      String(computeOtsPkLeaf(seed, 0, data.protocolVersion ?? 2, data.publicSeed)).toLowerCase() === String(data.otsRoots[0]).toLowerCase()
     );
   } catch {
     return false;
@@ -97,7 +109,7 @@ export function cachedTreeMatchesSeed(data, seed) {
 function rootFromUnlockedSeed(id, batchNumber, chainId, seed) {
   const meta = readBatchMeta(id, batchNumber, chainId);
   if (cachedTreeMatchesSeed(meta, seed)) return meta.merkleRoot;
-  return buildBatchFromSeed(seed, id, batchNumber).merkleRoot;
+  return buildBatchFromSeed(seed, id, batchNumber, meta?.protocolVersion ?? 2).merkleRoot;
 }
 
 /**
@@ -129,11 +141,11 @@ export function findWotsBatchForRoot(
 /**
  * Derives tree seed: keccak256(abi.encodePacked("tree_seed", accountSeed, leafIndex, digitIndex))
  */
-export function getTreeSeed(accountSeed, leafIndex, digitIndex) {
+export function getTreeSeed(accountSeed, leafIndex, digitIndex, protocolVersion = 2) {
   return keccak256(
     encodePacked(
       ['string', 'bytes32', 'uint256', 'uint256'],
-      ['tree_seed', accountSeed, BigInt(leafIndex), BigInt(digitIndex)]
+      [Number(protocolVersion) === 3 ? 'QUANTUMSAFE_WOTS_SECRET_V3' : 'tree_seed', accountSeed, BigInt(leafIndex), BigInt(digitIndex)]
     )
   );
 }
@@ -166,73 +178,44 @@ export function computeDigits(messageHashHex) {
 /**
  * Computes a single OTS public key leaf (hash of all 67 chain ends).
  */
-export function computeOtsPkLeaf(accountSeed, leafIndex) {
+export function computeOtsPkLeaf(accountSeed, leafIndex, protocolVersion = 2, publicSeed = null) {
   const chainEnds = [];
   for (let i = 0; i < DIGIT_COUNT; i++) {
-    let cur = getTreeSeed(accountSeed, leafIndex, i);
+    let cur = getTreeSeed(accountSeed, leafIndex, i, protocolVersion);
     const digitByte = new Uint8Array([i]);
     for (let s = 0; s < 15; s++) {
-      cur = keccak256(concat([hexToBytes(cur), digitByte]));
+      cur = Number(protocolVersion) === 3 ? saltedWotsChain(cur, publicSeed, leafIndex, i, s, 1) : keccak256(concat([hexToBytes(cur), digitByte]));
     }
     chainEnds.push(cur);
   }
   return keccak256(
-    encodeAbiParameters([{ type: 'bytes32[67]' }], [chainEnds])
+    Number(protocolVersion) === 3 ? encodeAbiParameters([{type:'bytes32'},{type:'uint256'},{type:'bytes32[67]'}],[publicSeed,BigInt(leafIndex),chainEnds]) : encodeAbiParameters([{ type: 'bytes32[67]' }], [chainEnds])
   );
 }
 
-export function buildBatchFromSeed(accountSeed, accountAddress, batchNumber = 1) {
-  const otsRoots = [];
-  for (let k = 0; k < MAX_KEYS; k++) {
-    otsRoots.push(computeOtsPkLeaf(accountSeed, k));
-  }
-
-  // Level 1: 8 nodes
-  const l1 = [];
-  for (let i = 0; i < 8; i++) {
-    l1.push(keccak256(concat([hexToBytes(otsRoots[i * 2]), hexToBytes(otsRoots[i * 2 + 1])])));
-  }
-
-  // Level 2: 4 nodes
-  const l2 = [];
-  for (let i = 0; i < 4; i++) {
-    l2.push(keccak256(concat([hexToBytes(l1[i * 2]), hexToBytes(l1[i * 2 + 1])])));
-  }
-
-  // Level 3: 2 nodes
-  const l3 = [];
-  for (let i = 0; i < 2; i++) {
-    l3.push(keccak256(concat([hexToBytes(l2[i * 2]), hexToBytes(l2[i * 2 + 1])])));
-  }
-
-  // Merkle Root
-  const merkleRoot = keccak256(concat([hexToBytes(l3[0]), hexToBytes(l3[1])]));
-
-  return {
-    accountAddress,
-    batchNumber,
-    accountSeed,
-    otsRoots,
-    l1,
-    l2,
-    l3,
-    merkleRoot,
-  };
+export function buildBatchFromSeed(accountSeed, accountAddress, batchNumber = 1, protocolVersion = 2) {
+  const {keyCount, depth} = protocolParameters(protocolVersion);
+  const publicSeed = Number(protocolVersion) === 3 ? keccak256(encodeAbiParameters([{type:'string'},{type:'bytes32'}],['QUANTUMSAFE_WOTS_PUBLIC_SEED_V3',accountSeed])) : null;
+  const otsRoots = Array.from({length:keyCount}, (_,i) => computeOtsPkLeaf(accountSeed,i,protocolVersion,publicSeed));
+  const layers = [otsRoots];
+  while (layers.at(-1).length > 1) { const prev=layers.at(-1); layers.push(Array.from({length:prev.length/2},(_,i)=>keccak256(concat([prev[i*2],prev[i*2+1]])))); }
+  return { accountAddress,batchNumber,accountSeed,protocolVersion:Number(protocolVersion),publicSeed,keyCount,depth,otsRoots,layers,l1:layers[1],l2:layers[2],l3:layers[3],merkleRoot:layers.at(-1)[0] };
 }
 
 /**
  * Generates the full 16-leaf Merkle Tree batch for Winternitz OTS.
  * Uses the unlocked (or leftover plaintext) seed. Never writes a plain-text seed.
  */
-export function generatePQKeyBatch(accountAddress, batchNumber = 1, chainId = QMS_CHAIN_ID) {
+export function generatePQKeyBatch(accountAddress, batchNumber = 1, chainId = QMS_CHAIN_ID, protocolVersion = 2) {
   const accountSeed = requireSessionSeed(accountAddress, batchNumber, chainId);
-  const batch = buildBatchFromSeed(accountSeed, accountAddress, batchNumber);
+  const batch = buildBatchFromSeed(accountSeed, accountAddress, batchNumber, protocolVersion);
   try {
     const prev = readBatchMeta(accountAddress, batchNumber, chainId) || {};
     writeBatchMeta(accountAddress, batchNumber, chainId, {
       ...prev,
       accountAddress,
       batchNumber,
+      protocolVersion: batch.protocolVersion, publicSeed: batch.publicSeed, keyCount: batch.keyCount, depth: batch.depth, layers: batch.layers,
       merkleRoot: batch.merkleRoot,
       otsRoots: batch.otsRoots,
       l1: batch.l1,
@@ -249,23 +232,30 @@ export function generatePQKeyBatch(accountAddress, batchNumber = 1, chainId = QM
  * Retrieves cached batch or generates a new one from the unlocked seed.
  * Never signs with cached otsRoots/proofs that belong to a different seed.
  */
-export function getStoredBatch(accountAddress, batchNumber = 1, chainId = QMS_CHAIN_ID) {
+export function getStoredBatch(accountAddress, batchNumber = 1, chainId = QMS_CHAIN_ID, protocolVersion) {
   const seed = requireSessionSeed(accountAddress, batchNumber, chainId);
+  const meta=readBatchMeta(accountAddress,batchNumber,chainId);
+  if (protocolVersion != null && Number(meta?.protocolVersion ?? 2) !== Number(protocolVersion)) throw new Error('The saved key batch belongs to another account generation.');
   try {
     const data = readBatchMeta(accountAddress, batchNumber, chainId);
+    if (protocolVersion != null && data?.protocolVersion && Number(data.protocolVersion) !== Number(protocolVersion)) throw new Error('The saved key batch belongs to another account generation.');
     if (cachedTreeMatchesSeed(data, seed)) {
       return { ...data, accountSeed: seed, accountAddress, batchNumber };
     }
   } catch (e) {
     console.warn('Error reading stored batch:', e);
   }
-  return generatePQKeyBatch(accountAddress, batchNumber, chainId);
+  return generatePQKeyBatch(accountAddress, batchNumber, chainId, protocolVersion ?? readBatchMeta(accountAddress,batchNumber,chainId)?.protocolVersion ?? 2);
 }
 
 /**
  * Returns the 4 Merkle sibling proofs for a specific leaf index.
  */
 export function getMerkleProof(batch, leafIndex) {
+  if (batch.layers) {
+    if (!Number.isInteger(leafIndex) || leafIndex < 0 || leafIndex >= batch.otsRoots.length) throw new Error('Invalid one-time key index.');
+    return batch.layers.slice(0,-1).map((layer,i) => layer[(leafIndex >> i)^1]);
+  }
   const { otsRoots, l1, l2, l3 } = batch;
   return [
     otsRoots[leafIndex ^ 1],
@@ -304,15 +294,22 @@ export function signWotsUserOp(
 ) {
   const digest = bindRotationDigest(messageHash, nextKeyCommitment);
   const batch = getStoredBatch(accountAddress, batchNumber, chainId);
+  return signWotsBatchDigest(batch,leafIndex,digest,nextKeyCommitment);
+}
+
+export function signWotsBatchDigest(batch, leafIndex, digest, nextKeyCommitment) {
+  const protocolVersion = batch.protocolVersion ?? 2;
+  const publicSeed = batch.publicSeed;
+  if (!Number.isInteger(leafIndex) || leafIndex < 0 || leafIndex >= batch.otsRoots.length) throw new Error('Invalid one-time key index.');
   const digits = computeDigits(digest);
   const sigLeaves = [];
 
   for (let i = 0; i < DIGIT_COUNT; i++) {
-    let cur = getTreeSeed(batch.accountSeed, leafIndex, i);
+    let cur = getTreeSeed(batch.accountSeed, leafIndex, i, protocolVersion);
     const steps = digits[i];
     const digitByte = new Uint8Array([i]);
     for (let s = 0; s < steps; s++) {
-      cur = keccak256(concat([hexToBytes(cur), digitByte]));
+      cur = Number(protocolVersion) === 3 ? saltedWotsChain(cur, publicSeed, leafIndex, i, s, 1) : keccak256(concat([hexToBytes(cur), digitByte]));
     }
     sigLeaves.push(cur);
   }
@@ -324,6 +321,7 @@ export function signWotsUserOp(
 
   const allParts = [
     hexToBytes(leafIndexHex),
+    ...(Number(protocolVersion) === 3 ? [hexToBytes(publicSeed)] : []),
     ...sigLeaves.map(hexToBytes),
     ...proof.map(hexToBytes),
   ];
@@ -334,3 +332,17 @@ export function signWotsUserOp(
   return toHex(concat(allParts));
 }
 
+
+/** Addressed, independently masked Keccak W-OTS+ chains used by the deployed v3 validators. */
+export function saltedWotsChain(input, publicSeed, leafIndex, chainIndex, start, count) {
+  if (![leafIndex,chainIndex,start,count].every(Number.isInteger) || leafIndex < 0 || leafIndex >= 64 || chainIndex < 0 || chainIndex >= 67 || start < 0 || count < 0 || start + count > 15) throw new Error('Invalid W-OTS+ chain address.');
+  if (!/^0x[0-9a-f]{64}$/i.test(publicSeed || '') || /^0x0+$/.test(publicSeed)) throw new Error('Invalid W-OTS+ public seed.');
+  let value = input;
+  for (let step=start;step<start+count;step++) {
+    const address=(BigInt(leafIndex)<<96n)|(BigInt(chainIndex)<<64n)|(BigInt(step)<<32n);
+    const prf = mask => keccak256(encodeAbiParameters([{type:'uint256'},{type:'bytes32'},{type:'bytes32'}],[3n,publicSeed,toHex(address|BigInt(mask),{size:32})]));
+    const key=prf(0), mask=prf(1);
+    value=keccak256(encodeAbiParameters([{type:'uint256'},{type:'bytes32'},{type:'bytes32'}],[0n,key,toHex(BigInt(value)^BigInt(mask),{size:32})]));
+  }
+  return value;
+}

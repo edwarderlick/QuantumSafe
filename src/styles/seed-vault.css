@@ -1,0 +1,62 @@
+/* Compact provider dialogs. Actions never belong to the scrolling field area. */
+.modal-backdrop.qs-vault-backdrop{padding:16px;align-items:center}
+.modal-backdrop .modal.qs-vault-dialog{width:min(680px,100%);max-width:680px;max-height:calc(100dvh - 32px);padding:22px;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}
+.qs-vault-dialog .modal-head{flex:none;margin:0 0 18px;gap:12px}
+.qs-vault-dialog .modal-head h2{font-size:23px;line-height:1.18;margin:0}
+.qs-vault-grid{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:24px;min-height:0}
+.qs-vault-intro{min-width:0;font-size:13px;line-height:1.55;overflow:auto}
+.qs-vault-intro p{margin:0 0 14px}
+.qs-vault-intro .alert{font-size:12px;line-height:1.5;padding:12px}
+.qs-vault-form{display:flex;flex-direction:column;min-width:0;min-height:0;gap:12px;margin:0}
+.qs-vault-fields{display:flex;flex-direction:column;gap:10px;min-height:0;overflow-y:auto;overflow-x:hidden;padding:2px}
+.qs-vault-dialog .field{display:flex;flex-direction:column;gap:5px;margin:0;min-width:0}
+.qs-vault-dialog .input{height:40px;min-height:40px;font-size:13px;margin:0}
+.qs-vault-dialog .field-label{font-size:12px;line-height:1.3}
+.qs-vault-dialog .field-help{font-size:11px;line-height:1.35}
+.qs-vault-dialog .check-row{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.45}
+.qs-vault-dialog .check-row input{flex:none;width:16px;height:16px;margin-top:2px}
+.qs-vault-dialog .pass-forgot{font-size:12px;line-height:1.45}
+.qs-vault-dialog .pass-forgot-body p{margin:8px 0}
+.qs-vault-dialog .qs-vault-actions{display:flex;flex-wrap:nowrap;gap:8px;flex:none;margin:0;padding:0}
+.qs-vault-dialog .qs-vault-actions .btn{flex:1;min-width:0;height:40px;padding-inline:10px;font-size:12px}
+@media(max-width:639px){
+ .modal-backdrop.qs-vault-backdrop{padding:10px}
+ .modal-backdrop .modal.qs-vault-dialog{max-height:calc(100dvh - 20px);padding:18px;border-radius:22px}
+ .qs-vault-dialog .modal-head{margin-bottom:12px}
+ .qs-vault-dialog .modal-head h2{font-size:21px}
+ .qs-vault-grid{display:flex;flex-direction:column;gap:12px;min-height:0}
+ .qs-vault-intro{flex:none;overflow:visible;font-size:12px;line-height:1.45}
+ .qs-vault-intro p{margin-bottom:8px}
+ .qs-vault-intro .alert{padding:9px 11px}
+ .qs-vault-form{flex:1;min-height:0}
+ .qs-vault-fields{gap:8px}
+}
+
+/* Native color emoji with room for variation selectors and Windows glyph metrics. */
+.qs-vault-emoji{display:inline-grid;place-items:center;flex:none;width:34px;height:34px;min-width:34px;padding:0;border-radius:10px;background:color-mix(in srgb,#be8bd9 13%,transparent);font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;font-size:21px;font-weight:400;font-style:normal;line-height:1;letter-spacing:0;vertical-align:middle;overflow:visible;text-shadow:none}
+.qs-vault-emoji-warning{background:color-mix(in srgb,#e9b45e 15%,transparent)}.qs-vault-emoji-backup{background:color-mix(in srgb,#77a7d4 14%,transparent)}.qs-vault-emoji-success{background:color-mix(in srgb,#7ebd91 15%,transparent)}
+.qs-vault-heading{display:flex;align-items:center;gap:11px;min-width:0}.qs-vault-heading h2{min-width:0}
+.qs-vault-dialog .alert{align-items:flex-start;gap:10px}.qs-vault-dialog .alert>.qs-vault-emoji{margin:0;align-self:flex-start}.qs-vault-dialog .alert>.grow{min-width:0}
+.qs-vault-intro .alert{display:flex;align-items:flex-start;gap:10px}.qs-vault-dialog .alert-title{line-height:1.4;margin-bottom:4px}
+@media(max-width:639px){.qs-vault-heading{gap:9px}.qs-vault-heading .qs-vault-emoji{width:32px;height:32px;min-width:32px;font-size:20px}.qs-vault-dialog .alert{gap:9px}}
+
+/* Feedback slots keep typing and checkbox updates from stretching the dialog. */
+.qs-vault-form{gap:8px}.qs-vault-fields{gap:8px}
+.qs-vault-validation{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-height:29px;font-size:11px;line-height:1.35;color:var(--muted,#aaa69e)}
+.qs-validation-copy{display:flex;align-items:flex-start;gap:6px;min-width:0;flex:1}.qs-validation-copy>span:last-child{min-width:0}
+.qs-validation-count{flex:none;font-size:10px;line-height:1.6;font-variant-numeric:tabular-nums;white-space:nowrap}
+.qs-validation-glyph{font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;font-size:13px;line-height:1.25;flex:none;letter-spacing:0;vertical-align:middle}
+.qs-validation-warn,.qs-hint-warn{color:#e8b769}.qs-validation-success,.qs-hint-ready{color:#8dcc9d}
+[data-theme="light"] .qs-validation-warn,[data-theme="light"] .qs-hint-warn{color:#8b560d}
+[data-theme="light"] .qs-validation-success,[data-theme="light"] .qs-hint-ready{color:#286c3a}
+.qs-vault-dialog .qs-pass-warn .input{border-color:#d89b43;box-shadow:0 0 0 1px #d89b4326}.qs-vault-dialog .qs-pass-success .input{border-color:#6aaf7c}
+.qs-vault-dialog .qs-pass-warn .input:focus{outline-color:#d89b43}.qs-vault-dialog .qs-pass-success .input:focus{outline-color:#6aaf7c}
+.qs-vault-submit-hint{display:flex;align-items:center;gap:7px;flex:none;min-height:27px;margin:0;padding:5px 8px;border-radius:8px;background:color-mix(in srgb,#d89b43 6%,transparent);font-size:11px;line-height:1.4;box-sizing:border-box}
+.qs-vault-submit-hint.qs-hint-ready{background:color-mix(in srgb,#6aaf7c 6%,transparent)}
+.qs-vault-dialog .qs-vault-filename{overflow-wrap:anywhere;max-width:100%;font-size:10px}
+@media(min-width:640px){.qs-vault-dialog .modal-head{margin-bottom:14px}.qs-vault-dialog .qs-vault-fields{gap:7px}.qs-vault-dialog .qs-vault-grid{gap:20px}.qs-vault-dialog .field-help{font-size:10px}.qs-vault-dialog .qs-vault-validation{min-height:29px}}
+@media(max-width:639px){.qs-vault-validation{font-size:11px}.qs-vault-submit-hint{min-height:29px}.qs-vault-form{gap:7px}}
+
+.qs-vault-new-account{padding:0;margin:0;text-align:left;font:inherit;font-size:11px;line-height:1.4;color:var(--pink,#d93dae);background:none;border:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.qs-vault-new-account:disabled{opacity:.6;cursor:wait}.qs-vault-intro{align-self:start}.qs-vault-intro .alert:last-child{margin-bottom:0}.qs-vault-dialog .qs-vault-hint-field{margin-top:0}.qs-vault-dialog .qs-vault-validation:empty{display:none}
+
+.qs-vault-dialog .qs-vault-validation{min-height:0}.qs-vault-intro{height:auto}.qs-vault-intro .alert{margin-top:8px}.qs-vault-dialog .qs-vault-hint-field{padding-top:0}

@@ -177,12 +177,26 @@ export function lockWotsSession() {
   notify();
 }
 
-export function markBackupConfirmed(accountAddress, chainId) {
-  backupConfirmedKey = `${Number(chainId)}:${String(accountAddress).toLowerCase()}`;
+function backupAcknowledgementKey(account, chainId) {
+  return 'quantumsafe_backup_saved_v1_'+Number(chainId)+'_'+String(account).toLowerCase();
 }
-
+function backupVaultIdentity(ids, chainId) {
+  return JSON.stringify(listWotsBatches(ids, MAX_WOTS_BATCH, chainId).filter(b=>b.encrypted).map(b=>({
+    seedId:b.seedId.toLowerCase(), batch:b.batchNumber, enc:readEncryptedBlob(b.seedId,b.batchNumber,chainId),
+    conflict:readConflictEncryptedBlob(b.seedId,b.batchNumber,chainId), conflict2:readConflict2EncryptedBlob(b.seedId,b.batchNumber,chainId),
+  })).sort((a,b)=>a.seedId.localeCompare(b.seedId)||a.batch-b.batch));
+}
+export function markBackupConfirmed(accountAddress, chainId, candidateIds = []) {
+  backupConfirmedKey = Number(chainId)+':'+String(accountAddress).toLowerCase();
+  const ids=[...new Set([accountAddress,...candidateIds].filter(Boolean))];
+  try { localStorage.setItem(backupAcknowledgementKey(accountAddress,chainId),JSON.stringify({ids,vault:backupVaultIdentity(ids,chainId)})); } catch { /* An unavailable browser store cannot persist acknowledgement. */ }
+}
 export function hasBackupConfirmed(accountAddress, chainId) {
-  return backupConfirmedKey === `${Number(chainId)}:${String(accountAddress).toLowerCase()}`;
+  try {
+    const saved=JSON.parse(localStorage.getItem(backupAcknowledgementKey(accountAddress,chainId))||'null');
+    if(saved?.ids?.length && saved.vault && saved.vault!=='[]')return saved.vault===backupVaultIdentity(saved.ids,chainId);
+  } catch { /* Leave the backup gate closed if its identity cannot be checked. */ }
+  return false;
 }
 
 export async function unlockWotsSession({
@@ -399,6 +413,7 @@ export function buildWotsBackup({ account, candidateIds, chainId, maxBatch = MAX
       batches.push({
         seedId: item.seedId,
         batchNumber: item.batchNumber,
+        protocolVersion: meta?.protocolVersion ?? 2,
         merkleRoot: meta?.merkleRoot || item.merkleRoot || null,
         enc,
       });
@@ -523,10 +538,10 @@ function sameMerkleRoot(a, b) {
   return String(a).toLowerCase() === String(b).toLowerCase();
 }
 
-async function merkleRootFromSeedHex(seedHex, seedId, batchNumber) {
+async function merkleRootFromSeedHex(seedHex, seedId, batchNumber, protocolVersion = 2) {
   if (!seedHex) return null;
   const { buildBatchFromSeed } = await import('./wots.js');
-  return buildBatchFromSeed(seedHex, seedId, batchNumber).merkleRoot;
+  return buildBatchFromSeed(seedHex, seedId, batchNumber, protocolVersion).merkleRoot;
 }
 
 async function existingMerkleRoot(seedId, batchNumber, chainId) {
@@ -601,7 +616,7 @@ export async function restoreWotsBackup({
     const seed = await decryptSeedHex(item.enc, pass);
     let merkleRoot = item.merkleRoot || null;
     if (!merkleRoot && !item.conflict) {
-      merkleRoot = await merkleRootFromSeedHex(seed, item.seedId, item.batchNumber);
+      merkleRoot = await merkleRootFromSeedHex(seed, item.seedId, item.batchNumber, item.protocolVersion ?? 2);
     }
     pending.push({ ...item, seed, merkleRoot });
   }
@@ -651,6 +666,7 @@ export async function restoreWotsBackup({
       writeBatchMeta(item.seedId, item.batchNumber, doc.chainId, {
         accountAddress: item.seedId,
         batchNumber: item.batchNumber,
+        protocolVersion: item.protocolVersion ?? 2,
         merkleRoot: item.merkleRoot,
         prepared: meta.prepared === true,
         installed: meta.installed === true,

@@ -2110,7 +2110,8 @@ body:has(.sign-explain-backdrop) .modal-backdrop:not(.sign-explain-backdrop) { b
 .swap-token-trigger:hover:not(:disabled) { border-color: #ca96bb; box-shadow: 0 4px 12px #a33c7c14; transform: translateY(-1px); }
 .swap-token-trigger:disabled { cursor: default; opacity: .65; }
 .swap-token-logo { width: 30px; height: 30px; display: inline-grid; place-items: center; flex: 0 0 30px; border-radius: 50%; position: relative; color: white; font-weight: 700; font-size: 12px; background: #74668e; box-shadow: inset 0 0 0 1px #00000008; }
-.swap-token-logo img, .swap-token-logo svg { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.swap-token-logo img, .swap-token-logo svg { width: 100%; height: 100%; border-radius: inherit; object-fit: contain; }
+.swap-token-logo:has(img) { background: #fff; }
 .swap-token-logo--qms, .swap-token-logo--wqms { background: #fff; }
 .swap-token-logo small { position: absolute; bottom: -2px; right: -3px; background: #644ec6; color: #fff; border: 1.5px solid white; border-radius: 50%; font-size: 8px; line-height: 12px; width: 15px; text-align: center; }
 .swap-token-logo--usdc { background: #2775ca; }
@@ -2225,3 +2226,20 @@ body:has(.sign-explain-backdrop) .modal-backdrop:not(.sign-explain-backdrop) { b
 .transaction-token-chip strong { font-size: 15px; color: var(--ink); overflow-wrap: anywhere; }
 .transaction-token-separator { display: inline-flex; flex-shrink: 0; color: var(--pink); }
 @media (max-width: 639px) { .swap-card { padding: 20px; } .swap-card .kv-row { flex-wrap: wrap; } .swap-card .kv-row > :last-child { text-align: left; } .dash-tokens .token-row { flex-wrap: wrap; gap: 12px; } .dash-tokens .token-row-meta { justify-content: flex-start; } }
+
+/* Landing navigation opens the standalone wallet; connection stays inside it. */
+.landing-wallet-actions{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.landing-live-badge{display:flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid var(--border,#e5e7e6);border-radius:999px;background:var(--surface,#ffffffb3);font-size:12px;color:var(--text-muted,#60656b)}
+.landing-live-badge .landing-network-logo{display:block;flex:0 0 18px;object-fit:contain;border-radius:50%}
+.landing-live-badge small{font-size:9px;font-weight:700;color:#298552;margin-left:4px;letter-spacing:.04em}
+@media(max-width:640px){
+ .qs-nav:has(.landing-wallet-actions){gap:4px;padding-inline:10px}
+ .qs-nav:has(.landing-wallet-actions) .brand{font-size:15px;gap:5px}
+ .qs-nav:has(.landing-wallet-actions) .brand-mark{width:25px;height:25px}
+ .qs-nav:has(.landing-wallet-actions) .nav-right{gap:4px}
+ .landing-wallet-actions{gap:7px}
+ .landing-live-badge{font-size:10px;gap:4px;line-height:1.25;padding:6px 7px}
+ .landing-live-badge small{display:block;margin:1px 0 0;font-size:8px}
+ .qs-nav .landing-open-wallet.btn-sm{font-size:12px;padding:0 10px;height:36px;min-width:0}
+ .qs-nav:has(.landing-wallet-actions) .menu-btn{width:30px;height:34px}
+}

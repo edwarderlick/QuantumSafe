@@ -1,28 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
-import {
-  Alert,
-  Badge,
-  Button,
-  ChainLogo,
-  CopyButton,
-  Icon,
-  PageHead,
-  shortHash,
-  ActionReadyBanner,
-  AddressCopy,
-  formatBalance,
-  ErrorDetails,
-} from '../components/ui';
+import { ErrorDetails, formatBalance, shortHash } from '../components/ui';
+import { PremiumIcon, PremiumTokenMark } from '../components/PremiumSurface';
 import { formatExactAmount } from '../utils/tokens';
 import { humanizeUserError } from '../utils/userErrors';
-import { getExplorerTxUrl, getExplorerAddressUrl } from '../contracts/addresses';
+import { getExplorerTxUrl } from '../contracts/addresses';
 import { fetchAccountUserOps } from '../contracts/accountService';
 import {
   ACTIVITY_TYPES,
-  activityStats,
   activityTitle,
   loadActivity,
   mergeActivity,
@@ -30,129 +17,67 @@ import {
   saveActivity,
   setActivityCursor,
 } from '../utils/activityLog';
-import { motion } from 'framer-motion';
-import { Stagger, StaggerItem, EASE } from '../motion';
-import { PageAura } from '../components/Atmosphere';
 
 const FILTERS = [
-  { id: 'all', label: 'All' },
-  { id: 'send', label: 'Sends' },
-  { id: 'deposit', label: 'Deposits' },
-  { id: 'security', label: 'Security' },
-  { id: 'userop', label: 'UserOps' },
+  ['all', 'All'],
+  ['send', 'Sent'],
+  ['recv', 'Received'],
+  ['swap', 'Swaps'],
+  ['bridge', 'Bridge'],
+  ['batch', 'Batch'],
 ];
-
-function typeMeta(type) {
-  switch (type) {
-    case 'batch':
-    case 'send':
-      return { icon: 'send', tone: 'pink', mark: 'mark-send' };
-    case 'deposit':
-      return { icon: 'download', tone: 'green', mark: 'mark-plus' };
-    case 'deploy':
-      return { icon: 'plus', tone: 'violet', mark: 'mark-plus' };
-    case 'recovery':
-    case 'swap':
-    case 'wrap':
-    case 'unwrap':
-    case 'approval':
-    case 'revoke':
-    case 'session':
-    case 'switch':
-      return { icon: 'swap', tone: 'violet', mark: 'mark-layers' };
-    case 'reseed':
-      return { icon: 'refresh', tone: 'amber', mark: 'mark-gear' };
-    case 'paymaster':
-      return { icon: 'bolt', tone: 'amber', mark: 'mark-bolt' };
-    default:
-      return { icon: 'bolt', tone: '', mark: 'mark-bolt' };
-  }
-}
 
 function matchesFilter(item, filter) {
   if (filter === 'all') return true;
-  if (filter === 'security') return ['deploy', 'switch', 'reseed', 'recovery', 'session', 'approval', 'revoke'].includes(item.type);
-  if (filter === 'userop') return item.type === 'userop' || !!item.userOpHash;
   if (filter === 'send') return item.type === 'send' || item.type === 'batch';
+  if (filter === 'recv') return item.type === 'deposit' || item.type === 'recv' || item.type === 'paymaster';
+  if (filter === 'swap') return item.type === 'swap' || item.type === 'wrap' || item.type === 'unwrap';
+  if (filter === 'bridge') return item.type === 'bridge';
+  if (filter === 'batch') return item.type === 'batch';
   return item.type === filter;
 }
 
-export function ActivityRow({ item, symbol, chainId, explorerName }) {
-  const meta = typeMeta(item.type);
-  const typeLabel = ACTIVITY_TYPES[item.type]?.label || 'UserOp';
+export function ActivityRow({ item, symbol, chainId, onInspect }) {
   const title = activityTitle(item, symbol);
-  const unconfirmed = !!item.unconfirmed;
-  const failed = item.success === false && !unconfirmed;
+  const failed = item.success === false && !item.unconfirmed;
+  const isRecv = item.type === 'deposit' || item.type === 'recv' || item.type === 'paymaster';
+  const isSend = item.type === 'send' || item.type === 'batch';
+  const dirIcon = isRecv ? 'recv' : item.type === 'swap' ? 'swap' : item.type === 'bridge' ? 'bridge' : isSend ? 'send' : 'shield';
+  const amtText = item.amount
+    ? `${isSend ? '−' : isRecv ? '+' : ''}${item.tokenAddress ? formatExactAmount(item.amount, item.symbol || '') : formatBalance(item.amount, item.symbol || symbol)}`
+    : '';
+
   return (
-    <article className={'activity-item' + (failed || unconfirmed ? ' is-fail' : '')}>
-      <span className={'activity-mark mega-mark ' + meta.mark} aria-hidden="true">
-        <Icon name={meta.icon} size={16} />
-      </span>
-      <div className="activity-body">
-        <div className="activity-top">
-          <div className="activity-title-row">
-            <h3>{title}</h3>
-            <Badge
-              tone={failed ? 'red' : unconfirmed ? 'amber' : 'green'}
-              dot={failed ? 'red' : unconfirmed ? 'amber' : 'pulse'}
-            >
-              {failed ? 'Reverted' : unconfirmed ? 'Unconfirmed' : 'Confirmed'}
-            </Badge>
-          </div>
-          <span className="activity-time">{relativeTime(item.ts)}</span>
-        </div>
-        <div className="activity-meta">
-          <Badge>{typeLabel}</Badge>
-          {item.amount ? (
-            <span className="activity-amt">
-              {item.type === 'send' ? '−' : item.type === 'deposit' || item.type === 'paymaster' ? '+' : ''}
-              {item.tokenAddress
-                ? formatExactAmount(item.amount, item.symbol || '')
-                : formatBalance(item.amount, item.symbol || symbol)}
-            </span>
-          ) : null}
-          {item.to ? (
-            <span className="text-muted">
-              To <AddressCopy value={item.to} />
-            </span>
-          ) : null}
-          {item.tokenAddress ? (
-            <span className="text-muted">
-              Token <AddressCopy value={item.tokenAddress} />
-            </span>
-          ) : null}
-          {item.nonce != null ? <span className="text-muted">Nonce {item.nonce}</span> : null}
-          {item.note ? <span className="text-muted">{item.note}</span> : null}
-        </div>
-        {Array.isArray(item.batch?.rows) && item.batch.rows.length > 0 && <details className="mt-8"><summary>{item.batch.rows.length} recipients in one UserOp</summary>
-          <div className="stack-sm mt-8">
-            {item.batch.rows.map((row, i) => <div className="row-wrap" key={i}><span>{i + 1}. {formatExactAmount(row.amount, row.symbol)}</span><AddressCopy value={row.recipient} />{row.tokenAddress && <span className="text-muted">Token <AddressCopy value={row.tokenAddress} /></span>}</div>)}
-            <strong>Total: {(item.batch.totals || []).map((total) => formatExactAmount(total.amount, total.symbol)).join(' + ')}</strong>
-          </div>
-        </details>}
-        <div className="activity-foot">
-          {item.txHash ? (
-            <span className="row" style={{ gap: 6 }}>
-              <a
-                className="mono text-sm text-pink"
-                href={getExplorerTxUrl(item.txHash, chainId)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {shortHash(item.txHash, 12, 8)} ↗
-              </a>
-              <CopyButton value={item.txHash} />
-            </span>
-          ) : (
-            <span className="text-muted text-sm">No hash yet</span>
-          )}
-          <span className="activity-chain">
-            <ChainLogo chainId={chainId} size={14} />
-            {explorerName}
-          </span>
-        </div>
+    <div
+      className="act-item"
+      role="button"
+      tabIndex={0}
+      onClick={() => onInspect?.(item)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onInspect?.(item);
+        }
+      }}
+    >
+      <div className="activity-assets">
+        <PremiumTokenMark token={{ address: item.tokenAddress || 'native', symbol: item.symbol || symbol }} />
+        <span className={'activity-direction ' + (isRecv ? 'recv' : item.type || 'send')}>
+          <PremiumIcon name={dirIcon} size={10} />
+        </span>
       </div>
-    </article>
+      <div className="t">
+        <b>{title}</b>
+        <small>
+          {ACTIVITY_TYPES[item.type]?.label || 'Transaction'} · {relativeTime(item.ts)}
+          {failed ? ' · Reverted' : item.unconfirmed ? ' · Unconfirmed' : ''}
+        </small>
+      </div>
+      {amtText && <div className={'v ' + (isRecv ? 'in' : isSend ? 'out' : '')}>{amtText}</div>}
+      <span className="activity-confirmed" aria-label={failed ? 'Reverted' : 'Confirmed'}>
+        {failed ? '×' : item.unconfirmed ? '·' : '✓'}
+      </span>
+    </div>
   );
 }
 
@@ -163,20 +88,20 @@ export default function HistoryPage() {
     isConnected,
     isAccountDeployed,
     smartAccountAddress,
-
     address,
     chainConfig,
     nativeSymbol,
     openModal,
   } = wallet;
-  const symbol = nativeSymbol || chainConfig.symbol;
+
+  const symbol = nativeSymbol || chainConfig.symbol || 'QMS';
   const chainId = chainConfig.chainId;
 
   const [items, setItems] = useState([]);
   const [filter, setFilter] = useState('all');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [scanned, setScanned] = useState(null);
+  const [selected, setSelected] = useState(null);
   const fetchGen = useRef(0);
 
   const hydrateLocal = useCallback(() => {
@@ -198,7 +123,7 @@ export default function HistoryPage() {
     setLoading(true);
     setError(null);
     try {
-      const { items: chainItems, scannedFrom, scannedTo, source } = await fetchAccountUserOps({
+      const { items: chainItems, scannedTo } = await fetchAccountUserOps({
         accountAddress: account,
         chainId: cid,
       });
@@ -208,7 +133,6 @@ export default function HistoryPage() {
       saveActivity(owner, account, cid, merged);
       if (scannedTo != null) setActivityCursor(account, cid, scannedTo);
       setItems(merged);
-      setScanned({ from: scannedFrom, to: scannedTo, added: chainItems.length, source });
     } catch (err) {
       if (gen !== fetchGen.current) return;
       setError(err);
@@ -219,7 +143,6 @@ export default function HistoryPage() {
   }, [address, smartAccountAddress, isAccountDeployed, chainId, hydrateLocal]);
 
   useEffect(() => {
-    setScanned(null);
     setError(null);
     hydrateLocal();
     if (isConnected && isAccountDeployed && smartAccountAddress) {
@@ -227,197 +150,157 @@ export default function HistoryPage() {
     } else {
       setLoading(false);
     }
-    return () => {
-      fetchGen.current += 1;
-    };
+    return () => { fetchGen.current += 1; };
   }, [hydrateLocal, isConnected, isAccountDeployed, smartAccountAddress, refreshChain]);
 
   const visible = useMemo(() => items.filter((it) => matchesFilter(it, filter)), [items, filter]);
-
-  const stats = useMemo(() => activityStats(items), [items]);
+  const recvCount = useMemo(() => items.filter((a) => matchesFilter(a, 'recv')).length, [items]);
+  const sentCount = useMemo(() => items.filter((a) => matchesFilter(a, 'send')).length, [items]);
+  const swapCount = useMemo(() => items.filter((a) => matchesFilter(a, 'swap')).length, [items]);
+  const portalRoot = document.querySelector('.premium-wallet-root') || document.body;
 
   return (
-    <Layout>
-      <div className="page">
-        <PageAura />
-        <div className="container">
-          <PageHead
-            eyebrow="Activity"
-            title="Smart wallet history"
-            right={
-              isConnected && isAccountDeployed ? (
-                <div className="row-wrap">
-                  <Button variant="secondary" icon="refresh" loading={loading} onClick={() => refreshChain(false)}>
-                    {loading ? 'Syncing…' : 'Sync from chain'}
-                  </Button>
-                  <Button icon="send" onClick={() => navigate('/send-transfer')}>
-                    Send
-                  </Button>
-                </div>
-              ) : null
-            }
-          >
-            Sends, deposits, validator changes, and EntryPoint UserOps for this smart account on {chainConfig.name}.
-          </PageHead>
-
-          {isConnected ? <ActionReadyBanner needAccount={false} /> : null}
-
-          {isConnected && !isAccountDeployed && (
-            <div style={{ marginBottom: 20 }}>
-              <Alert tone="pink" title="Create your smart account first">
-                History is tied to a live ERC-4337 account. Deploy it, then sends and UserOps show up here.
-                <div className="mt-8">
-                  <Button size="sm" onClick={() => navigate('/create-account')}>
-                    Create account
-                  </Button>
-                </div>
-              </Alert>
-            </div>
-          )}
-
-          {!isConnected && (
-            <div className="card activity-empty" style={{ marginBottom: 20 }}>
-              <span className="mega-mark mark-clock">
-                <Icon name="clock" size={22} />
-              </span>
-              <h3 className="mb-0">Connect to see your activity</h3>
-              <p className="text-body">
-                This feed lists the real sends, deposits, and UserOps from your Quantum Safe smart account.
-              </p>
-              <Button onClick={openModal}>Connect wallet</Button>
-            </div>
-          )}
-
-          {isConnected && (
-            <>
-              <Stagger onMount stagger={0.06}>
-                <div className="grid grid-4 activity-stats">
-                  <StaggerItem className="card activity-stat">
-                    <span className="label">Events</span>
-                    <div className="stat-value">
-                      {stats.total}
-                      {' '}<span className="stat-unit">txs</span>
-                    </div>
-                  </StaggerItem>
-                  <StaggerItem className="card activity-stat">
-                    <span className="label">Sends</span>
-                    <div className="stat-value">
-                      {stats.sends}
-                    </div>
-                  </StaggerItem>
-                  <StaggerItem className="card activity-stat">
-                    <span className="label">Sent volume</span>
-                    <div className="stat-value">
-                      {stats.volume.toFixed(4)}
-                      {' '}<span className="stat-unit">{symbol}</span>
-                    </div>
-                  </StaggerItem>
-                  <StaggerItem className="card activity-stat">
-                    <span className="label">Account</span>
-                    <div className="activity-stat-addr">
-                      <ChainLogo chainId={chainId} size={18} />
-                      {smartAccountAddress ? <AddressCopy value={smartAccountAddress} /> : <span className="mono">—</span>}
-                    </div>
-                    {smartAccountAddress ? (
-                      <a
-                        className="link-btn text-sm"
-                        href={getExplorerAddressUrl(smartAccountAddress, chainId)}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        Explorer ↗
-                      </a>
-                    ) : null}
-                  </StaggerItem>
-                </div>
-              </Stagger>
-
-              <div className="activity-toolbar">
-                <div className="activity-filters" role="tablist" aria-label="Filter activity">
-                  {FILTERS.map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={filter === f.id}
-                      className={'activity-chip' + (filter === f.id ? ' active' : '')}
-                      onClick={() => setFilter(f.id)}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-                <p className="text-muted text-sm mb-0">
-                  {loading
-                    ? 'Reading EntryPoint UserOperationEvent logs…'
-                    : scanned?.source === 'explorer'
-                    ? `Full history from ${chainConfig.explorerName}.`
-                    : scanned
-                    ? `Synced blocks ${scanned.from?.toString?.() || scanned.from}–${scanned.to?.toString?.() || scanned.to}.`
-                    : stats.last
-                    ? `Last activity ${relativeTime(stats.last)}`
-                    : 'No events yet'}
-                </p>
-              </div>
-
-              {error && (
-                <div style={{ marginBottom: 16 }}>
-                  <Alert tone="warn" title={humanizeUserError(error).title} onClose={() => setError(null)}>
-                    <ErrorDetails error={error} />
-                    <div className="text-sm mt-8">Local sends and deposits still show. Explorer logs are the primary source; RPC is a fallback.</div>
-                  </Alert>
-                </div>
-              )}
-
-              {loading && visible.length === 0 ? (
-                <div className="card activity-empty">
-                  <span className="spinner" />
-                  <h3 className="mb-0">Loading activity</h3>
-                  <p className="text-body">
-                    Reading EntryPoint UserOperationEvent logs and native deposits for this smart account.
-                  </p>
-                </div>
-              ) : visible.length === 0 ? (
-                <div className="card activity-empty">
-                  <span className="mega-mark mark-send">
-                    <Icon name="send" size={22} />
-                  </span>
-                  <h3 className="mb-0">{isAccountDeployed ? 'No activity in this filter' : 'Nothing recorded yet'}</h3>
-                  <p className="text-body">
-                    Send, deposit, switch validator, or reseed and the receipt lands here. UserOps come from EntryPoint
-                    logs; native deposits and sends are pulled from the explorer.
-                  </p>
-                  {isAccountDeployed ? (
-                    <div className="row-wrap">
-                      <Button icon="send" onClick={() => navigate('/send-transfer')}>
-                        Send {symbol}
-                      </Button>
-                      <Button variant="secondary" onClick={() => navigate('/send-transfer')}>
-                        Deposit
-                      </Button>
-                    </div>
-                  ) : (
-                    <Button onClick={() => navigate('/create-account')}>Create account</Button>
-                  )}
-                </div>
-              ) : (
-                <div className="activity-rail">
-                  {visible.map((item, i) => (
-                    <motion.div
-                      key={item.id || item.txHash || i}
-                      initial={{ y: 10 }}
-                      animate={{ y: 0 }}
-                      transition={{ duration: 0.35, ease: EASE, delay: Math.min(i, 8) * 0.03 }}
-                    >
-                      <ActivityRow item={item} symbol={symbol} chainId={chainId} explorerName={chainConfig.explorerName} />
-                    </motion.div>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1 className="title">Activity</h1>
+          <p className="sub">Review your transfers, swaps and bridges.</p>
+        </div>
+        <div className="filters" id="filters" role="tablist" aria-label="Activity filters">
+          {FILTERS.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={filter === key ? 'on' : ''}
+              onClick={() => setFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
-    </Layout>
+
+      <div className="stat-row">
+        <div className="stat dark">
+          <small>Transactions</small>
+          <b>{items.length}</b>
+          <span>All time</span>
+        </div>
+        <div className="stat pink">
+          <small>Received</small>
+          <b>{recvCount}</b>
+          <span>Incoming transfers</span>
+        </div>
+        <div className="stat">
+          <small>Sent</small>
+          <b>{sentCount}</b>
+          <span>Single and batch</span>
+        </div>
+        <div className="stat">
+          <small>Swaps</small>
+          <b>{swapCount}</b>
+          <span>On QWAP</span>
+        </div>
+      </div>
+
+      {error && (
+        <div className="proto-notice err">
+          <div className="proto-notice-copy">
+            <b>Could not sync on-chain history</b>
+            <span>{humanizeUserError(error).message}</span>
+            <ErrorDetails error={error} />
+          </div>
+          <button type="button" className="proto-pill-btn" onClick={refreshChain}>Retry</button>
+        </div>
+      )}
+
+      <section className="sheet pad act-sheet">
+        <div className="h-row">
+          <h3>History</h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {isConnected && isAccountDeployed && (
+              <button type="button" className="proto-pill-btn" disabled={loading} onClick={refreshChain}>
+                {loading ? 'Syncing…' : 'Sync'}
+              </button>
+            )}
+            <span className="sub" style={{ margin: 0 }}>Newest first</span>
+          </div>
+        </div>
+
+        <div id="actList" className="act-list">
+          {visible.length > 0 ? (
+            visible.map((item, idx) => (
+              <ActivityRow
+                key={item.id || item.txHash || item.userOpHash || idx}
+                item={item}
+                symbol={symbol}
+                chainId={chainId}
+                onInspect={setSelected}
+              />
+            ))
+          ) : (
+            <div className="prototype-empty" style={{ padding: '42px 16px', textAlign: 'center' }}>
+              <PremiumIcon name="clock" size={24} />
+              <h3 style={{ margin: '10px 0 6px' }}>
+                {!isConnected ? 'Connect to see your activity' : 'No matching transactions yet'}
+              </h3>
+              <p style={{ margin: '0 0 14px', color: 'var(--pp-muted)', fontSize: 13 }}>
+                {!isConnected
+                  ? `This feed lists real sends, deposits, swaps, and UserOps from your ${chainConfig.name} smart account.`
+                  : 'Your transfers, swaps, and security actions will appear here.'}
+              </p>
+              {!isConnected ? (
+                <button type="button" className="proto-pill-btn primary" onClick={openModal}>
+                  Connect wallet
+                </button>
+              ) : !isAccountDeployed ? (
+                <button type="button" className="proto-pill-btn primary" onClick={() => navigate('/create-account')}>
+                  Create smart account
+                </button>
+              ) : (
+                <button type="button" className="proto-pill-btn dark" onClick={() => navigate('/send-transfer')}>
+                  Send tokens →
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {selected && createPortal(
+        <div className="overlay open" onMouseDown={(e) => e.target === e.currentTarget && setSelected(null)}>
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="act-detail-title">
+            <div className="m-head">
+              <h2 id="act-detail-title">{activityTitle(selected, symbol)}</h2>
+              <button type="button" className="x" onClick={() => setSelected(null)} aria-label="Close">
+                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
+              </button>
+            </div>
+            <div className="m-body">
+              <div className="onb-kv" style={{ marginBottom: 16 }}>
+                <div className="onb-kv-row"><span>Status</span><b>{selected.success === false ? 'Reverted' : selected.unconfirmed ? 'Unconfirmed' : 'Confirmed'}</b></div>
+                <div className="onb-kv-row"><span>Type</span><b>{ACTIVITY_TYPES[selected.type]?.label || selected.type || 'UserOp'}</b></div>
+                <div className="onb-kv-row"><span>Time</span><b>{relativeTime(selected.ts)}</b></div>
+                {selected.amount && <div className="onb-kv-row"><span>Amount</span><b>{selected.amount} {selected.symbol || symbol}</b></div>}
+                {selected.to && <div className="onb-kv-row"><span>Recipient</span><b className="mono">{selected.to}</b></div>}
+                {selected.txHash && (
+                  <div className="onb-kv-row">
+                    <span>Transaction</span>
+                    <b className="mono">
+                      <a href={getExplorerTxUrl(selected.txHash, chainId)} target="_blank" rel="noreferrer" style={{ color: 'var(--pp-pink)' }}>
+                        {shortHash(selected.txHash, 10, 8)} ↗
+                      </a>
+                    </b>
+                  </div>
+                )}
+                {selected.note && <div className="onb-kv-row"><span>Note</span><b>{selected.note}</b></div>}
+              </div>
+              <button type="button" className="btn primary block" onClick={() => setSelected(null)}>Done</button>
+            </div>
+          </div>
+        </div>,
+        portalRoot
+      )}
+    </div>
   );
 }

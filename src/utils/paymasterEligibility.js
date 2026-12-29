@@ -16,7 +16,7 @@ export function isPaymasterSenderEligible({
 export function userOpMaxCost(userOp) {
   const gas =
     BigInt(userOp.callGasLimit) +
-    BigInt(userOp.verificationGasLimit) +
+    BigInt(userOp.verificationGasLimit) * (userOp.protocolVersion === 3 && userOp.paymasterAndData && userOp.paymasterAndData !== '0x' ? 3n : 1n) +
     BigInt(userOp.preVerificationGas);
   return gas * BigInt(userOp.maxFeePerGas);
 }

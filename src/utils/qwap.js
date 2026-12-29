@@ -14,6 +14,8 @@ export const QWAP_APPROVAL_ABI = parseAbi([
   'function allowance(address owner, address spender) view returns (uint256)',
   'function approve(address spender, uint256 amount) returns (bool)',
 ]);
+export const QWAP_FACTORY_ABI = parseAbi(['function getPair(address tokenA, address tokenB) view returns (address pair)']);
+export const QWAP_PAIR_ABI = parseAbi(['function getReserves() view returns (uint112 reserve0, uint112 reserve1, uint32 blockTimestampLast)']);
 const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 function requireQms(chainId) { if (!isQwapSupportedChain(chainId)) throw new Error('QWAP is available on QMS Testnet only.'); }
 function address(value) {
@@ -46,6 +48,33 @@ async function amountsOut(client, amount, path) {
   if (!Array.isArray(amounts) || amounts.length !== path.length || amounts[0] !== amount || amounts.some((n) => typeof n !== 'bigint' || n <= 0n)) throw new Error('No liquidity for this route.');
   return amounts;
 }
+async function hopReserves(client, tokenA, tokenB) {
+  try {
+    const pair = await client.readContract({ address: QWAP.factory, abi: QWAP_FACTORY_ABI, functionName: 'getPair', args: [tokenA, tokenB] });
+    if (!isAddress(pair || '', { strict: false }) || /^0x0{40}$/i.test(pair)) return null;
+    const [reserve0, reserve1] = await client.readContract({ address: pair, abi: QWAP_PAIR_ABI, functionName: 'getReserves' });
+    const r0 = BigInt(reserve0), r1 = BigInt(reserve1);
+    if (r0 <= 0n || r1 <= 0n) return null;
+    return tokenA.toLowerCase() < tokenB.toLowerCase() ? { reserveIn: r0, reserveOut: r1 } : { reserveIn: r1, reserveOut: r0 };
+  } catch {
+    return null;
+  }
+}
+async function priceImpactFromPools(client, amountIn, path, amountOutWei) {
+  try {
+    let spot = amountIn;
+    for (let i = 0; i < path.length - 1; i++) {
+      const hop = await hopReserves(client, path[i], path[i + 1]);
+      if (!hop) return null;
+      spot = spot * hop.reserveOut / hop.reserveIn;
+    }
+    if (spot <= 0n) return null;
+    const delta = spot > amountOutWei ? spot - amountOutWei : 0n;
+    return Number(delta * 10000n / spot) / 100;
+  } catch {
+    return null;
+  }
+}
 export async function quoteQwapSwap({ client, chainId = 19480, tokenIn, tokenOut, amountInWei, slippageBps = 100, tokens = [] }) {
   requireQms(chainId);
   const amount = uint(amountInWei), input = qwapToken(tokenIn, tokens), output = qwapToken(tokenOut, tokens);
@@ -61,15 +90,8 @@ export async function quoteQwapSwap({ client, chainId = 19480, tokenIn, tokenOut
     }));
     const best = routes.filter(Boolean).sort((a, b) => a.out > b.out ? -1 : a.out < b.out ? 1 : 0)[0];
     if (!best) throw new Error('No liquidity route is available. Try another pair or a smaller amount.');
-    path = best.path; amountOutWei = best.out; priceImpact = null;
-    const probe = amount / 1000n;
-    if (probe > 0n) {
-      try {
-        const small = (await amountsOut(client, probe, path)).at(-1);
-        const ideal = small * amount / probe;
-        priceImpact = ideal > 0n ? Math.max(0, Number((ideal - amountOutWei) * 10000n / ideal) / 100) : null;
-      } catch { /* Small trades may round to zero. */ }
-    }
+    path = best.path; amountOutWei = best.out;
+    priceImpact = await priceImpactFromPools(client, amount, path, amountOutWei);
   }
   const amountOutMin = mode === 'swap' ? qwapMinOut(amountOutWei, slippageBps) : amountOutWei;
   if (amountOutMin <= 0n) throw new Error('This amount is too small after slippage.');

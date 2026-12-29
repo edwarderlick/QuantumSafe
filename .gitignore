@@ -38,3 +38,18 @@ Thumbs.db
 
 
 .vercel
+
+# Premium sync safety and generated build artifacts
+.env.*
+**/.env
+**/.env.*
+.local-preservation/
+.sync-validation/
+comparison-screenshots/
+**/node_modules/
+**/dist/
+**/out/
+**/cache/
+**/broadcast/
+src/*.generated.js
+public/generated/

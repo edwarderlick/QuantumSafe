@@ -1,14 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import '../styles/seed-vault.css';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Alert, Button, ErrorDetails, Icon } from './ui';
 import { humanizeUserError } from '../utils/userErrors';
 import { MAX_PASSPHRASE_HINT_LENGTH, MIN_PASSPHRASE_LENGTH, peekBackupPassphraseHint } from '../crypto/seedVault';
+import { vaultValidation } from '../utils/vaultValidation.js';
 import { passkeySupport } from '../crypto/passkeyVault';
 
-function PassphraseInput({ visible, onToggleVisible, disabled, ...inputProps }) {
+const VAULT_EMOJI = { warning:'\u26a0\ufe0f', lock:'\ud83d\udd10', backup:'\ud83d\udcbe', success:'\u2705' };
+function VaultEmoji({ kind = 'lock' }) {
+  return <span className={'qs-vault-emoji qs-vault-emoji-' + kind} aria-hidden="true">{VAULT_EMOJI[kind] || VAULT_EMOJI.lock}</span>;
+}
+function VaultAlert({ tone = 'info', badge, ...props }) {
+  const kind = badge || (tone === 'warn' || tone === 'error' ? 'warning' : tone === 'success' ? 'success' : 'lock');
+  return <Alert {...props} tone={tone} icon={<VaultEmoji kind={kind} />} />;
+}
+
+function PassphraseInput({ visible, onToggleVisible, disabled, validationTone, ...inputProps }) {
   return (
-    <div className="input-wrap pass-field">
+    <div className={"input-wrap pass-field" + (validationTone ? " qs-pass-" + validationTone : "")}>
       <input className="input" disabled={disabled} {...inputProps} type={visible ? 'text' : 'password'} />
       <button
         type="button"
@@ -25,11 +36,23 @@ function PassphraseInput({ visible, onToggleVisible, disabled, ...inputProps }) 
   );
 }
 
+function InlineValidation({ id, tone = 'neutral', children, count }) {
+  return <div className={'qs-vault-validation qs-validation-' + tone} id={id} role="status" aria-live="polite" aria-atomic="true">
+    <span className="qs-validation-copy">{children ? <><span className="qs-validation-glyph" aria-hidden="true">{tone === 'success' ? '\u2705' : tone === 'neutral' ? '\u2139\ufe0f' : '\u26a0\ufe0f'}</span><span>{children}</span></> : null}</span>
+    {count != null ? <span className="qs-validation-count">{count} / {MIN_PASSPHRASE_LENGTH}</span> : null}
+  </div>;
+}
+
 const COPY = {
   setup: {
     title: 'Protect your quantum key',
     body: 'Choose a passphrase. It encrypts the one-time keys in this browser. You will need it to send and to restore a backup.',
     submit: 'Encrypt and continue',
+  },
+  'change-passphrase': {
+    title: 'Change your passphrase',
+    body: 'Enter your current passphrase, then choose a new one. Download a fresh backup after saving.',
+    submit: 'Save new passphrase',
   },
   migrate: {
     title: 'Encrypt your quantum key',
@@ -76,6 +99,7 @@ export default function SeedVaultDialog({
   onSubmit,
   onCancel,
   onDownloadAgain,
+  onStartNewAccount,
   conflictBatch,
   messages,
   spentLedgerMissing,
@@ -83,6 +107,8 @@ export default function SeedVaultDialog({
   passkeyEnrolled = false,
 }) {
   const [passphrase, setPassphrase] = useState('');
+  const [currentPassphrase, setCurrentPassphrase] = useState('');
+  const [showCurrentPass, setShowCurrentPass] = useState(false);
   const [confirm, setConfirm] = useState('');
   const [hint, setHint] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
@@ -92,12 +118,20 @@ export default function SeedVaultDialog({
   const [raw, setRaw] = useState('');
   const [fileName, setFileName] = useState('');
   const [fileHint, setFileHint] = useState('');
+  const [fileReading, setFileReading] = useState(false);
+  const [fileError, setFileError] = useState('');
+  const fileEpoch = useRef(0);
 
   useEffect(() => {
+    fileEpoch.current += 1;
+    setShowCurrentPass(false);
     setShowPass(false);
     setShowConfirm(false);
     if (!open) return;
     setPassphrase('');
+    setCurrentPassphrase('');
+    setFileReading(false);
+    setFileError('');
     setConfirm('');
     setHint('');
     setAcknowledged(false);
@@ -127,38 +161,42 @@ export default function SeedVaultDialog({
       : mode === 'seed-pair' && messages?.length
         ? messages.join(' ')
         : copy.body;
-  const needsPass = mode === 'setup' || mode === 'migrate' || mode === 'unlock' || mode === 'restore';
-  const needsConfirm = mode === 'setup' || mode === 'migrate';
+  const modeBadge = mode === 'restore-warn' ? (spentLedgerMissing ? 'warning' : 'success')
+    : ['restore-conflict','seed-pair','migrate'].includes(mode) ? 'warning'
+    : ['restore','backup-confirm'].includes(mode) ? 'backup' : 'lock';
+  const validation = vaultValidation({ mode, passphrase, confirm, currentPassphrase, acknowledged, saved, raw, busy, fileReading, fileError });
+  const { needsPass, needsConfirm, change: isChange, mismatch: confirmMismatch } = validation;
+  const submitDisabled = validation.disabled;
 
   const handleFile = async (e) => {
+    const epoch = ++fileEpoch.current;
     const file = e.target.files?.[0];
-    if (!file) {
-      setFileName('');
-      setRaw('');
-      setFileHint('');
-      return;
+    setRaw(''); setFileHint(''); setFileError(''); setFileName(file?.name || '');
+    setFileReading(!!file);
+    if (!file) return;
+    try {
+      const text = await file.text();
+      if (epoch !== fileEpoch.current) return;
+      if (!text.trim()) { setFileError('This file is empty. Choose your encrypted backup.'); return; }
+      setRaw(text); setFileHint(peekBackupPassphraseHint(text));
+    } catch {
+      if (epoch === fileEpoch.current) setFileError('Could not read this file. Choose your encrypted backup again.');
+    } finally {
+      if (epoch === fileEpoch.current) setFileReading(false);
     }
-    const text = await file.text();
-    setFileName(file.name);
-    setRaw(text);
-    setFileHint(peekBackupPassphraseHint(text));
   };
-
-  const confirmMismatch = needsConfirm && confirm.length > 0 && passphrase !== confirm;
-  const submitDisabled =
-    busy ||
-    (needsConfirm && (!acknowledged || passphrase.length < MIN_PASSPHRASE_LENGTH || passphrase !== confirm));
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    onSubmit({ passphrase, confirm, hint, acknowledged, saved, raw });
+    if (submitDisabled) return;
+    onSubmit({ passphrase, currentPassphrase, confirm, hint, acknowledged, saved, raw });
   };
 
   return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
-          className="modal-backdrop modal-top"
+          className="modal-backdrop modal-top qs-vault-backdrop"
           onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -166,7 +204,7 @@ export default function SeedVaultDialog({
           transition={{ duration: 0.22 }}
         >
           <motion.div
-            className="modal"
+            className={'modal qs-vault-dialog' + (needsConfirm ? ' qs-vault-setup' : '')}
             role="dialog"
             aria-modal="true"
             aria-labelledby="seed-vault-title"
@@ -176,47 +214,59 @@ export default function SeedVaultDialog({
             transition={{ type: 'spring', stiffness: 400, damping: 30, mass: 0.8 }}
           >
             <div className="modal-head">
-              <h2 id="seed-vault-title">{copy.title}</h2>
+              <div className="qs-vault-heading"><VaultEmoji kind={modeBadge} /><h2 id="seed-vault-title">{copy.title}</h2></div>
               <button type="button" className="close-btn" onClick={onCancel} aria-label="Close" disabled={busy}>
                 <Icon name="close" size={16} />
               </button>
             </div>
-            <p className="text-muted mt-0">{bodyText}</p>
-
+            <div className="qs-vault-grid">
+              <aside className="qs-vault-intro">
+                <p className="text-muted mt-0">{bodyText}</p>
+                {needsConfirm ? <VaultAlert tone="warn" title="Save this passphrase">
+                  It cannot be reset. Keep your backup file safe.
+                </VaultAlert> : null}
+              </aside>
+              <form className="qs-vault-form" onSubmit={handleSubmit} noValidate>
+                <div className="qs-vault-fields">
             {error ? (
               <div className="mt-8">
-                <Alert tone="error" title={humanizeUserError(error).title}>
+                <VaultAlert tone="error" title={humanizeUserError(error).title}>
                   <ErrorDetails error={error} />
-                </Alert>
+                </VaultAlert>
               </div>
             ) : null}
 
-            <form className="stack-sm mt-16" onSubmit={handleSubmit}>
-              {needsConfirm ? (
-                <Alert tone="warn" title="Save this passphrase — it cannot be reset">
-                  Your passphrase encrypts the vault locally. There is no &ldquo;Forgot passphrase&rdquo; reset.
-                  Losing both your passphrase and backup file locks this browser&rsquo;s Winternitz OTS keys.
-                </Alert>
-              ) : null}
 
               {mode === 'unlock' && passphraseHint ? (
-                <Alert tone="info" title="Passphrase hint">
+                <VaultAlert tone="info" title="Passphrase hint">
                   {passphraseHint}
-                </Alert>
+                </VaultAlert>
               ) : null}
 
               {mode === 'restore' && (fileHint || passphraseHint) ? (
-                <Alert tone="info" title="Passphrase hint from backup">
+                <VaultAlert tone="info" badge="backup" title="Passphrase hint from backup">
                   {fileHint || passphraseHint}
-                </Alert>
+                </VaultAlert>
               ) : null}
 
+              {isChange ? (
+                <label className="field" htmlFor="qs-vault-current">
+                  <span className="field-label">Current passphrase</span>
+                  <PassphraseInput id="qs-vault-current" visible={showCurrentPass} onToggleVisible={() => setShowCurrentPass(v => !v)}
+                    autoComplete="current-password" autoFocus value={currentPassphrase} onChange={e => setCurrentPassphrase(e.target.value)} required disabled={busy}
+                    aria-describedby="qs-vault-submit-hint" />
+                </label>
+              ) : null}
               {needsPass ? (
                 <label className="field">
-                  <span className="row-wrap between"><span className="field-label">Passphrase</span>
+                  <span className="row-wrap between"><span className="field-label">{isChange ? 'New passphrase' : 'Passphrase'}</span>
                     {mode === 'unlock' && passkeyEnrolled && passkey.supported && <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => onSubmit({ usePasskey: true })}>Unlock with Passkey</Button>}
                   </span>
                   <PassphraseInput
+                    id="qs-vault-passphrase"
+                    validationTone={validation.passTone}
+                    aria-invalid={needsConfirm && passphrase.length > 0 && validation.remaining > 0}
+                    aria-describedby="qs-vault-pass-feedback qs-vault-submit-hint"
                     visible={showPass}
                     onToggleVisible={() => setShowPass((v) => !v)}
                     autoComplete={needsConfirm ? 'new-password' : 'current-password'}
@@ -224,16 +274,16 @@ export default function SeedVaultDialog({
                     onChange={(e) => setPassphrase(e.target.value)}
                     minLength={needsConfirm ? MIN_PASSPHRASE_LENGTH : 1}
                     required
-                    autoFocus
+                    autoFocus={!isChange}
                     disabled={busy}
                   />
-                  {needsConfirm ? (
-                    <span className="field-help">At least {MIN_PASSPHRASE_LENGTH} characters.</span>
-                  ) : null}
+                  <InlineValidation id="qs-vault-pass-feedback" tone={validation.passTone} count={needsConfirm ? validation.count : null}>
+                    {validation.passMessage || (needsConfirm ? 'Use at least ' + MIN_PASSPHRASE_LENGTH + ' characters.' : 'Enter the passphrase saved with your key.')}
+                  </InlineValidation>
                 </label>
               ) : null}
 
-              {mode === 'unlock' && passkeyEnrolled && !passkey.supported && <Alert tone="info">{passkey.message}</Alert>}
+              {mode === 'unlock' && passkeyEnrolled && !passkey.supported && <VaultAlert tone="info">{passkey.message}</VaultAlert>}
               {mode === 'unlock' ? (
                 <details className="pass-forgot">
                   <summary>Forgot your passphrase?</summary>
@@ -255,6 +305,10 @@ export default function SeedVaultDialog({
                   <label className="field">
                     <span className="field-label">Confirm passphrase</span>
                     <PassphraseInput
+                      id="qs-vault-confirm"
+                      validationTone={confirmMismatch ? 'warn' : confirm ? 'success' : 'neutral'}
+                      aria-invalid={confirmMismatch}
+                      aria-describedby="qs-vault-confirm-feedback qs-vault-submit-hint"
                       visible={showConfirm}
                       onToggleVisible={() => setShowConfirm((v) => !v)}
                       autoComplete="new-password"
@@ -264,12 +318,12 @@ export default function SeedVaultDialog({
                       required
                       disabled={busy}
                     />
-                    {confirmMismatch ? (
-                      <span className="field-help text-red">Passphrases do not match yet.</span>
-                    ) : null}
+                    <InlineValidation id="qs-vault-confirm-feedback" tone={confirmMismatch ? 'warn' : confirm ? 'success' : 'neutral'}>
+                      {validation.confirmMessage}
+                    </InlineValidation>
                   </label>
 
-                  <label className="field">
+                  <label className="field qs-vault-hint-field">
                     <span className="field-label">Passphrase hint (optional)</span>
                     <input
                       className="input"
@@ -301,15 +355,19 @@ export default function SeedVaultDialog({
               {mode === 'restore' ? (
                 <label className="field">
                   <span className="field-label">Backup file</span>
-                  <input className="input" type="file" accept="application/json,.json" onChange={handleFile} required />
-                  {fileName ? <span className="field-help">{fileName}</span> : null}
+                  <input className="input" type="file" accept="application/json,.json" onChange={handleFile} required disabled={busy}
+                    aria-invalid={!!fileError} aria-describedby="qs-vault-file-feedback qs-vault-submit-hint" />
+                  <InlineValidation id="qs-vault-file-feedback" tone={fileError ? 'warn' : raw ? 'success' : 'neutral'}>
+                    {fileError || (fileReading ? 'Reading backup file...' : raw ? 'Backup selected. It will be checked on restore.' : 'Choose your encrypted backup file.')}
+                  </InlineValidation>
+                  {fileName ? <span className="field-help qs-vault-filename">{fileName}</span> : null}
                 </label>
               ) : null}
 
               {mode === 'backup-confirm' || mode === 'restore-conflict' ? (
                 <>
                   <label className="check-row">
-                    <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />
+                    <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} disabled={busy} />
                     <span>
                       {mode === 'restore-conflict'
                         ? `I saved a backup of the key already here, and I want to replace batch ${conflictBatch || ''}.`
@@ -322,8 +380,13 @@ export default function SeedVaultDialog({
                 </>
               ) : null}
 
-              <div className="row-wrap mt-8">
-                <Button type="submit" variant="primary" loading={busy} disabled={submitDisabled}>
+                </div>
+              <p className={'qs-vault-submit-hint ' + (validation.issues.length ? 'qs-hint-warn' : 'qs-hint-ready')} id="qs-vault-submit-hint" role="status" aria-live="polite" aria-atomic="true">
+                <span className="qs-validation-glyph" aria-hidden="true">{busy ? '\u23f3' : validation.issues.length ? '\u26a0\ufe0f' : !needsPass && !['backup-confirm','restore-conflict'].includes(mode) ? '\u2139\ufe0f' : '\u2705'}</span><span>{validation.hint}</span>
+              </p>
+              {onStartNewAccount && ['setup','unlock','restore'].includes(mode) && <button type="button" className="qs-vault-new-account" onClick={onStartNewAccount} disabled={busy}>Lost your passphrase or backup? Start a new account</button>}
+              <div className="row-wrap qs-vault-actions">
+                <Button type="submit" variant="primary" loading={busy} disabled={submitDisabled} aria-describedby="qs-vault-submit-hint">
                   {busy ? 'Working…' : copy.submit}
                 </Button>
                 <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>
@@ -331,6 +394,7 @@ export default function SeedVaultDialog({
                 </Button>
               </div>
             </form>
+            </div>
           </motion.div>
         </motion.div>
       )}

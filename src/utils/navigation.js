@@ -32,6 +32,63 @@ export function setupNavigation(container, navigate) {
 import { guardAppPath } from './walletGates.js';
 
 export const CREATE_ACCOUNT_FORM_ID = 'create-account-form';
+export const WALLET_APP_PATH = '/wallet.html';
+
+const WALLET_HASH_BY_PATH = {
+  '/dashboard': 'home',
+  '/swap': 'swap',
+  '/send-transfer': 'send',
+  '/send': 'send',
+  '/bridge': 'bridge',
+  '/history': 'activity',
+  '/activity': 'activity',
+  '/validator-switch': 'security',
+  '/switch-validator': 'security',
+  '/security': 'security',
+  '/settings': 'settings',
+};
+
+const WALLET_SETUP_PATHS = ['/welcome', '/app', '/connect-wallet', '/connect', '/create-account'];
+
+/** Map an in-app route to wallet.html so landing and nav skip the React redirect flash. */
+export function walletAppUrl(target = '/dashboard') {
+  if (!target) return WALLET_APP_PATH + '#home';
+  const raw = String(target);
+  if (raw.startsWith('http') || raw.startsWith('/#')) return null;
+  if (raw.startsWith(WALLET_APP_PATH)) return raw;
+  let path = raw;
+  let search = '';
+  let hash = '';
+  const hashIdx = raw.indexOf('#');
+  if (hashIdx >= 0) {
+    hash = raw.slice(hashIdx + 1).replace(/^#/, '');
+    path = raw.slice(0, hashIdx);
+  }
+  const qIdx = path.indexOf('?');
+  if (qIdx >= 0) {
+    search = path.slice(qIdx + 1);
+    path = path.slice(0, qIdx);
+  }
+  const q = new URLSearchParams(search);
+  if (WALLET_SETUP_PATHS.includes(path)) {
+    q.set('setup', path === '/create-account' ? 'create' : 'connect');
+    const qs = q.toString();
+    return WALLET_APP_PATH + (qs ? '?' + qs : '');
+  }
+  if (!hash) {
+    if (path === '/send-transfer' && q.get('mode') === 'batch') hash = 'batch';
+    else hash = WALLET_HASH_BY_PATH[path] || '';
+  }
+  if (!hash) return null;
+  return WALLET_APP_PATH + '#' + hash;
+}
+
+export function goToWalletApp(target) {
+  const app = walletAppUrl(target);
+  if (!app) return false;
+  window.location.assign(app);
+  return true;
+}
 
 /** Scroll to the create-account steps, or open that page and land on the form. */
 export function goToCreateAccountForm(navigate) {

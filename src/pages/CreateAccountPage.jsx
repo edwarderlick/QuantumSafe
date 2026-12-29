@@ -1,38 +1,60 @@
-import { usesWots } from '../utils/hybridValidator.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
+import { usesWots } from '../utils/hybridValidator.js';
 import { getExplorerTxUrl, getExplorerAddressUrl } from '../contracts/addresses';
-import { Alert, Badge, Button, SetupStepper, WalletLogo, WalletLogoRow, LiveNet, detectInjectedWallet, ActionReadyBanner, MigrateAccountBanner, FundsWaitingBanner, AddressCopy, ErrorDetails, actionBusyLabel } from '../components/ui';
+import {
+  WalletLogo,
+  WalletLogoRow,
+  detectInjectedWallet,
+  MigrateAccountBanner,
+  FundsWaitingBanner,
+  ErrorDetails,
+  actionBusyLabel,
+} from '../components/ui';
+import { PremiumLogo } from '../components/PremiumSurface';
+import SeedVaultDialog from '../components/SeedVaultDialog';
 import { humanizeUserError } from '../utils/userErrors';
-import { AnimatePresence, motion } from 'framer-motion';
-import { Stagger, StaggerItem, TxSteps, SuccessBurst, ErrorMark, useTxStages, EASE } from '../motion';
-import { PageAura } from '../components/Atmosphere';
+
+const short = (v) => (v ? `${v.slice(0, 6)}…${v.slice(-4)}` : '');
 
 export default function CreateAccountPage() {
   const navigate = useNavigate();
   const wallet = useWallet();
-  const { smartAccountAddress, isConnected, address, openModal, isAccountDeployed, isCorrectChain, isLegacyBricked, stuckFallback, chainConfig, nativeSymbol, contractAddresses, needsMigration, factoryPredictedAddress, activeChainId, isAccountStateLoading, activeValidator } = wallet;
-  const otsOn = usesWots(activeValidator);
-  const symbol = nativeSymbol || chainConfig.symbol;
-  const factory = contractAddresses.accountFactory;
+  const {
+    isConnected,
+    address,
+    smartAccountAddress,
+    factoryPredictedAddress,
+    isAccountDeployed,
+    isAccountStateLoading,
+    needsMigration,
+    isLegacyBricked,
+    stuckFallback,
+    isCorrectChain,
+    activeChainId,
+    chainConfig,
+    contractAddresses,
+    activeValidator,
+    openModal,
+    switchToChain,
+    createSmartAccount,
+  } = wallet;
 
-  const [status, setStatus] = useState('idle'); // idle | pending | success | error
+  const otsOn = usesWots(activeValidator);
+  const symbol = chainConfig.symbol || 'QMS';
+  const factory = contractAddresses.factory;
+  const [status, setStatus] = useState('idle');
+  const [deployStage, setDeployStage] = useState(0);
   const [errorMsg, setErrorMsg] = useState('');
   const [errorRaw, setErrorRaw] = useState(null);
   const [result, setResult] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(false);
   const [logs, setLogs] = useState([
-    { tone: 'grey', msg: 'Ready to deploy your Quantum Safe smart account.' },
-    { tone: 'grey', msg: 'The factory deploys with ECDSA so this address stays fixed. Press Create smart account.' },
+    { msg: 'Ready to deploy your smart account on ' + chainConfig.name + '.', tone: 'grey' },
   ]);
   const logRef = useRef(null);
-  const deployStage = useTxStages(status === 'pending', 3, [1500, 3400]);
-  const deploySteps = [
-    { label: 'Confirm in your wallet', sub: 'Approve the createAccount transaction' },
-    { label: 'Creating account via factory', sub: 'The factory deploys your account at a predicted address' },
-    { label: `Confirming on ${chainConfig.shortName}`, sub: `Waiting for the block (chain ${chainConfig.chainId})` },
-  ];
 
   const log = (msg, tone = 'grey') => setLogs((l) => [...l, { msg, tone }]);
 
@@ -68,17 +90,18 @@ export default function CreateAccountPage() {
       return;
     }
     if (!isCorrectChain) {
-      log('Wrong network. Switch to QMS Testnet, Base Sepolia, or Arbitrum Sepolia, then create the account.', 'amber');
+      log('Wrong network. Switch to ' + chainConfig.name + ' first.', 'amber');
       return;
     }
     setStatus('pending');
+    setDeployStage(1);
     setErrorMsg('');
     setErrorRaw(null);
     log('Connecting to account factory ' + factory + '…');
     log(`Target validator: ECDSAValidator (${contractAddresses.ecdsaValidator.slice(0, 6)}...)`);
     try {
       log(`Broadcasting createAccount to ${chainConfig.name} (chain ID ${chainConfig.chainId}). Confirm in your wallet.`, 'pink');
-      const res = await wallet.deployAccountAction('ecdsa');
+      const res = await createSmartAccount({ onStage: (s) => setDeployStage(s) });
       setResult(res);
       setStatus('success');
       if (res?.alreadyDeployed) {
@@ -94,9 +117,8 @@ export default function CreateAccountPage() {
           'green'
         );
       }
-      log('Your wallet paid the factory transaction.', 'green');
       log('Smart account online (ECDSA): ' + res.accountAddress, 'green');
-      log('Turn on Winternitz OTS on the next step. The account address stays the same.', 'amber');
+      log('Turn on Winternitz OTS on the next step. Your account address stays the same.', 'amber');
     } catch (err) {
       console.error('Deployment error:', err);
       const info = humanizeUserError(err);
@@ -111,212 +133,240 @@ export default function CreateAccountPage() {
     ? (needsMigration ? factoryPredictedAddress || '' : smartAccountAddress || '')
     : '';
 
+  const copyPredicted = async () => {
+    if (!predicted) return;
+    try {
+      await navigator.clipboard.writeText(predicted);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const live = isAccountDeployed && !needsMigration;
+
   return (
-    <Layout>
-      <div className="page">
-        <PageAura />
-        <div className="container">
-          <SetupStepper current={isAccountDeployed && !needsMigration ? (otsOn ? 4 : 3) : isConnected ? 2 : 1} onGo={navigate} />
-          <ActionReadyBanner needAccount={false} />
-          {!needsMigration && <FundsWaitingBanner />}
-          <MigrateAccountBanner hideIfNothingToMove />
+    <div className="onb-wrap">
+      <div className="onb-steps-bar" role="navigation" aria-label="Setup steps">
+        <button type="button" className={'onb-step-pill ' + (isConnected ? 'done' : '')} onClick={() => navigate('/connect-wallet')}>
+          <i>{isConnected ? '✓' : '1'}</i>Connect
+        </button>
+        <button type="button" className={'onb-step-pill ' + (live ? 'done' : 'active')} onClick={() => navigate('/create-account')}>
+          <i>{live ? '✓' : '2'}</i>Create account
+        </button>
+        <button type="button" className={'onb-step-pill ' + (live ? 'active' : '')} onClick={() => navigate('/validator-switch')}>
+          <i>3</i>Signing keys
+        </button>
+      </div>
 
-          <div className="page-head" id="create-account-form" tabIndex={-1}>
-            <div className="eyebrow">Step 2 of 4</div>
-            <h1>Create your smart account</h1>
-            <p>
-              {isAccountDeployed && !needsMigration && otsOn
-                ? `This smart account is already live on ${chainConfig.name} with Winternitz OTS. You can send from the dashboard.`
-                : isAccountDeployed && !needsMigration
-                ? `This smart account is already live on ${chainConfig.name}. Turn on Winternitz OTS when you want hash-based one-time signatures.`
-                : `Deploy your own smart account on ${chainConfig.name}. It is created with classic ECDSA so the address stays fixed. You turn on Winternitz OTS in the next step. Your wallet pays the factory transaction.`}
-            </p>
-          </div>
+      {!needsMigration && <FundsWaitingBanner />}
+      <MigrateAccountBanner hideIfNothingToMove />
 
-          {stuckFallback && (
-            <div style={{ marginBottom: 20 }}>
-              <Alert tone="warn" title={`${stuckFallback.amountQms} ${symbol} is stuck on a guessed address`}>
-                {stuckFallback.amountQms} {symbol} sits at <AddressCopy value={stuckFallback.address} />, which is not a CREATE2
-                smart account. UserOps cannot spend it. Create the real account below and deposit to the predicted address.
-              </Alert>
-            </div>
-          )}
-
-          {isAccountDeployed && !needsMigration && (
-            <div style={{ marginBottom: 20 }} id="already-deployed-banner">
-              <Alert tone="success" title={otsOn ? 'Winternitz OTS is already on' : 'Your smart account is already live'}>
-                {otsOn
-                  ? `This account is live on ${chainConfig.name} and already signs with Winternitz OTS. There is nothing to turn on.`
-                  : `It's deployed and verified on ${chainConfig.name}. You can turn on Winternitz OTS or send a transfer.`}
-                <div className="row-wrap mt-8">
-                  {otsOn ? (
-                    <>
-                      <Button size="sm" variant="dark" onClick={() => navigate('/dashboard')}>Go to dashboard</Button>
-                      <Button size="sm" variant="secondary" onClick={() => navigate('/send-transfer')}>Send a transfer</Button>
-                    </>
-                  ) : (
-                    <>
-                      <Button size="sm" variant="dark" onClick={() => navigate('/validator-switch')}>Turn on Winternitz OTS</Button>
-                      <Button size="sm" variant="secondary" onClick={() => navigate('/send-transfer')}>Send a transfer</Button>
-                    </>
-                  )}
-                </div>
-              </Alert>
-            </div>
-          )}
-
-          <Stagger onMount stagger={0.1}>
-          <StaggerItem className="card">
-            {/* 1. Owner */}
-            <div className="step-section">
-              <span className="step-badge">1</span>
-              <div className="grow">
-                <h3>Owner wallet</h3>
-                <p className="text-muted mt-0">This wallet controls your smart account and approves every change.</p>
-                {isConnected && address ? (
-                  <div className="row-wrap">
-                    <span className="addr" id="owner-address-display"><WalletLogo id={detectInjectedWallet().id} size={16} /> <AddressCopy value={address} /></span>
-                    <Badge tone="green" id="owner-status-badge">Connected & ready</Badge>
-                  </div>
-                ) : (
-                  <>
-                    <div className="row-wrap">
-                      <Badge tone="red" dot="red">Not connected</Badge>
-                      <Button size="sm" icon="wallet" onClick={openModal}>Connect wallet</Button>
-                    </div>
-                    <div className="mt-8"><WalletLogoRow size={22} /></div>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* 2. Security */}
-            <div className="step-section">
-              <span className="step-badge">2</span>
-              <div className="grow">
-                <h3>How this account is created</h3>
-                <p className="text-muted mt-0" id="create-ecdsa-first-note">
-                  {otsOn && isAccountDeployed
-                    ? 'Winternitz OTS is already the active signer on this account.'
-                    : 'Your account deploys with ECDSA first so your address stays fixed. Next step turns on Winternitz OTS.'}
-                </p>
-              </div>
-            </div>
-
-            {/* 3. Review */}
-            <div className="step-section">
-              <span className="step-badge">3</span>
-              <div className="grow">
-                <h3>Review & create</h3>
-                <div className="kv">
-                  <div className="kv-row">
-                    <span>Your account address</span>
-                    <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
-                      <span id="target-account-address">{predicted ? <AddressCopy value={predicted} /> : (isConnected ? '0x...' : 'Connect your wallet to see it')}</span>
-                    </span>
-                  </div>
-                  <div className="kv-row">
-                    <span>Factory contract</span>
-                    <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
-                      {factory ? <AddressCopy value={factory} /> : '—'}
-                      {factory ? (
-                        <a className="text-sm" href={getExplorerAddressUrl(factory, chainConfig.chainId)} target="_blank" rel="noreferrer">↗</a>
-                      ) : null}
-                    </span>
-                  </div>
-                  <div className="kv-row"><span>Setup fee</span><span>Paid by your wallet (createAccount)</span></div>
-                  <div className="kv-row"><span>Network</span><LiveNet extra={null} /></div>
-                </div>
-                <p className="text-muted">This address is fixed in advance, so it's safe to share before the account is deployed.</p>
-
-                <AnimatePresence mode="wait">
-                  {status === 'pending' && (
-                    <motion.div key="p" className="card-soft mt-16" style={{ padding: 18 }} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.3, ease: EASE }}>
-                      <TxSteps steps={deploySteps} stage={deployStage} status="pending" />
-                    </motion.div>
-                  )}
-                  {status === 'error' && (
-                    <motion.div key="e" className="mt-16" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-                      <div className="center" style={{ marginBottom: 8 }}><ErrorMark size={64} /></div>
-                      <Alert tone="error" title={errorRaw ? humanizeUserError(errorRaw).title : "Couldn't create the account"}>
-                        {errorMsg}
-                        {errorRaw ? <ErrorDetails error={errorRaw}><></></ErrorDetails> : null}
-                      </Alert>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-                {status === 'success' && result && (
-                  <div className="mt-16" id="post-deploy-actions">
-                    <div className="center" style={{ marginBottom: 8 }}><SuccessBurst size={76} /></div>
-                    <Alert tone="success" title={result.alreadyDeployed ? 'Smart account already live' : 'Smart account created'}>
-                      Live at <AddressCopy value={result.accountAddress} />.{' '}
-                      {result.txHash && (
-                        <a href={getExplorerTxUrl(result.txHash, chainConfig.chainId)} target="_blank" rel="noreferrer">View transaction ↗</a>
-                      )}
-                      <div className="stack-sm mt-8">
-                        <Button
-                          size="sm"
-                          variant="dark"
-                          block
-                          onClick={() => navigate(otsOn ? '/send-transfer' : '/validator-switch')}
-                        >
-                          {otsOn ? 'Send a transfer' : 'Continue to Turn on Winternitz OTS'}
-                        </Button>
-                        <Button size="sm" variant="secondary" block onClick={() => navigate('/dashboard')}>Go to dashboard</Button>
-                      </div>
-                    </Alert>
-                  </div>
-                )}
-
-                <div className="mt-24">
-                  <Button
-                    size="lg"
-                    block
-                    arrow={status !== 'pending' && status !== 'success'}
-                    variant={status === 'success' ? 'success' : 'primary'}
-                    id="deploy-btn"
-                    loading={status === 'pending'}
-                    disabled={status === 'success' || status === 'pending' || isAccountStateLoading}
-                    onClick={handleDeploy}
-                  >
-                    <span id="deploy-btn-text">
-                      {!isConnected
-                        ? 'Connect wallet to continue'
-                        : isAccountDeployed && !needsMigration
-                        ? 'Account already live · continue'
-                        : needsMigration
-                        ? 'Create new account'
-                        : status === 'pending'
-                        ? actionBusyLabel(deployStage)
-                        : status === 'success'
-                        ? 'Smart account deployed ✓'
-                        : status === 'error'
-                        ? 'Try again'
-                        : 'Create smart account'}
-                    </span>
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </StaggerItem>
-
-          <StaggerItem className="card mt-24">
-            <div className="card-title">
-              <h3>Activity</h3>
-              <span className="text-muted text-xs">Live progress of your setup</span>
-            </div>
-            <div className="log" ref={logRef} id="status-console">
-              {logs.map((l, i) => (
-                <motion.div className="log-item" key={i} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, ease: EASE }}>
-                  <span className={'dot ' + (l.tone === 'grey' ? 'grey' : l.tone === 'green' ? '' : l.tone === 'red' ? 'red' : 'amber')} />
-                  <span>{l.msg}</span>
-                </motion.div>
-              ))}
-            </div>
-          </StaggerItem>
-          </Stagger>
+      <div className="page-head" id="create-account-form" tabIndex={-1}>
+        <div>
+          <h1 className="title">{live ? 'Your smart account is live' : 'Create your smart account'}</h1>
+          <p className="sub">
+            {live && otsOn
+              ? `This account is live on ${chainConfig.name} with Winternitz OTS active.`
+              : live
+                ? `Deployed and verified on ${chainConfig.name}. Enable one-time signing keys next or go straight to Home.`
+                : `Deploy your ERC-4337 smart account on ${chainConfig.name}. It deploys with classic ECDSA so your address stays fixed, then you can enable W-OTS+.`}
+          </p>
         </div>
       </div>
-    </Layout>
+
+      {stuckFallback && (
+        <div className="proto-notice warn">
+          <div className="proto-notice-copy">
+            <b>{stuckFallback.amountQms} {symbol} is on an undeployed fallback address</b>
+            <span>{stuckFallback.address} is not a CREATE2 smart account. Create the real account below and fund the predicted address.</span>
+          </div>
+        </div>
+      )}
+
+      {!isConnected && (
+        <div className="proto-notice">
+          <div className="proto-notice-copy">
+            <b>Connect your owner wallet first</b>
+            <span>Your connected wallet deploys and owns this smart account.</span>
+          </div>
+          <button type="button" className="proto-pill-btn primary" onClick={openModal}>Connect wallet</button>
+        </div>
+      )}
+
+      {isConnected && !isCorrectChain && (
+        <div className="proto-notice warn">
+          <div className="proto-notice-copy">
+            <b>Wrong network selected</b>
+            <span>Switch your wallet to {chainConfig.name} (Chain {chainConfig.chainId}) before deploying.</span>
+          </div>
+          <button type="button" className="proto-pill-btn primary" onClick={() => switchToChain(activeChainId)}>
+            Switch to {chainConfig.name}
+          </button>
+        </div>
+      )}
+
+      <div className="onb-hero-grid">
+        <section className="sheet pad">
+          <div className="onb-card-preview">
+            <div className="ocp-top">
+              <PremiumLogo size={26} />
+              <span className="ocp-chip">{live ? 'Deployed · Live' : 'CREATE2 Preview'}</span>
+            </div>
+            <PremiumLogo className="ocp-mark" />
+            <div className="ocp-bot">
+              <small>Smart account address ({chainConfig.name})</small>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <b>{predicted || 'Connect wallet to preview address'}</b>
+                {predicted && (
+                  <button
+                    type="button"
+                    onClick={copyPredicted}
+                    style={{ background: 'rgba(255,255,255,.2)', color: '#fff', border: 0, borderRadius: 999, padding: '4px 10px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', flex: 'none' }}
+                  >
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="onb-kv" style={{ marginBottom: 18 }}>
+            <div className="onb-kv-row">
+              <span>Owner wallet</span>
+              <b style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {isConnected && address ? (
+                  <>
+                    <WalletLogo id={detectInjectedWallet().id} size={15} />
+                    <span className="mono">{short(address)}</span>
+                  </>
+                ) : (
+                  'Not connected'
+                )}
+              </b>
+            </div>
+            <div className="onb-kv-row">
+              <span>Factory contract</span>
+              <b className="mono">
+                <a href={getExplorerAddressUrl(factory, chainConfig.chainId)} target="_blank" rel="noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>
+                  {short(factory)} ↗
+                </a>
+              </b>
+            </div>
+            <div className="onb-kv-row">
+              <span>Initial validator</span>
+              <b>ECDSA (upgradeable to W-OTS+ or Hybrid)</b>
+            </div>
+            <div className="onb-kv-row">
+              <span>Deployment fee</span>
+              <b>Paid by owner wallet (createAccount)</b>
+            </div>
+          </div>
+
+          {errorMsg && (
+            <div className="proto-notice err">
+              <div className="proto-notice-copy">
+                <b>Deployment failed</b>
+                <span>{errorMsg}</span>
+                {errorRaw && <ErrorDetails error={errorRaw} />}
+              </div>
+            </div>
+          )}
+
+          {status === 'success' && result?.accountAddress && (
+            <div className="proto-notice ok">
+              <div className="proto-notice-copy">
+                <b>Smart account deployed</b>
+                <span className="mono">{result.accountAddress}</span>
+              </div>
+              <button type="button" className="proto-pill-btn dark" onClick={() => navigate('/validator-switch')}>
+                Set up signing keys →
+              </button>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+            {live ? (
+              <>
+                <button type="button" className="onb-btn-main" onClick={() => navigate(otsOn ? '/dashboard' : '/validator-switch')}>
+                  {otsOn ? 'Open wallet Home →' : 'Turn on one-time signing →'}
+                </button>
+                <button type="button" className="onb-btn-ghost" onClick={() => navigate('/dashboard')}>
+                  Go to Home
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="onb-btn-main"
+                id="deploy-btn"
+                style={{ width: '100%', justifyContent: 'center' }}
+                disabled={status === 'pending' || isAccountStateLoading || (isConnected && !isCorrectChain)}
+                onClick={handleDeploy}
+              >
+                {!isConnected
+                  ? 'Connect wallet to continue'
+                  : status === 'pending'
+                    ? actionBusyLabel(deployStage)
+                    : needsMigration
+                      ? 'Create new smart account'
+                      : status === 'error'
+                        ? 'Try again'
+                        : 'Create smart account'}
+              </button>
+            )}
+          </div>
+
+          {!isConnected && (
+            <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
+              <WalletLogoRow size={20} />
+              <span style={{ fontSize: 12, color: 'var(--pp-muted)' }}>Supported owner wallets</span>
+            </div>
+          )}
+        </section>
+
+        <aside style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <section className="sheet pad">
+            <div className="h-row">
+              <h3>Setup log</h3>
+              <span className="tag n">Live</span>
+            </div>
+            <div ref={logRef} id="status-console" style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 220, overflowY: 'auto', fontSize: 12.5, color: 'var(--pp-ink-2)' }}>
+              {logs.map((l, i) => (
+                <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                  <span
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      marginTop: 6,
+                      flex: 'none',
+                      background: l.tone === 'green' ? '#2da85b' : l.tone === 'red' ? '#dc2626' : l.tone === 'pink' ? '#e342ca' : l.tone === 'amber' ? '#d97706' : '#94a3b8',
+                    }}
+                  />
+                  <span style={{ overflowWrap: 'anywhere' }}>{l.msg}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="sheet pad">
+            <div className="h-row">
+              <h3>Have an existing key backup?</h3>
+              <span className="tag n">Optional</span>
+            </div>
+            <p style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--pp-muted)', lineHeight: 1.5 }}>
+              Restore an encrypted QuantumSafe W-OTS+ seed backup on this browser so your remaining one-time signatures stay in sync.
+            </p>
+            <button type="button" className="proto-pill-btn" onClick={() => setRestoreOpen(true)}>
+              Restore encrypted backup
+            </button>
+          </section>
+        </aside>
+      </div>
+
+      <SeedVaultDialog open={restoreOpen} mode="restore" onClose={() => setRestoreOpen(false)} />
+    </div>
   );
 }

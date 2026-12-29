@@ -142,6 +142,7 @@ export function markLeafSpent({
   signature = '',
   batchNumber = null,
   purpose = '',
+  keyCount = MAX_WOTS_LEAVES,
 } = {}) {
   const hash = normalizeOpHash(userOpHash);
   if (!account || !validator || hash.length < 3) {
@@ -150,7 +151,7 @@ export function markLeafSpent({
     throw err;
   }
   const idx = Number(leafIndex);
-  if (!Number.isInteger(idx) || idx < 0 || idx >= MAX_WOTS_LEAVES) {
+  if (!Number.isInteger(idx) || idx < 0 || idx >= keyCount) {
     const err = new Error('Invalid Winternitz OTS leaf index.');
     err.code = 'LEAF_SPEND_RECORD_FAILED';
     throw err;
@@ -398,7 +399,7 @@ export function countAvailableLeaves(onChainUsed, spentByIndex) {
   const used = Array.isArray(onChainUsed) ? onChainUsed : [];
   const spent = spentByIndex && typeof spentByIndex === 'object' ? spentByIndex : {};
   let n = 0;
-  for (let i = 0; i < MAX_WOTS_LEAVES; i++) {
+  for (let i = 0; i < Math.max(MAX_WOTS_LEAVES, used.length); i++) {
     if (used[i]) continue;
     if (spent[String(i)] || spent[i]) continue;
     n += 1;
@@ -418,7 +419,7 @@ export function selectLeafIndex({
   const hash = normalizeOpHash(userOpHash);
 
   if (hash) {
-    for (let i = 0; i < MAX_WOTS_LEAVES; i++) {
+    for (let i = 0; i < Math.max(MAX_WOTS_LEAVES, used.length); i++) {
       const rec = spent[String(i)] || spent[i];
       if (!rec || rec.blocked || rec.purpose === 'eip1271') continue;
       if (normalizeOpHash(rec.userOpHash) !== hash) continue;
@@ -439,20 +440,20 @@ export function selectLeafIndex({
     throw lastLeafReservedError();
   }
 
-  for (let i = 0; i < MAX_WOTS_LEAVES; i++) {
+  for (let i = 0; i < Math.max(MAX_WOTS_LEAVES, used.length); i++) {
     if (used[i]) continue;
     if (spent[String(i)] || spent[i]) continue;
     return { leafIndex: i, reused: false, signature: null };
   }
 
   let onChainUnused = 0;
-  for (let i = 0; i < MAX_WOTS_LEAVES; i++) {
+  for (let i = 0; i < Math.max(MAX_WOTS_LEAVES, used.length); i++) {
     if (!used[i]) onChainUnused += 1;
   }
   const err = new Error(
     onChainUnused > 0
       ? 'This browser already signed with every Winternitz OTS key in this batch. Some of those sends never landed on-chain, so those keys still look free there. Reseed a new key batch. Do not reuse a leaf.'
-      : 'This Winternitz OTS batch has no unused leaves (16/16 used). Reseed from Settings before the next UserOp.'
+      : `This Winternitz OTS batch has no unused leaves (${used.length || 16}/${used.length || 16} used). Reseed from Settings before the next UserOp.`
   );
   err.code = onChainUnused > 0 ? 'BATCH_LOCALLY_EXHAUSTED' : 'BATCH_EXHAUSTED';
   err.onChainUnused = onChainUnused;
@@ -466,7 +467,7 @@ export function summarizeSpentLeaves(onChainUsed, spentByIndex) {
   let locallyBurned = 0;
   let messageLeaves = 0;
   let remaining = 0;
-  for (let i = 0; i < MAX_WOTS_LEAVES; i++) {
+  for (let i = 0; i < Math.max(MAX_WOTS_LEAVES, used.length); i++) {
     const chainUsed = !!used[i];
     const record = spent[String(i)] || spent[i];
     const local = !!record;
@@ -483,6 +484,6 @@ export function summarizeSpentLeaves(onChainUsed, spentByIndex) {
     messageLeaves,
     userOpLeaves: locallyBurned - messageLeaves,
     onChainUsed: onChainUsedCount,
-    onChainUnused: MAX_WOTS_LEAVES - onChainUsedCount,
+    onChainUnused: Math.max(MAX_WOTS_LEAVES, used.length) - onChainUsedCount,
   };
 }

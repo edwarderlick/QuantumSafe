@@ -15,7 +15,7 @@ export function nativeCallValue(callData) {
 }
 
 export function handleOpsGas(userOp) {
-  const inner = BigInt(userOp.callGasLimit) + BigInt(userOp.verificationGasLimit) + BigInt(userOp.preVerificationGas);
+  const inner = BigInt(userOp.callGasLimit) + BigInt(userOp.verificationGasLimit) * (userOp.protocolVersion === 3 && userOp.paymasterAndData && userOp.paymasterAndData !== '0x' ? 3n : 1n) + BigInt(userOp.preVerificationGas);
   const budget = inner + (inner + 4n) / 5n + 200_000n;
   return budget > 3_500_000n ? budget : 3_500_000n;
 }

@@ -1,43 +1,46 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import Layout from '../components/Layout';
 import { useWallet } from '../context/WalletContext';
-import { Alert, Button, Icon, SetupStepper, Badge, WalletLogo, WalletLogoRow, LiveNet, detectInjectedWallet, AddressCopy, ErrorDetails } from '../components/ui';
+import { WalletLogo, WalletLogoRow, detectInjectedWallet, ErrorDetails } from '../components/ui';
+import { subscribeInjectedWallets } from '../utils/injectedWallets.js';
+import SeedVaultDialog from '../components/SeedVaultDialog';
 import { humanizeUserError } from '../utils/userErrors';
-import { motion } from 'framer-motion';
-import { Stagger, StaggerItem, QuantumLoader, EASE } from '../motion';
-import { PageAura } from '../components/Atmosphere';
+
+const short = (v) => (v ? `${v.slice(0, 6)}…${v.slice(-4)}` : '');
 
 export default function ConnectWalletPage() {
   const navigate = useNavigate();
   const wallet = useWallet();
-  const { isConnected, isConnecting, address, connectBrowser, connectWalletConnect, disconnect, nextSetupPath, isAccountStateLoading } = wallet;
+  const { isConnected, isConnecting, address, connectBrowser, connectWalletConnect, cancelConnect, disconnect, nextSetupPath, isAccountStateLoading } = wallet;
   const [errorMsg, setErrorMsg] = useState('');
   const [errorObj, setErrorObj] = useState(null);
   const [activeRelay, setActiveRelay] = useState('');
-  const injected = detectInjectedWallet();
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [wallets, setWallets] = useState(() => detectInjectedWallet().wallets || []);
+  useEffect(() => subscribeInjectedWallets(setWallets), []);
 
   useEffect(() => {
     if (isConnected && !isAccountStateLoading) {
       const timer = setTimeout(() => {
         navigate(nextSetupPath || '/create-account');
-      }, 500);
+      }, 450);
       return () => clearTimeout(timer);
     }
   }, [isConnected, isAccountStateLoading, navigate, nextSetupPath]);
 
-  const handleConnectBrowser = async (providerLabel) => {
+  const handleConnectBrowser = async (wallet) => {
     setErrorMsg('');
     setErrorObj(null);
-    setActiveRelay(providerLabel);
+    setActiveRelay(wallet?.name || 'Browser wallet');
     try {
-      await connectBrowser();
+      await connectBrowser(wallet);
     } catch (err) {
+      if (err?.code === 'CONNECT_CANCELLED') return;
       console.error('Browser connection failed:', err);
       const info = humanizeUserError(err);
       const msg = err?.message || info.message;
-      if (msg.includes('No browser wallet') || msg.includes('not detected')) {
-        setErrorMsg('No browser extension (MetaMask/Rabby) found. Click below to use WalletConnect QR code on your mobile wallet.');
+      if (err?.code === 'NO_INJECTED' || msg.includes('No browser wallet') || msg.includes('not detected')) {
+        setErrorMsg('No browser extension (MetaMask/Rabby) found. Use WalletConnect below to scan with a mobile wallet.');
       } else {
         setErrorObj(err);
         setErrorMsg(info.message);
@@ -64,142 +67,148 @@ export default function ConnectWalletPage() {
   };
 
   return (
-    <Layout>
-      <div className="page">
-        <PageAura />
-        <div className="container">
-          <SetupStepper current={1} onGo={navigate} />
-          <div className="grid grid-main">
-          <motion.div className="card" initial={{ y: 12 }} animate={{ y: 0 }} transition={{ duration: 0.4, ease: EASE }}>
-            <div className="eyebrow">Step 1 of 4</div>
-            <h1 style={{ margin: '8px 0 10px' }}>Connect your wallet</h1>
-            <p className="lead" style={{ margin: 0 }}>
-              Your wallet becomes the owner of your Quantum Safe smart account. You'll approve the connection in your wallet. Nothing is
-              sent or signed yet.
-            </p>
+    <div className="onb-wrap">
+      <div className="onb-steps-bar" role="navigation" aria-label="Setup steps">
+        <button type="button" className="onb-step-pill active" onClick={() => navigate('/connect-wallet')}><i>1</i>Connect</button>
+        <button type="button" className="onb-step-pill" onClick={() => navigate('/create-account')}><i>2</i>Create account</button>
+        <button type="button" className="onb-step-pill" onClick={() => navigate('/validator-switch')}><i>3</i>Signing keys</button>
+      </div>
 
-            {isConnecting && (
-              <div className="mt-16">
-                <div className="loader-stage"><QuantumLoader size={60} label="Waiting for approval" /></div>
-                <Alert tone="pink" icon="wallet" title="Waiting for approval…">
-                  Check {activeRelay || 'your wallet'} to approve the connection.{' '}
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() => {
-                      disconnect();
-                      setActiveRelay('');
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </Alert>
-              </div>
-            )}
-
-            {isConnected && (
-              <div className="mt-16">
-                <Alert tone="success" title="Connected">
-                  <AddressCopy value={address} />. Taking you to the next step…{' '}
-                  <button type="button" className="link-btn" onClick={disconnect}>
-                    Disconnect
-                  </button>
-                </Alert>
-              </div>
-            )}
-
-            {errorMsg && (
-              <div className="mt-16">
-                <Alert tone="error" title={errorObj ? humanizeUserError(errorObj).title : 'Connection problem'} onClose={() => { setErrorMsg(''); setErrorObj(null); }}>
-                  {errorMsg}
-                  {errorObj ? <ErrorDetails error={errorObj}><></></ErrorDetails> : null}
-                  {errorMsg.includes('WalletConnect') && (
-                    <div className="mt-8">
-                      <Button size="sm" variant="dark" icon="qr" onClick={handleConnectWalletConnect}>
-                        Open WalletConnect QR code
-                      </Button>
-                    </div>
-                  )}
-                </Alert>
-              </div>
-            )}
-
-            <Stagger onMount delay={0.15} className="stack-sm mt-24">
-              <StaggerItem
-                as="button"
-                type="button"
-                className="wallet-option"
-                disabled={!!activeRelay}
-                onClick={() => handleConnectBrowser(injected.detected ? injected.name : 'MetaMask / Browser Extension')}
-              >
-                <span className="icon-tile brand"><WalletLogo id={injected.id} size={48} /></span>
-                <span className="grow">
-                  <span className="title">
-                    {injected.detected ? injected.name : 'MetaMask / Browser extension'}
-                    {injected.detected ? <Badge tone="green">Detected</Badge> : <Badge tone="pink">Recommended</Badge>}
-                  </span>
-                  <span className="sub">MetaMask, Rabby, Brave, Coinbase and other installed wallets</span>
-                </span>
-                {activeRelay && activeRelay !== 'WalletConnect' ? <span className="spinner" /> : <Icon name="arrow" />}
-              </StaggerItem>
-              <StaggerItem as="button" type="button" className="wallet-option" disabled={!!activeRelay} onClick={handleConnectWalletConnect}>
-                <span className="icon-tile brand"><WalletLogo id="walletconnect" size={48} /></span>
-                <span className="grow">
-                  <span className="title">WalletConnect</span>
-                  <span className="sub">Scan a QR code with any mobile wallet app</span>
-                </span>
-                {activeRelay === 'WalletConnect' ? <span className="spinner" /> : <Icon name="arrow" />}
-              </StaggerItem>
-            </Stagger>
-
-            <div className="row-wrap mt-16" style={{ alignItems: 'center', gap: 12 }}>
-              <span className="text-muted text-xs mb-0">Works with</span>
-              <WalletLogoRow />
-            </div>
-            <div className="card-soft row-wrap between mt-24 text-sm">
-              <span className="row" style={{ gap: 8 }}><LiveNet extra={null} /></span>
-              <span className="text-muted">Inner UserOp gas: paymaster. Outer handleOps: your wallet.</span>
-            </div>
-
-            <div className="row-wrap mt-24">
-              <Button variant="secondary" icon="back" onClick={() => navigate('/')}>
-                Back to home
-              </Button>
-              <Button arrow onClick={() => navigate(isConnected ? (nextSetupPath || '/dashboard') : '/dashboard')}>
-                {isConnected ? 'Continue' : 'Go to dashboard'}
-              </Button>
-            </div>
-          </motion.div>
-
-          <motion.aside
-            className="stack side-panel"
-            initial={{ y: 12 }}
-            animate={{ y: 0 }}
-            transition={{ duration: 0.45, ease: EASE }}
-          >
-            <div className="card card-pink">
-              <div className="loader-stage"><QuantumLoader size={72} label="Quantum-safe core" /></div>
-              <h3 className="center">What happens next</h3>
-              <p className="text-muted center mt-0">Your wallet becomes the owner. Nothing is signed until you create the account.</p>
-              <div className="kv">
-                <div className="kv-row"><span>1. Connect</span><span>You are here</span></div>
-                <div className="kv-row"><span>2. Create</span><span>Deploy ERC-4337</span></div>
-                <div className="kv-row"><span>3. Turn on Winternitz OTS</span><span>Hash-based keys</span></div>
-                <div className="kv-row"><span>4. Send</span><span>One-time keys</span></div>
-              </div>
-            </div>
-            <div className="card">
-              <div className="row between">
-                <span className="icon-tile"><Icon name="shield" size={20} /></span>
-                <LiveNet />
-              </div>
-              <h3 className="mt-16">Same wallet, stronger keys</h3>
-              <p className="text-muted mb-0">No new seed phrase. Hash-based Winternitz OTS keys are generated for this smart account, and you can switch security any time.</p>
-            </div>
-          </motion.aside>
-          </div>
+      <div className="page-head">
+        <div>
+          <h1 className="title">Connect your wallet</h1>
+          <p className="sub">Your wallet becomes the owner of your QuantumSafe smart account. Nothing is signed yet.</p>
         </div>
       </div>
-    </Layout>
+
+      <div className="onb-hero-grid">
+        <section className="sheet pad">
+          {isConnecting && (
+            <div className="proto-notice">
+              <div className="proto-notice-copy">
+                <b>Waiting for approval in {activeRelay || 'your wallet'}…</b>
+                <span>Confirm the connection prompt in your wallet extension or mobile app.</span>
+              </div>
+              <button
+                type="button"
+                className="proto-pill-btn"
+                onClick={() => { cancelConnect?.(); disconnect(); setActiveRelay(''); }}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
+          {isConnected && address && (
+            <div className="proto-notice ok">
+              <div className="proto-notice-copy">
+                <b>Wallet connected ({short(address)})</b>
+                <span>{isAccountStateLoading ? 'Checking your smart account status…' : 'Redirecting to the next step…'}</span>
+              </div>
+              <button type="button" className="proto-pill-btn primary" onClick={() => navigate(nextSetupPath || '/create-account')}>
+                Continue →
+              </button>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="proto-notice err">
+              <div className="proto-notice-copy">
+                <b>Could not connect</b>
+                <span>{errorMsg}</span>
+                {errorObj && <ErrorDetails error={errorObj} />}
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {wallets.length === 0 ? (
+              <div className="onb-wallet-opt" role="status">
+                <WalletLogo id="metamask" size={34} />
+                <div className="ow-meta">
+                  <b>No browser wallet installed</b>
+                  <small>Install MetaMask, Rabby, or another extension, or scan with WalletConnect</small>
+                </div>
+              </div>
+            ) : wallets.map((wallet) => (
+              <button
+                key={wallet.rdns || wallet.uuid || wallet.id}
+                type="button"
+                className="onb-wallet-opt"
+                disabled={isConnecting}
+                onClick={() => handleConnectBrowser(wallet)}
+              >
+                {wallet.icon
+                  ? <img src={wallet.icon} alt="" width={34} height={34} />
+                  : <WalletLogo id={wallet.id || 'metamask'} size={34} />}
+                <div className="ow-meta">
+                  <b>
+                    {wallet.name}
+                    <span className="tag p">Detected</span>
+                  </b>
+                  <small>Use the wallet installed in this browser</small>
+                </div>
+                <span style={{ color: 'var(--pp-muted)', fontSize: 16 }}>→</span>
+              </button>
+            ))}
+
+            <button
+              type="button"
+              className="onb-wallet-opt"
+              disabled={isConnecting}
+              onClick={handleConnectWalletConnect}
+            >
+              <WalletLogo id="walletconnect" size={34} />
+              <div className="ow-meta">
+                <b>WalletConnect</b>
+                <small>Scan a QR code with any mobile wallet app</small>
+              </div>
+              <span style={{ color: 'var(--pp-muted)', fontSize: 16 }}>→</span>
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--pp-line)', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span style={{ fontSize: 12, color: 'var(--pp-muted)' }}>Works with</span>
+              <WalletLogoRow size={22} />
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="proto-pill-btn" onClick={() => navigate('/welcome')}>← Back</button>
+              <button type="button" className="proto-pill-btn dark" onClick={() => navigate('/dashboard')}>Go to Home</button>
+            </div>
+          </div>
+        </section>
+
+        <aside style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <section className="sheet pad">
+            <div className="h-row">
+              <h3>What happens next</h3>
+              <span className="tag g">{wallet.chainConfig.name}</span>
+            </div>
+            <div className="onb-kv">
+              <div className="onb-kv-row"><span>1. Connect</span><b>You are here</b></div>
+              <div className="onb-kv-row"><span>2. Create account</span><b>Deploy ERC-4337 smart account</b></div>
+              <div className="onb-kv-row"><span>3. Signing keys</span><b>Enable W-OTS+ or Hybrid</b></div>
+              <div className="onb-kv-row"><span>4. Backup</span><b>Save encrypted key file</b></div>
+            </div>
+          </section>
+
+          <section className="sheet pad">
+            <div className="h-row">
+              <h3>Returning user?</h3>
+              <span className="tag n">Encrypted vault</span>
+            </div>
+            <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--pp-muted)', lineHeight: 1.5 }}>
+              If you already exported a QuantumSafe encrypted key backup on another device, you can restore it now or after connecting.
+            </p>
+            <button type="button" className="proto-pill-btn" onClick={() => setRestoreOpen(true)}>
+              Restore from backup file
+            </button>
+          </section>
+        </aside>
+      </div>
+
+      <SeedVaultDialog open={restoreOpen} mode="restore" onClose={() => setRestoreOpen(false)} />
+    </div>
   );
 }
