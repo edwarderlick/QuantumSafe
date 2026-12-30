@@ -1463,6 +1463,9 @@ test('Light wallet dialogs pair light surfaces with readable semantic text, incl
  assert.match(css,/\[data-theme="light"\] \.modal \.btn\.ghost\{background:var\(--qs-light-inset\);color:var\(--ink-2\)/);
  assert.match(css,/\.qs-discovery-warn p\{[^}]*color:var\(--ink,#eee\)/);
  assert.match(css,/\[data-theme="light"\] \.qs-discovery-warn p\{color:var\(--ink,#282a26\)/);
+ assert.match(css,/\.qs-discovery-warn \.btn\.primary\{background:#315d4b;color:#f5f8f2/);
+ assert.match(css,/\[data-theme="light"\] \.qs-discovery-warn \.btn\.primary\{background:#315d4b;color:#f5f8f2/);
+ assert.match(css,/\[data-theme="dark"\] \.qs-discovery-warn \.btn\.primary\{background:#efeee9;color:#161616/);
 });
 test('Light wallet text palette meets WCAG AA contrast on both dialog surfaces',()=>{
  const css=fs.readFileSync(new URL('../wallet-flow.css',import.meta.url),'utf8');
