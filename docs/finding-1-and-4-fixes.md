@@ -74,9 +74,7 @@ Other files that *read* those values (no extra hardcoded addresses after this pa
 
 - `src/contracts/accountService.js` — EntryPoint `handleOps` / `getUserOpHash` / `balanceOf`, factory `createAccount` / `getAddress`, paymaster deposit
 - `src/contracts/abis.js` — ABIs only
-- `src/pages/CreateAccountPage.jsx` — factory and validator from `contractAddresses` (no more hardcoded `0x95c9…244C`)
-- `src/pages/SendTransferPage.jsx` — shows `contractAddresses.entryPoint`
-- `src/pages/SettingsPage.jsx` — manifest `contracts.*`
+- `src/wallet-flow-ui.js` — live wallet create/send/settings (former CreateAccountPage / SendTransferPage / SettingsPage)
 - `src/components/Layout.jsx` — explorer link for EntryPoint
 - `src/context/WalletContext.jsx` — `getContractAddresses(chainId)`
 

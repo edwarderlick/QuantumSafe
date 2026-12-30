@@ -35,13 +35,10 @@ Step 3 files:
 
 - `contracts/src/core/QuantumSafeAccount.sol`
 - `contracts/test/QuantumSafe.t.sol`
-- `src/components/BatchTransferForm.jsx`
-- `src/components/PendingUserOpBanner.jsx`
 - `src/contracts/abis.js`
 - `src/contracts/accountService.js`
 - `src/context/WalletContext.jsx`
-- `src/pages/SendTransferPage.jsx`
-- `src/pages/HistoryPage.jsx`
+- `src/wallet-flow-ui.js` (live send, batch, and activity; former SendTransferPage / HistoryPage / BatchTransferForm)
 - `src/utils/batchTransfer.js`
 - `src/utils/batchTransfer.test.js`
 - `src/utils/activityLog.js`

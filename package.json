@@ -2,6 +2,7 @@
   "name": "quantumsafe-wallet",
   "private": true,
   "version": "1.0.0",
+  "description": "Post-quantum ready ERC-4337 smart account wallet on QMS Testnet (W-OTS+ and hybrid signing)",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -1,10 +1,28 @@
-# QuantumSafe v2 contracts
+# QuantumSafe contracts
 
-The live suite targets **QMS Testnet (19480)**. Base Sepolia and Arbitrum Sepolia remain configured as coming soon and are disabled in the frontend. See the [root README](../README.md) for wallet UI and vault features.
+The live suite is **v3** on **QMS Testnet (19480)**. v2 remains operational for existing accounts (Move to v3 in the wallet). Base Sepolia and Arbitrum Sepolia stay configured as coming soon and are disabled in the frontend.
 
-## Live QMS v2 addresses
+See the [root README](../README.md) for the wallet UI, network details, and QWAP swap addresses.
 
-Cross-checked against [addresses.js](../src/contracts/addresses.js) and [deployed_addresses.json](deployed_addresses.json). Deployment block: **182588**. RPC: `https://rpc.testnet.qms.finance`.
+## Live QMS v3 addresses
+
+From [deployments/qms-testnet-v3.json](../deployments/qms-testnet-v3.json), matching [addresses.js](../src/contracts/addresses.js). Deployed around block **247152**. Source verified on QMSScan.
+
+| Contract | Address | Explorer |
+| :--- | :--- | :--- |
+| EntryPoint | `0x80b02DfAd89fBF69B69C4FfCccF218a3aAAd7396` | [QMSScan](https://testnet.qmsscan.io/address/0x80b02DfAd89fBF69B69C4FfCccF218a3aAAd7396) |
+| SenderCreator | `0x6947a23C13d6f0222dD5277c724cfBfedebc1b22` | [QMSScan](https://testnet.qmsscan.io/address/0x6947a23C13d6f0222dD5277c724cfBfedebc1b22) |
+| ECDSAValidator | `0x69e001645d57Da9E8422c90AC2041bd70Cacce5A` | [QMSScan](https://testnet.qmsscan.io/address/0x69e001645d57Da9E8422c90AC2041bd70Cacce5A) |
+| HashBasedValidator | `0xE9fc870D131421e9F32d3cb48BbC397B73F07c65` | [QMSScan](https://testnet.qmsscan.io/address/0xE9fc870D131421e9F32d3cb48BbC397B73F07c65) |
+| HybridValidator | `0x35B2Ff179177934c2734b5e2F42F0238d0260044` | [QMSScan](https://testnet.qmsscan.io/address/0x35B2Ff179177934c2734b5e2F42F0238d0260044) |
+| AccountFactory | `0x0f3DF29cAa2ceB10f3C5E078962339b0c053EC17` | [QMSScan](https://testnet.qmsscan.io/address/0x0f3DF29cAa2ceB10f3C5E078962339b0c053EC17) |
+| BasicPaymaster | `0x4a24C2f1E1bda0F767898749747BDd0c82F15413` | [QMSScan](https://testnet.qmsscan.io/address/0x4a24C2f1E1bda0F767898749747BDd0c82F15413) |
+
+v3 Solidity lives in [v3/](v3/). Do not mix v2 scripts or addresses with the v3 suite.
+
+## v2 (legacy) QMS addresses
+
+Cross-checked against [addresses.js](../src/contracts/addresses.js) and [deployed_addresses.json](deployed_addresses.json). Deployment block: **182588**.
 
 | Contract | Address | Explorer |
 | :--- | :--- | :--- |
@@ -15,76 +33,51 @@ Cross-checked against [addresses.js](../src/contracts/addresses.js) and [deploye
 | HybridValidator | `0xB24f55907aa5A43e772B1Ea0d3955c802767adE5` | [QMSScan](https://testnet.qmsscan.io/address/0xB24f55907aa5A43e772B1Ea0d3955c802767adE5) |
 | AccountFactory | `0x251E9521bE6B4A42A8F424a0778e13f85FE9FB1E` | [QMSScan](https://testnet.qmsscan.io/address/0x251E9521bE6B4A42A8F424a0778e13f85FE9FB1E) |
 | BasicPaymaster | `0x027985143467e4B5b9A5F808E98Dea80c14eA5d0` | [QMSScan](https://testnet.qmsscan.io/address/0x027985143467e4B5b9A5F808E98Dea80c14eA5d0) |
-| SampleAccount | `0xDffd04eD14cB4BAa7AF653a7dCED05615cE03af3` | [QMSScan](https://testnet.qmsscan.io/address/0xDffd04eD14cB4BAa7AF653a7dCED05615cE03af3) |
 
-Retired v1 QMS suites remain in the frontend's previous-generation catalog only for **Move all funds**. Every old account must validate through its original EntryPoint. Do not replace retired catalog entries or submit those accounts through the current EntryPoint. Historical L2 manifests are not the active QMS v2 deployment.
+Retired v1 QMS suites remain in the frontend previous-generation catalog only for **Move all funds**. A retired account must use its original EntryPoint.
 
-## Contracts and authorization
+## Roles
 
 | Contract | Role |
 | :--- | :--- |
-| `QuantumSafeAccount` | `VERSION = 2.0.0-quantum-safe`, `SESSION_KEYS_VERSION = 1`. Immutable EntryPoint; atomic factory initialization; primary validation, scoped session keys, single/batch execution, timelocked validator management, and read-only EIP-1271 verification. |
-| `QuantumSafeAccountFactory` | CREATE2 address prediction and atomic deployment/initialization. The frontend starts with ECDSA owner init data; later validator changes preserve that account address. |
-| `EntryPoint` | Custom lightweight ERC-4337 coordinator, nonce/prefund accounting, optional paymaster validation, and execution. `handleOps` and `withdrawTo` reject reentrancy. This is not the canonical v0.6/v0.7 EntryPoint. |
-| `SenderCreator` | EntryPoint-only initCode helper; factory calls do not inherit the EntryPoint's caller privileges. |
-| `ECDSAValidator` | Registered secp256k1 owner, 65-byte signatures, raw digest and EIP-191 support. |
-| `HashBasedValidator` | Winternitz OTS, 16 Merkle leaves per batch, `usedLeaves[account][epoch][index]`, `usedRoots`, atomic next-root rotation, and offline PQ recovery roots/leaves. |
-| `HybridValidator` | Inherits WOTS/recovery behavior and requires a registered ECDSA owner **and** valid unused WOTS leaf. ECDSA verifies first, before leaf consumption. WOTS state is independent from the PQ-only module. |
-| `BasicPaymaster` | Allowlist-only inner UserOp gas sponsorship with per-op, gas, and per-account caps. Outer transaction fees remain the connected wallet's responsibility. |
+| `QuantumSafeAccount` | Immutable EntryPoint; atomic factory initialization; primary validation, scoped spending keys, single/batch execution, timelocked validator management, and read-only EIP-1271 verification. v3 `VERSION` is the live account; v2 accounts stay `2.0.0-quantum-safe`. |
+| `QuantumSafeAccountFactory` | CREATE2 address prediction and atomic deployment. The frontend starts with ECDSA owner init data; later validator changes keep the same address. |
+| `EntryPoint` | Custom lightweight ERC-4337 coordinator. This is not the canonical v0.6/v0.7 EntryPoint. |
+| `SenderCreator` | EntryPoint-only initCode helper. |
+| `ECDSAValidator` | secp256k1 owner signatures (raw digest and EIP-191). |
+| `HashBasedValidator` | W-OTS+ Merkle one-time signatures. v3: 64 keys (depth 6). v2: 16 keys (depth 4). |
+| `HybridValidator` | ECDSA **and** an unused W-OTS+ leaf. ECDSA is checked first so an invalid owner signature cannot burn a leaf. |
+| `BasicPaymaster` | Allowlist-only inner UserOp gas sponsorship. Outer transaction fees stay with the connected wallet. |
 
-## v2 security flows
+## Paymaster defaults
 
-### Timelocked engine switching
+- `sponsorAll = false`; `sponsorFactoryAccounts = false`
+- `maxOpCost = 0.001` QMS; `maxSponsoredGas = 1,200,000`
+- `maxCostPerAccount = 0.002` QMS; `maxOpsPerAccount = 10`
 
-1. Submit a primary-authorized `proposeValidatorSwitch(newValidator, initData)` UserOperation. The account stores the target, init-data hash, and execution time.
-2. Wait **24 hours**. `executeValidatorSwitch(newValidator, initData)` must match the stored proposal.
-3. `cancelValidatorSwitch()` can cancel it; another proposal replaces it and restarts the delay.
-
-Legacy `setValidator` reverts on v2. The frontend retains instant-switch compatibility for v1 accounts where applicable, while retired-account rescue remains routed to the original suite.
-
-### WOTS and Hybrid
-
-A normal PQ/Hybrid UserOp consumes one leaf. The final unused daily leaf is reserved for rotation and a fresh root cannot reuse an installed `usedRoots` entry. `rotateKey` and its next-root commitment follow the existing atomic rotation flow. Validator `validateSignature` accepts calls from the account only. Installing another WOTS engine requires a fresh tree; do not share exposed secrets across independent validator state.
-
-Hybrid init data is `abi.encode(address owner, bytes32 merkleRoot)` (64 bytes). Its signature is the **65-byte ECDSA prefix plus 2304-byte Merkle WOTS payload**, optionally followed by the 32-byte next-root commitment: exactly **2369 or 2401 bytes**. Both factors authorize the operation; invalid ECDSA cannot burn the PQ leaf.
-
-### Spending/session keys
-
-The primary validator authorizes `addSessionKey` and `revokeSessionKey`. Keys have a time window up to **30 days**, per-transfer and total limits, and an optional recipient lock. Session signatures authorize only the canonical 132-byte native `execute` call. Tokens, batches, self-calls, and management calls are excluded. Self-funded gas is reserved against the total cap. A failed execution can conservatively retain its session spend/gas reservation.
-
-### Atomic batch sends and ERC-20
-
-The ABI is `executeBatch(address[] dest, uint256[] value, bytes[] func)`: matching non-empty arrays and at most **20 calls**, callable by EntryPoint/self. Revert reasons bubble and all sub-call effects roll back on failure. ERC-20 `transfer` calls reject false/malformed returns while accepting no-return tokens. The frontend supports 2-10 recipient rows and preflights balances, transfers, and gas. One PQ/Hybrid batch UserOperation consumes one WOTS leaf across all recipients. A validation-time leaf remains spent if only inner execution fails.
-
-### Offline PQ recovery and EIP-1271
-
-`setRecoveryRoot` installs a separate recovery Merkle tree through the account. `recoverMerkleRoot(account, newRoot, recoverySignature)` uses an unused, domain-bound offline recovery leaf to replace the daily root. The UI exports a distinct encrypted offline recovery backup; ordinary daily-key backups serve a different purpose.
-
-`isValidSignature` staticcalls `checkSignature` and returns `0x1626ba7e` for a valid signature or `0xffffffff` otherwise. View verification does not consume on-chain leaves. The UI marks a PQ/Hybrid leaf locally spent when signing a message, preventing later reuse for a UserOp. Session keys are rejected for EIP-1271 signing.
-
-### Paymaster defaults
-
-- `sponsorAll = false`; `sponsorFactoryAccounts = false`.
-- `maxOpCost = 0.001` QMS; `maxSponsoredGas = 1,200,000`.
-- `maxCostPerAccount = 0.002` QMS; `maxOpsPerAccount = 10`.
-
-These defaults are owner-configurable. Depositing funds does not make an account eligible. There is no claim of free outer transactions or universal sponsorship.
+Depositing funds does not make an account eligible.
 
 ## Build and tests
 
-From `contracts/`:
+v2 (this directory):
 
 ```sh
 forge build
 forge test
 ```
 
-**75 Foundry tests pass:** `QuantumSafeTest` has 60 and `SessionKeysTest` has 15. They cover creation, ECDSA/PQ/Hybrid UserOps, malformed and replayed signatures, griefing protection, root rotation/reuse, timelock/cancel flows, recovery leaves, EIP-1271 view behavior, mixed atomic batches and rollback, restricted session policies, sponsorship caps, and EntryPoint/SenderCreator guards.
+v3:
 
-Compiler settings in `foundry.toml`: Solidity **0.8.24**, **Shanghai**, optimizer **200 runs**, and **via IR**.
+```sh
+forge test --root v3
+```
+
+Last local run: **75** Foundry tests in this directory (`QuantumSafeTest` 60, `SessionKeysTest` 15) and **93** in `v3/` (`QuantumSafeTest` 60, `V3SecurityTest` 18, `SessionKeysTest` 15).
+
+Compiler settings in `foundry.toml`: Solidity **0.8.24**, **Shanghai**, optimizer **200 runs**, **via IR**.
 
 ## Deployment operations
 
-Follow the [v2 QMS redeploy checklist](../docs/redeploy-checklist.md). Run scripts from `contracts/` so Foundry loads the gitignored credentials. Never print, log, or commit private keys or environment-file contents. A simulation can overwrite the address JSON with unbroadcast addresses: back up and restore manifests after dry-runs.
+Follow the [QMS redeploy checklist](../docs/redeploy-checklist.md). Run scripts from `contracts/` so Foundry loads gitignored credentials. Never print, log, or commit private keys. A simulation can overwrite address JSON with unbroadcast addresses: back up and restore manifests after dry-runs.
 
-`script/Deploy.s.sol:DeployQuantumSafe` deploys EntryPoint, its SenderCreator, all three validators, factory, BasicPaymaster, and a sample account. Paymaster funding is separate through `script/FundPaymaster.s.sol:FundPaymaster`. Leave retired deposits alone; the old withdrawal script is historical.
+v3 deploy tooling lives under `v3/script/`. Do not broadcast without explicit authorization.

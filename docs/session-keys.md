@@ -93,8 +93,7 @@ outer transaction gas.
 - `src/context/WalletContext.jsx`
 - `src/contracts/abis.js`
 - `src/contracts/accountService.js`
-- `src/pages/SendTransferPage.jsx`
-- `src/pages/SettingsPage.jsx`
+- `src/wallet-flow-ui.js` (live wallet send and settings; former SendTransferPage / SettingsPage)
 - `src/utils/sessionKeys.js`
 - `src/utils/sessionKeys.test.js`
 - `src/utils/v2Account.js`

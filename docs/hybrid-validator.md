@@ -67,18 +67,13 @@ Frontend coverage uses the repository's existing `node --test` runner via
 - `docs/hybrid-validator.md`
 - `package.json`
 - `src/components/Layout.jsx`
-- `src/components/ReseedFlow.jsx`
 - `src/components/WalletModal.jsx`
 - `src/components/ui.jsx`
 - `src/context/WalletContext.jsx`
 - `src/contracts/abis.js`
 - `src/contracts/accountService.js`
 - `src/contracts/addresses.js`
-- `src/pages/CreateAccountPage.jsx`
-- `src/pages/DashboardPage.jsx`
-- `src/pages/SendTransferPage.jsx`
-- `src/pages/SettingsPage.jsx`
-- `src/pages/ValidatorSwitchPage.jsx`
+- `src/wallet-flow-ui.js` (live wallet UI; former React pages such as CreateAccount/Dashboard/Send/Settings/ValidatorSwitch)
 - `src/utils/hybridValidator.js`
 - `src/utils/hybridValidator.test.js`
 - `src/utils/pqState.js`

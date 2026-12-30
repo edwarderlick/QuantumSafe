@@ -35,14 +35,13 @@ The unlock dialog sends the recovered passphrase through the existing vault-unlo
 
 - `contracts/test/QuantumSafe.t.sol`
 - `src/components/Eip1271Card.jsx`
-- `src/components/PasskeyVaultControls.jsx`
 - `src/components/SeedVaultDialog.jsx`
 - `src/context/WalletContext.jsx`
 - `src/contracts/accountService.js`
 - `src/crypto/passkeyVault.js`
 - `src/crypto/passkeyVault.test.js`
 - `src/crypto/seedSession.js`
-- `src/pages/SettingsPage.jsx`
+- `src/wallet-flow-ui.js` (live Sign & Verify and passkey settings; former SettingsPage / PasskeyVaultControls)
 - `src/utils/eip1271.js`
 - `src/utils/eip1271.test.js`
 - `src/utils/spentLeaves.js`
