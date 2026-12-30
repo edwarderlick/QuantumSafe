@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Hybrid keys card</title>
+<style>
+html,body{margin:0;background:#111;color:#eeefe9;font-family:Inter,system-ui,sans-serif}
+.shot{min-height:100dvh;box-sizing:border-box;padding:32px;display:flex;align-items:flex-start}
+.keys{display:flex;align-items:center;gap:12px;width:min(420px,100%);background:#1d2421de;border:1px solid #bfd1c00c;border-radius:99px;padding:10px 13px}
+.keys-icon{display:grid;place-items:center;width:28px;height:28px;background:#30342c;border-radius:50%;flex:none}
+.keys-l{font-size:10px;display:block;color:#a9aaa2}
+.keys-n{font-size:12px;font-weight:500;margin-top:2px}
+.keys-n b{font:500 14px system-ui;color:#eeefe9}
+.keys-n span{font-size:11px;color:#a9aaa2;margin-left:4px}
+</style>
+</head>
+<body>
+<div class="shot">
+  <section class="keys">
+    <span class="keys-icon" aria-hidden="true">🔑</span>
+    <div>
+      <span class="keys-l">One-time signing keys</span>
+      <div class="keys-n"><b>62</b><span>of 64 available</span></div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

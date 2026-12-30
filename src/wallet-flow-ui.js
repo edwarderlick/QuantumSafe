@@ -1929,7 +1929,7 @@ function bindLiveSettingsTabs(){
 }
 function paintSigningProtectionState(s,stage,cards){
   const unknown=s?.accountGenerationLoading===true||s?.validatorLoading===true;
-  const pq=!!s?.isPq||['pq','hybrid'].includes(s?.activeValidator),loading=unknown||s?.keyDataLoading===true;
+  const pq=!!s?.isPq||['pq','hybrid'].includes(s?.activeValidator),loading=unknown||s?.keyDataLoading===true||(pq&&(s?.signaturesLeft==null||!Number.isFinite(Number(s.signaturesLeft))));
   const hero=$('.sec-hero'),meter=$('.sh-meter'),count=s?.keysPerBatch||(!unknown?keyBatchSize(s):null);
   if(hero){const title=$('.fv',hero),copy=$('.fs',hero),heading=$('.fk',hero);if(title)title.textContent=unknown?'Checking protection':s?.validatorLabel||'Signing protection';if(copy)copy.textContent=unknown?'Reading your account and protection from QMS Testnet.':pq?'Each signature uses one key. Save a current backup and refresh before the last key.':'Your owner wallet signs. Protection switches take 24 hours.';if(heading)heading.innerHTML=emojiBadge(unknown?'info':s?.activeValidator==='hybrid'?'hybrid':pq?'pq':'ecdsa','qs-emoji-small')+'<span>Signing protection</span>';}
   if(meter){
@@ -2607,11 +2607,11 @@ function paintDiscoveryCard(){
   return;
  }
  if(discoverySetupIntent===securityScope(s)){$('#qsAccountDiscovery')?.remove();view.classList.remove('qs-is-discovering');return;}
- const elapsed=Date.now()-discoveryUiStarted,failed=!!(s.accountLookupError||s.accountLookupNotFound||elapsed>=15000),slow=elapsed>=6000||s.accountLookupSlow;
+ const elapsed=Date.now()-discoveryUiStarted,notFound=!!s.accountLookupNotFound,rpcFailed=!!(s.accountLookupError&&!s.accountLookupNotFound),failed=notFound||rpcFailed,slow=elapsed>=6000||s.accountLookupSlow||(elapsed>=15000&&s.isAccountStateLoading);
  view.classList.add('qs-is-discovering');let host=$('#qsAccountDiscovery');if(!host){view.insertAdjacentHTML('afterbegin','<section id="qsAccountDiscovery" class="qs-account-discovery" aria-live="polite"></section>');host=$('#qsAccountDiscovery');}
  if(elapsed<400&&!failed){host.innerHTML=discoverySkeleton();return;}
  const title=failed?"We couldn't find an account for this wallet":'Finding your account';
- const subtitle=failed?(s.accountLookupNotFound?'No matching account was found. Check your owner wallet or restore a backup.':'QMS Testnet could not finish the lookup. Your funds and keys are unchanged.'):slow?'Still checking QMS Testnet. The network is a bit slow.':'Looking up '+shortAddr(s.address)+' on QMS Testnet';
+ const subtitle=failed?(notFound?'No account yet. Check your owner wallet, restore a backup, or create a new account.':'QMS Testnet could not finish the lookup. Your funds and keys are unchanged.'):slow?'Still checking QMS Testnet. The network is a bit slow.':'Looking up '+shortAddr(s.address)+' on QMS Testnet';
  host.innerHTML='<div class="qs-discovery-card"><span class="qs-discovery-icon '+(failed?'is-still':'')+'" aria-hidden="true">'+(failed?'&#128269;':'&#128269;')+'</span><div class="qs-discovery-copy"><h2>'+title+'</h2><p>'+esc(subtitle)+'</p></div>'+(!failed&&slow?'<button type="button" class="link" id="qsDiscoveryRetry">Retry</button>':'')+(!failed?'<ol class="qs-discovery-steps"><li class="is-done"><i>&#10003;</i><span>Wallet connected</span></li><li class="is-active"><i>2</i><span>Checking accounts</span></li><li><i>3</i><span>Loading balances</span></li></ol>':'<div class="qs-discovery-actions">'+actionButton('qsDiscoveryRetry','Retry')+actionButton('qsDiscoveryBackup','I have a backup',false)+actionButton('qsDiscoveryCreate','Create a new account',false)+'</div>')+'</div>'+(!failed?discoverySkeleton():'');
  const retry=$('#qsDiscoveryRetry');if(retry)retry.onclick=()=>{discoveryUiScope='';retryAccountLookup(retry);paintDiscoveryCard();};
  const backup=$('#qsDiscoveryBackup');if(backup)backup.onclick=()=>flowAction(backup,()=>getBridge().actions.restoreBackup(),()=>{toast('Backup restored. Checking the account recorded in your backup.');getBridge().actions.retryAccountLookup();});

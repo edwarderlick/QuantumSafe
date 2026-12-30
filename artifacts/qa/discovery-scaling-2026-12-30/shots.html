@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Discovery scaling shots</title>
+<style>
+:root{--ink:#eeefe9;--muted:#a9aaa2;--pink:#ed65ca;--card:#1d1d1d;--line:#ffffff12;--paper:#111}
+html,body{margin:0;background:var(--paper);color:var(--ink);font-family:Inter,system-ui,sans-serif}
+.shot{min-height:100dvh;box-sizing:border-box;padding:32px;display:flex;flex-direction:column;gap:18px;justify-content:center;align-items:flex-start}
+.keys{display:flex;align-items:center;gap:12px;width:min(420px,100%);background:#1d2421de;border:1px solid #bfd1c00c;border-radius:99px;padding:10px 13px}
+.keys-icon{display:grid;place-items:center;width:28px;height:28px;background:#30342c;border-radius:50%;flex:none}
+.keys-l{font-size:10px;display:block;color:var(--muted)}
+.keys-n{font-size:12px;font-weight:500;margin-top:2px}
+.keys-n b{font:500 14px system-ui;color:#eeefe9}
+.keys-n span{font-size:11px;color:var(--muted);margin-left:4px}
+.toast{position:fixed;bottom:23px;left:50%;transform:translate(-50%,0);z-index:80;border:1px solid #425a3033;border-radius:13px;background:#304225;color:#e5efd9;padding:12px 16px;font-size:12px;opacity:1}
+.side{width:238px;padding:22px 16px;border-radius:22px;background:#161616}
+.acct{display:flex;align-items:center;gap:10px;width:100%;background:#1d1d1d;border:1px solid var(--line);border-radius:14px;padding:10px}
+.avatar{width:32px;height:32px;border-radius:10px;background:linear-gradient(120deg,#ed65ce,#cf2cad)}
+.acct .meta{display:flex;flex-direction:column;align-items:flex-start}
+.acct .meta b{font-size:13px}
+.acct .meta small{color:var(--muted);font-size:11px}
+.qs-discovery-card{width:min(560px,100%);display:flex;align-items:center;flex-wrap:wrap;gap:16px;padding:24px;border:1px solid var(--line);border-radius:24px;background:var(--card);box-sizing:border-box}
+.qs-discovery-icon{display:grid;place-items:center;width:46px;height:46px;border-radius:15px;background:#ec4bb722;font-size:25px}
+.qs-discovery-copy{flex:1;min-width:0}
+.qs-discovery-copy h2{margin:0 0 6px;font-size:22px;line-height:1.2}
+.qs-discovery-copy p{margin:0;font-size:13px;line-height:1.5;color:var(--muted)}
+.qs-discovery-actions{display:flex;gap:10px;width:100%;margin-top:6px}
+.btn{display:inline-flex;justify-content:center;align-items:center;flex:1;height:45px;padding:0 12px;border-radius:99px;font-size:13px;border:0;cursor:pointer}
+.btn.primary{background:#26371c;color:#f4f8ed}
+.btn.ghost{background:#ffffff14;color:var(--ink);border:1px solid #ffffff22}
+</style>
+</head>
+<body>
+<section class="shot" id="keys" hidden>
+  <section class="keys" id="keysCard">
+    <span class="keys-icon" aria-hidden="true">🔑</span>
+    <div class="keys-copy">
+      <span class="keys-l">One-time signing keys</span>
+      <div class="keys-n"><b>62</b><span>of 64 available</span></div>
+    </div>
+  </section>
+</section>
+<section class="shot" id="toast" hidden>
+  <div class="toast show">Account found · v2 ECDSA · 0xA539…EB31</div>
+</section>
+<section class="shot" id="none" hidden>
+  <div class="side">
+    <div class="acct"><span class="avatar"></span><span class="meta"><b>No account yet</b><small>0x1111…1111</small></span></div>
+  </div>
+  <div class="qs-discovery-card">
+    <span class="qs-discovery-icon is-still" aria-hidden="true">🔍</span>
+    <div class="qs-discovery-copy">
+      <h2>We couldn't find an account for this wallet</h2>
+      <p>No account yet. Check your owner wallet, restore a backup, or create a new account.</p>
+    </div>
+    <div class="qs-discovery-actions">
+      <button type="button" class="btn primary">Retry</button>
+      <button type="button" class="btn ghost">I have a backup</button>
+      <button type="button" class="btn ghost">Create a new account</button>
+    </div>
+  </div>
+</section>
+<script>
+const shot=new URLSearchParams(location.search).get('shot')||'keys';
+const el=document.getElementById(shot)||document.getElementById('keys');
+el.hidden=false;
+</script>
+</body>
+</html>

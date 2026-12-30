@@ -4,7 +4,7 @@
   let previewMode = false;
   let liveState = window.__QS_BRIDGE__?.state || null;
   renderLeaves=function(){
-    const s=liveState;if(getBridge()?.helpers?.accountLookupIdentity?.(s)?.missing){const leaves=$('#leaves');if(leaves)leaves.hidden=true;const text=$('#leafText');if(text)text.textContent='No account yet';const chip=$('#leafChip');if(chip)chip.textContent='No account yet';return;}const loading=!!(s?.keyDataLoading||s?.accountGenerationLoading||s?.validatorLoading),count=Number(s?.keysPerBatch)||8,left=Number(s?.signaturesLeft)||0;
+    const s=liveState;if(getBridge()?.helpers?.accountLookupIdentity?.(s)?.missing){const leaves=$('#leaves');if(leaves)leaves.hidden=true;const text=$('#leafText');if(text)text.textContent='No account yet';const chip=$('#leafChip');if(chip)chip.textContent='No account yet';return;}const countReady=Number.isFinite(Number(s?.signaturesLeft))&&s.signaturesLeft!=null,loading=!!(s?.keyDataLoading||s?.accountGenerationLoading||s?.validatorLoading||(s?.isPq&&!countReady)),count=Number(s?.keysPerBatch)||8,left=countReady?Number(s.signaturesLeft):0;
     const leaves=$('#leaves'),text=$('#leafText'),chip=$('#leafChip');
     if(leaves){leaves.hidden=!loading&&!s?.isPq;leaves.innerHTML=Array.from({length:count},(_,i)=>'<i class="'+(!loading&&s?.isPq&&i<left?'on':'')+'"></i>').join('');}
     if(text)text.textContent=loading?'Syncing keys':s?.isPq?left+' of '+count:'Owner wallet signing';
@@ -264,6 +264,8 @@
       } else if (st.mustCreate) {
         leafChipBtn.innerHTML = emojiBadge(st?.activeValidator==='hybrid'?'hybrid':st?.isPq?'pq':'ecdsa','qs-emoji-mini') + '<span id="leafChip">Create account</span>';
         leafChipBtn.onclick = () => openOnboardingModal('create');
+      } else if (st.isPq && (st.signaturesLeft==null || !Number.isFinite(Number(st.signaturesLeft)))) {
+        leafChipBtn.innerHTML=emojiBadge('info','qs-emoji-mini')+'<span id="leafChip">Syncing keys</span>';leafChipBtn.onclick=()=>go('security');
       } else if (st.isPq) {
         leafChipBtn.innerHTML = emojiBadge(st?.activeValidator==='hybrid'?'hybrid':st?.isPq?'pq':'ecdsa','qs-emoji-mini') + '<span id="leafChip">' + st.signaturesLeft + '/' + (st.keysPerBatch||16) + '</span> keys left';
         leafChipBtn.onclick = () => go('security');
@@ -284,6 +286,8 @@
       } else if (st.mustCreate) {
         $('.v', pqCard).textContent = 'Ready to deploy';
         $('small', pqCard).innerHTML = '<span id="leafText">Create account</span> on QMS Testnet';
+      } else if (st.isPq && (st.signaturesLeft==null || !Number.isFinite(Number(st.signaturesLeft)))) {
+        $('.v',pqCard).textContent=st.validatorLabel||'Syncing keys';$('small',pqCard).textContent='Reading your signing keys';
       } else if (st.isPq) {
         $('.v', pqCard).textContent = st.validatorLabel;
         $('small', pqCard).innerHTML = '<span id="leafText">' + st.signaturesLeft + ' of ' + (st.keysPerBatch||16) + '</span> one-time signatures left';
@@ -375,6 +379,7 @@
     updateChrome();
     const st = liveState;
     const bridge = getBridge();
+    const identity=getBridge()?.helpers?.accountLookupIdentity?.(st);
 
     // 1. HOME
     if (route === 'home') {
@@ -443,8 +448,8 @@
           if (kn) kn.innerHTML = '<b>—</b><span>Connect to see signing keys</span>';
         } else if (identity?.missing) {
           if(kl)kl.textContent='Signing protection';if(kn)kn.innerHTML='<b>None</b><span>No account yet</span>';
-        } else if (st.accountGenerationLoading||st.validatorLoading||st.keyDataLoading||(!st.isAccountDeployed&&st.isAccountStateLoading)) {
-          if(kl)kl.textContent='Signing protection';if(kn)kn.innerHTML='<b>Syncing</b><span>Reading your signing keys</span>';
+        } else if (st.accountGenerationLoading||st.validatorLoading||st.keyDataLoading||(st.isPq&&(st.signaturesLeft==null||!Number.isFinite(Number(st.signaturesLeft))))||(!st.isAccountDeployed&&st.isAccountStateLoading)) {
+          if(kl)kl.textContent='Signing protection';if(kn)kn.innerHTML='<b>Syncing keys</b><span>Reading your signing keys</span>';
         } else if (st.mustCreate) {
           if (kl) kl.textContent = 'Next step';
           if (kn) kn.innerHTML = '<b>Deploy</b><span>your ERC-4337 smart account</span>';
@@ -459,7 +464,7 @@
 
     }
 
-    if(st?.isPq&&!st?.keyDataLoading&&!st?.accountGenerationLoading&&!st?.validatorLoading){
+    if(st?.isPq&&!st?.keyDataLoading&&!st?.accountGenerationLoading&&!st?.validatorLoading&&st.signaturesLeft!=null&&Number.isFinite(Number(st.signaturesLeft))){
       const count=st.keysPerBatch||16;
       $$('.sh-num span').forEach(el=>{el.textContent='of '+count+' left';});
       $$('.leaves').forEach(el=>{el.innerHTML=Array.from({length:count},(_,i)=>'<i class="'+(i<st.signaturesLeft?'on':'')+'"></i>').join('');});

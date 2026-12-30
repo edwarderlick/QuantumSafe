@@ -97,11 +97,12 @@ test('Security shows all engines and prevents executing a timelock before it exp
 test('a restore without a discovered account cannot accidentally deploy one',()=>{
  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});h.context.openOnboardingModal('restore');assert.match(h.html,/No account found/);assert.ok(!h.nodes.has('qsDeployBtn'));assert.ok(h.nodes.has('qsChangeOwner'));assert.ok(h.nodes.has('qsCreateInstead'));assert.equal(h.calls.length,0);
 });
-test('a stalled lookup has retry, backup and explicit creation paths without a modal',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountStateLoading:true,address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint(15001);assert.match(h.discoveryHtml,/couldn't find an account/);for(const id of ['qsDiscoveryRetry','qsDiscoveryBackup','qsDiscoveryCreate'])assert.equal(typeof h.node(id).onclick,'function');assert.equal(h.open,false);});
+test('a stalled lookup keeps checking with retry while the RPC is still running',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountStateLoading:true,address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint(15001);assert.match(h.discoveryHtml,/Still checking QMS Testnet/);assert.equal(typeof h.node('qsDiscoveryRetry').onclick,'function');assert.doesNotMatch(h.discoveryHtml,/could not finish/);assert.equal(h.open,false);});
+test('finished scan with no match is No account yet with retry backup and create',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountStateLoading:false,accountLookupNotFound:true,accountLookupError:'none',address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint(0);assert.match(h.discoveryHtml,/No account yet/);assert.doesNotMatch(h.discoveryHtml,/could not finish/);for(const id of ['qsDiscoveryRetry','qsDiscoveryBackup','qsDiscoveryCreate'])assert.equal(typeof h.node(id).onclick,'function');});
 
 test('finding your account stays inline across background updates',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountStateLoading:true,address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint();assert.match(h.discoveryHtml,/Finding your account/);assert.match(h.discoveryHtml,/Wallet connected/);h.events['qs:bridge-update']();assert.match(h.discoveryHtml,/Finding your account/);assert.equal(h.open,false);});
 
-test('finding error gives plain copy and all recovery choices immediately',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,accountLookupError:'raw Request Arguments Version 99',address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint(0);assert.match(h.discoveryHtml,/qsDiscoveryRetry|qsDiscoveryBackup|qsDiscoveryCreate/);assert.doesNotMatch(h.discoveryHtml,/Request Arguments|Version 99/);});
+test('finding error gives plain copy and all recovery choices immediately',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,accountLookupError:'raw Request Arguments Version 99',address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint(0);assert.match(h.discoveryHtml,/could not finish/);assert.match(h.discoveryHtml,/qsDiscoveryRetry|qsDiscoveryBackup|qsDiscoveryCreate/);assert.doesNotMatch(h.discoveryHtml,/Request Arguments|Version 99/);});
 
 test('a rejected connection stays actionable and does not claim success',async()=>{
  const h=harness();h.bridge.actions.connectBrowser=async()=>{throw Error('You rejected the connection in your wallet.');};h.context.openOnboardingModal();await h.node('qsConnBrowser').onclick();assert.match(h.html,/You rejected the connection in your wallet/);assert.ok(h.nodes.has('qsConnectRetry'));assert.ok(h.open);assert.equal(h.calls.length,0);
@@ -1598,6 +1599,17 @@ test('failed lookup chrome shows No account yet with the owner address',()=>{
 });
 
 
+test('keys card never prints a null count and patchLiveView defines lookup identity',()=>{
+ const source=fs.readFileSync(new URL('../wallet-controller.js',import.meta.url),'utf8'),start=source.indexOf('  function patchLiveView()'),end=source.indexOf('  function patchLiveNumbers()');
+ const el=()=>({textContent:'',innerHTML:'',style:{},onclick:null,parentElement:null,querySelector:()=>null});
+ const kn=el();kn.innerHTML='<b>null</b><span>of 16 available</span>';const kl=el();const keysCard=el();
+ const st={isConnected:true,isAccountDeployed:true,isPq:true,activeValidator:'hybrid',signaturesLeft:null,keysPerBatch:64,keyDataLoading:false,accountGenerationLoading:false,validatorLoading:false};
+ const context={liveState:st,route:'home',TOKENS:{},updateChrome(){},getBridge:()=>({helpers:{accountLookupIdentity:()=>({missing:false})}}),$:sel=>sel==='.keys'?keysCard:sel==='.keys-l'?kl:sel==='.keys-n'?kn:sel==='#totalBig'?null:el(),$$:()=>[],short:v=>v,emojiBadge:()=>'',openOnboardingModal(){}};
+ vm.createContext(context);vm.runInContext(source.slice(start,end)+';patchLiveView();',context);
+ assert.match(kn.innerHTML,/Syncing keys/);assert.doesNotMatch(kn.innerHTML,/null/);
+ st.signaturesLeft=62;st.keyDataLoading=false;vm.runInContext('patchLiveView()',context);
+ assert.match(kn.innerHTML,/>62</);assert.match(kn.innerHTML,/of 64 available/);
+});
 test('live leaf renderer survives missing loading labels and restores all 64 sidebar bars',()=>{
  const source=fs.readFileSync(new URL('../wallet-controller.js',import.meta.url),'utf8'),start=source.indexOf('  renderLeaves=function(){'),end=source.indexOf('\n  };',start)+5,leaves={},chip={};const context={getBridge:()=>({}),liveState:{isPq:true,keysPerBatch:64,signaturesLeft:63},$:selector=>selector==='#leaves'?leaves:selector==='#leafChip'?chip:null};vm.createContext(context);vm.runInContext(source.slice(start,end)+';renderLeaves();',context);assert.equal((leaves.innerHTML.match(/<i /g)||[]).length,64);assert.equal(chip.textContent,'63/64');
 });

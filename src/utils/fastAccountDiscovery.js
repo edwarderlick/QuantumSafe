@@ -3,8 +3,10 @@ import {readDeployedAccount,writeDeployedAccount,accountDiscoveryKey,factoryTran
 export const DISCOVERY_SLOW_MS=6000,DISCOVERY_TIMEOUT_MS=15000;
 export function discoveryView(state={},elapsed=0){
  if(state.isAccountDeployed&&state.smartAccountAddress)return {kind:'found',syncing:!!state.accountVerificationPending};
- if(state.accountLookupError||state.accountLookupNotFound||elapsed>=DISCOVERY_TIMEOUT_MS)return {kind:'failed',title:"We couldn't find an account for this wallet",reason:state.accountLookupNotFound?'No matching account was found. Check your owner wallet or restore a backup.':'QMS Testnet could not finish the lookup. Your funds and keys are unchanged.'};
- return {kind:elapsed<400?'hidden':elapsed>=DISCOVERY_SLOW_MS||state.accountLookupSlow?'slow':'checking',title:'Finding your account'};
+ if(state.accountLookupNotFound)return {kind:'failed',title:"We couldn't find an account for this wallet",reason:'No account yet. Check your owner wallet, restore a backup, or create a new account.'};
+ if(state.accountLookupError&&!state.accountLookupNotFound)return {kind:'failed',title:"We couldn't find an account for this wallet",reason:'QMS Testnet could not finish the lookup. Your funds and keys are unchanged.'};
+ if(elapsed>=DISCOVERY_TIMEOUT_MS&&!state.isAccountStateLoading)return {kind:'failed',title:"We couldn't find an account for this wallet",reason:'QMS Testnet could not finish the lookup. Your funds and keys are unchanged.'};
+ return {kind:elapsed<400?'hidden':elapsed>=DISCOVERY_SLOW_MS||state.accountLookupSlow||(elapsed>=DISCOVERY_TIMEOUT_MS&&state.isAccountStateLoading)?'slow':'checking',title:'Finding your account'};
 }
 export async function withDiscoveryDeadline(work,{signal,timeoutMs=DISCOVERY_TIMEOUT_MS}={}){
  const controller=new AbortController();let timer;const abort=()=>controller.abort(signal?.reason);signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
@@ -17,17 +19,22 @@ export async function discoverAccountFast({owner,chainId,storage,predict,indexed
  return withDiscoveryDeadline(async signal=>{
   onStep?.('connected');const known=storedAddress||cachedDiscovery(owner,chainId,storage)?.address;
   if(known){const found=await verify({address:known},signal);if(found){onStep?.('found');return {...found,source:'cache'};}writeDeployedAccount(owner,chainId,'',storage);}
-  let predicted=[];const indexPromise=Promise.resolve().then(()=>indexed?.(signal)).catch(error=>{onStep?.('index-unavailable',{reason:error.name+': '+error.message});return null;});
-  predicted=await predict(signal);onStep?.('predictions');
-  const checks=await Promise.all(predicted.map(row=>verify(row,signal)));const hit=checks.find(Boolean);
-  // Prefer the newest indexed creation, including a v3 account over a v2 prediction.
-  let indexTimer;const records=await Promise.race([indexPromise,new Promise(resolve=>{indexTimer=setTimeout(()=>resolve(null),indexTimeoutMs);})]).finally(()=>clearTimeout(indexTimer));
-  if(signal.aborted)throw Error('Account lookup canceled');
-  if(records!==null&&records!==undefined){for(const row of records){const found=await verify(row,signal);if(found){writeDeployedAccount(owner,chainId,found.address,storage);onStep?.('found');return {...found,source:'owner-index'};}}if(hit){writeDeployedAccount(owner,chainId,hit.address,storage);onStep?.('found');return {...hit,source:'prediction'};}if(records.complete){onStep?.('not-found');return {address:predicted[0]?.address||'',deployed:false,source:'not-found'};}}
-  if(hit?.suite?.protocolVersion===3){writeDeployedAccount(owner,chainId,hit.address,storage);onStep?.('found');return {...hit,source:'prediction'};}
-  const found=await scan(signal);if(found){writeDeployedAccount(owner,chainId,found.address,storage);onStep?.('found');return {...found,source:'factory-log'};}
-  if(hit){writeDeployedAccount(owner,chainId,hit.address,storage);onStep?.('found');return {...hit,source:'prediction'};}
-  onStep?.('not-found');return {address:predicted[0]?.address||'',deployed:false,source:'not-found'};
+  const indexController=new AbortController();
+  const stopIndex=()=>indexController.abort();
+  signal.addEventListener('abort',stopIndex,{once:true});
+  const indexPromise=Promise.resolve().then(()=>indexed?.(indexController.signal)).catch(error=>{onStep?.('index-unavailable',{reason:error.name+': '+error.message});return null;});
+  try{
+   const predicted=await predict(signal);onStep?.('predictions');
+   const checks=await Promise.all(predicted.map(row=>verify(row,signal)));const hit=checks.find(Boolean);
+   // A deployed CREATE2 prediction (v2 or v3) is the account. Confirm on-chain, then return before any log scan.
+   if(hit){stopIndex();writeDeployedAccount(owner,chainId,hit.address,storage);onStep?.('found');return {...hit,source:'prediction'};}
+   let indexTimer;const records=await Promise.race([indexPromise,new Promise(resolve=>{indexTimer=setTimeout(()=>resolve(null),indexTimeoutMs);})]).finally(()=>clearTimeout(indexTimer));
+   if(signal.aborted)throw Error('Account lookup canceled');
+   if(records!==null&&records!==undefined){for(const row of records){const found=await verify(row,signal);if(found){stopIndex();writeDeployedAccount(owner,chainId,found.address,storage);onStep?.('found');return {...found,source:'owner-index'};}}if(records.complete){stopIndex();onStep?.('not-found');return {address:predicted[0]?.address||'',deployed:false,source:'not-found'};}}
+   stopIndex();
+   const found=await scan(signal);if(found){writeDeployedAccount(owner,chainId,found.address,storage);onStep?.('found');return {...found,source:'factory-log'};}
+   onStep?.('not-found');return {address:predicted[0]?.address||'',deployed:false,source:'not-found'};
+  }finally{signal.removeEventListener('abort',stopIndex);stopIndex();}
  },{signal,timeoutMs});
 }
 // Explorer indexing is optional. Bound both fetch and JSON parsing, and immediately
@@ -53,6 +60,21 @@ export async function ownerIndexedAccounts({owner,chainId,suites,client,abi,expl
  })();const entry={promise,signal,settled:false,until:Date.now()+15000};indexReads.set(key,entry);promise.then(()=>{entry.settled=true;},()=>{});promise.catch(()=>{if(indexReads.get(key)?.promise===promise)indexReads.delete(key);});return promise;
 }
 export const factoryCreatedEvent=parseAbiItem('event AccountCreated(address indexed account,address indexed validator,uint256 salt)');
+export const scanProgressPrefix='quantumsafe_scan_upto_v1:';
+export function scanProgressKey(owner,chainId,factory){return scanProgressPrefix+accountDiscoveryKey(owner,chainId)+':'+String(factory||'').toLowerCase();}
+export function readScanProgress(owner,chainId,factory,storage,first){
+ try{const row=JSON.parse(storage?.getItem(scanProgressKey(owner,chainId,factory))||'null');if(!row||String(row.fromBlock)!==String(first)||!/^\d+$/.test(String(row.scannedTo||'')))return null;return {fromBlock:BigInt(row.fromBlock),scannedTo:BigInt(row.scannedTo)};}catch{return null;}
+}
+export function writeScanProgress(owner,chainId,factory,first,scannedTo,storage){
+ try{if(!storage||scannedTo==null)return;storage.setItem(scanProgressKey(owner,chainId,factory),JSON.stringify({fromBlock:String(first),scannedTo:String(scannedTo)}));}catch{}
+}
+export function factoryLogQuery(suite,owner,fromBlock,toBlock){
+ const event=suite.accountCreatedEvent||factoryCreatedEvent;
+ const query={address:suite.accountFactory,event,fromBlock,toBlock};
+ const ownerField=event?.inputs?.find(input=>input.indexed&&(input.name==='owner'||input.name==='accountOwner'));
+ if(ownerField&&isAddress(owner||'',{strict:false}))query.args={[ownerField.name]:owner};
+ return query;
+}
 async function rpcGetLogs(client,params,signal){
  let delay=200;
  for(let attempt=0;attempt<4;attempt++){
@@ -66,20 +88,63 @@ async function rpcGetLogs(client,params,signal){
   }
  }
 }
-export async function scanFactoryAccountsFast({client,suites,owner,signal,verify,fromBlocks={},onStep}){
- const tip=await client.getBlockNumber();let tasks=suites.map(s=>({suite:s,next:BigInt(s.factoryDeployBlock??fromBlocks[s.accountFactory.toLowerCase()]??0),first:BigInt(s.factoryDeployBlock??fromBlocks[s.accountFactory.toLowerCase()]??0)}));
- while(tasks.some(t=>t.next<=tip)){
-  if(signal?.aborted)throw Error('Account lookup canceled');const ranges=[];
-  for(const task of tasks)for(let n=0;n<6&&task.next<=tip;n++){const fromBlock=task.next,toBlock=fromBlock+99n<tip?fromBlock+99n:tip;task.next=toBlock+1n;ranges.push({...task,fromBlock,toBlock});}
-  const pages=await Promise.all(ranges.map(async t=>({suite:t.suite,logs:await rpcGetLogs(client,{address:t.suite.accountFactory,event:factoryCreatedEvent,fromBlock:t.fromBlock,toBlock:t.toBlock},signal)})));
-  const logs=pages.flatMap(p=>p.logs.map(l=>({...l,suite:p.suite}))).sort((a,b)=>Number(a.blockNumber)-Number(b.blockNumber)||Number(a.logIndex)-Number(b.logIndex));
-  for(const log of logs){if(signal?.aborted)throw Error('Account lookup canceled');const tx=await client.getTransaction({hash:log.transactionHash});if(factoryTransactionOwner(tx,log.suite.accountFactory,log.suite.hashBasedValidator).toLowerCase()!==owner.toLowerCase())continue;const found=await verify({address:log.args.account,validator:log.args.validator,salt:String(log.args.salt),suite:log.suite},signal);if(found)return found;}
+const SCAN_RANGES=24;
+async function scanOneFactory({client,suite,owner,signal,verify,fromBlocks,onStep,storage,scope,tip}){
+ const factory=suite.accountFactory,first=BigInt(suite.factoryDeployBlock??fromBlocks[String(factory).toLowerCase()]??0);
+ const cached=readScanProgress(owner,scope,factory,storage,first);
+ const covered=cached&&cached.scannedTo>=first?cached.scannedTo:first-1n;
+ const task={suite,factory,first,low:covered>=tip?tip+1n:covered+1n,high:tip};
+ const takeBack=()=>{if(task.low>task.high)return null;const toBlock=task.high,fromBlock=toBlock>=task.low+99n?toBlock-99n:task.low;task.high=fromBlock===0n?-1n:fromBlock-1n;return {fromBlock,toBlock,dir:'back'};};
+ const takeFwd=()=>{if(task.low>task.high)return null;const fromBlock=task.low,toBlock=fromBlock+99n<task.high?fromBlock+99n:task.high;task.low=toBlock+1n;return {fromBlock,toBlock,dir:'fwd'};};
+ while(task.low<=task.high){
+  if(signal?.aborted)throw Error('Account lookup canceled');
+  const ranges=[];
+  const back=takeBack();if(back)ranges.push(back);
+  const fwd=takeFwd();if(fwd)ranges.push(fwd);
+  while(ranges.length<SCAN_RANGES){
+   const more=takeBack()||takeFwd();
+   if(!more)break;
+   ranges.push(more);
+  }
+  if(!ranges.length)break;
+  const pages=await Promise.all(ranges.map(async t=>({fromBlock:t.fromBlock,logs:await rpcGetLogs(client,factoryLogQuery(suite,owner,t.fromBlock,t.toBlock),signal)})));
+  const logs=pages.flatMap(p=>p.logs).sort((a,b)=>Number(b.blockNumber)-Number(a.blockNumber)||Number(b.logIndex)-Number(a.logIndex));
+  const txs=await Promise.all(logs.map(async log=>{if(signal?.aborted)throw Error('Account lookup canceled');return client.getTransaction({hash:log.transactionHash});}));
+  for(let i=0;i<logs.length;i++){
+   if(signal?.aborted)throw Error('Account lookup canceled');
+   const log=logs[i];
+   if(factoryTransactionOwner(txs[i],suite.accountFactory,suite.hashBasedValidator).toLowerCase()!==owner.toLowerCase())continue;
+   const found=await verify({address:log.args.account,validator:log.args.validator,salt:String(log.args.salt),suite},signal);
+   if(found)return found;
+  }
   onStep?.('logs');
  }
+ writeScanProgress(owner,scope,factory,first,tip,storage);
  return null;
+}
+export async function scanFactoryAccountsFast({client,suites,owner,signal,verify,fromBlocks={},onStep,storage,chainId}){
+ const tip=await client.getBlockNumber();const scope=Number(chainId??client?.chain?.id??0);
+ const local=new AbortController();
+ const stop=()=>local.abort();
+ signal?.addEventListener('abort',stop,{once:true});
+ if(signal?.aborted)local.abort();
+ try{
+  let winner=null;
+  await Promise.all(suites.map(async suite=>{
+   try{
+    const found=await scanOneFactory({client,suite,owner,signal:local.signal,verify,fromBlocks,onStep,storage,scope,tip});
+    if(found){if(!winner)winner=found;local.abort();}
+   }catch(error){
+    if(local.signal.aborted&&!signal?.aborted)return;
+    throw error;
+   }
+  }));
+  return winner;
+ }finally{signal?.removeEventListener('abort',stop);}
 }
 
 const factoryIndexReads=new Map();
+export function resetDiscoveryIndexCache(){indexReads.clear();factoryIndexReads.clear();}
 export async function factoryIndexedAccounts({owner,suites,client,explorer,signal,fetcher=fetch}){
  const pages=suites.map(suite=>{
   const key=explorer+':'+suite.accountFactory.toLowerCase(),cache=factoryIndexReads.get(key);

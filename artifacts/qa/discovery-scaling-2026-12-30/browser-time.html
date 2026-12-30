@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Discovery timing</title>
+</head>
+<body>
+<pre id="out">starting…</pre>
+<script type="module">
+import {createPublicClient,http,encodeAbiParameters,getAddress,isAddress} from 'viem';
+import {QuantumSafeAccountFactoryABI} from '/src/contracts/abis.js';
+import {CHAINS_CONFIG,getContractAddresses,getPreviousGenerations,generationForEntryPoint} from '/src/contracts/addresses.js';
+import {discoverAccountFast,ownerIndexedAccounts,scanFactoryAccountsFast,factoryCreatedEvent} from '/src/utils/fastAccountDiscovery.js';
+import {writeDeployedAccount} from '/src/utils/accountDiscovery.js';
+
+const out=document.getElementById('out');
+const params=new URLSearchParams(location.search);
+const blocked=params.get('blocked')==='1';
+const returning=params.get('return')==='1';
+const chainId=19480;
+const cfg=CHAINS_CONFIG[chainId];
+const client=createPublicClient({transport:http(cfg.rpcUrl)});
+const suites=[{...getContractAddresses(chainId),protocolVersion:3},...getPreviousGenerations(chainId).filter(g=>g.operational)];
+const abi=QuantumSafeAccountFactoryABI;
+const cases=[
+ {label:'v3 ECDSA',owner:'0x8c5b5b00c09ebe8006e2474aacdb37aafdf92874'},
+ {label:'v3 Hybrid',owner:'0x301326b06fade390396e6bf2a124f6b0fb225da8'},
+ {label:'v3 W-OTS+',owner:'0xA21c861D2669ce499534e3Da31C10417bd5ABbC1'},
+ {label:'v2',owner:'0x74229fc41281344A1e200603B9f5788a9671e8c3'}
+];
+const origFetch=window.fetch.bind(window);
+window.fetch=(url,init)=>{
+ if(blocked&&String(url).includes('qmsscan'))return Promise.reject(Object.assign(new Error('blocked testnet.qmsscan.io'),{name:'TypeError'}));
+ return origFetch(url,init);
+};
+function memoryStore(){const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};}
+async function verify(row,signal){
+ if(signal?.aborted)return null;
+ if(!row?.address||!isAddress(row.address,{strict:false}))return null;
+ const code=await client.getCode({address:row.address});
+ if(!code||code==='0x')return null;
+ const entryPoint=await client.readContract({address:row.address,abi:[{type:'function',name:'entryPoint',stateMutability:'view',inputs:[],outputs:[{type:'address'}]}],functionName:'entryPoint'});
+ const suite=generationForEntryPoint(chainId,entryPoint);
+ if(!suite?.operational)return null;
+ return {...row,address:getAddress(row.address),entryPoint,suite,deployed:true};
+}
+async function runCase(row,storage){
+ const t0=performance.now();
+ const result=await discoverAccountFast({
+  owner:row.owner,chainId,storage,verify,
+  predict:async()=>Promise.all(suites.flatMap(suite=>['0'].map(async salt=>({
+   address:await client.readContract({address:suite.accountFactory,abi,functionName:'getAddress',args:[suite.ecdsaValidator,encodeAbiParameters([{type:'address'}],[row.owner]),BigInt(salt)]}),
+   salt,validator:suite.ecdsaValidator,suite
+  })))),
+  indexed:signal=>ownerIndexedAccounts({owner:row.owner,chainId,suites,client,abi,explorer:cfg.explorerUrl,signal}),
+  scan:signal=>scanFactoryAccountsFast({client,suites,owner:row.owner,chainId,storage,signal,verify})
+ });
+ return {label:row.label,owner:row.owner,blocked,ms:Math.round(performance.now()-t0),source:result.source,address:result.address,deployed:result.deployed};
+}
+const rows=[];
+try{
+ if(returning){
+  const v2=cases.find(c=>c.label==='v2');
+  const first=await runCase(v2,window.localStorage);
+  rows.push(first);
+  const second=await runCase(v2,window.localStorage);
+  rows.push({...second,label:'v2 return visit'});
+ }else{
+  for(const row of cases)rows.push(await runCase(row,memoryStore()));
+  if(blocked){
+   const headT0=performance.now();
+   const tip=await client.getBlockNumber();
+   const v3=suites.find(s=>s.protocolVersion===3);
+   await client.getLogs({address:v3.accountFactory,event:factoryCreatedEvent,fromBlock:tip>99n?tip-99n:0n,toBlock:tip});
+   rows.push({label:'head estimate (latest 100 blocks)',blocked:true,ms:Math.round(performance.now()-headT0),source:'latest-logs',address:'',deployed:false,tip:String(tip)});
+  }
+ }
+ const payload={ok:true,blocked,returning,profile:'empty',rows};
+ out.textContent=JSON.stringify(payload,null,2);
+ document.title='DONE';
+ window.__QS_TIMING__=payload;
+}catch(error){
+ const payload={ok:false,error:String(error?.message||error)};
+ out.textContent=JSON.stringify(payload,null,2);
+ document.title='FAIL';
+ window.__QS_TIMING__=payload;
+}
+</script>
+</body>
+</html>
