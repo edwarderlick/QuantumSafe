@@ -615,7 +615,7 @@ export function WalletProvider({ children }) {
       const savedSaltStr=readPref('quantumsafe_salt',address,activeChainId);
       let currentSalt=savedSaltStr!==null?BigInt(savedSaltStr):0n;
       const storedAcct=readPref('quantumsafe_smart_account',address,activeChainId);
-      const resolved=await discoverStartupAccount({ownerAddress:address,chainId:activeChainId,storedAddress:storedAcct||cachedAccount?.address,salt:currentSalt,signal:discoveryController.signal,onStep:step=>{if(!cancelled)setAccountDiscoveryStep(step);}});
+      const resolved=await discoverStartupAccount({ownerAddress:address,chainId:activeChainId,storedAddress:storedAcct||cachedAccount?.address,salt:currentSalt,signal:discoveryController.signal,onStep:step=>{if(cancelled)return;setAccountDiscoveryStep(step);if(step==='early-not-found'){setAccountLookupNotFound(true);setAccountLookupError('');setIsAccountStateLoading(false);}}});
       if(cancelled)return;
       let targetAcct=resolved.address||'',deployed=!!resolved.deployed;
       currentSalt=BigInt(resolved.salt??currentSalt);
@@ -624,8 +624,9 @@ export function WalletProvider({ children }) {
       setFactoryPredictedAddress(targetAcct);setAccountSalt(currentSalt);
       setSmartAccountAddress(targetAcct);setIsAccountDeployed(deployed);
       if(deployed){
+        setAccountLookupNotFound(false);
         writePref('quantumsafe_smart_account',address,activeChainId,targetAcct);writePref('quantumsafe_salt',address,activeChainId,String(currentSalt));
-        keepAccountRecords(address,activeChainId,[{address:targetAcct,salt:String(currentSalt),protocolVersion:resolved.suite?.protocolVersion}],localStorage);
+        keepAccountRecords(address,activeChainId,[{address:targetAcct,salt:String(currentSalt),protocolVersion:resolved.suite?.protocolVersion,previous:false},...(resolved.previous||[]).map(row=>({address:row.address,salt:row.salt==null?undefined:String(row.salt),protocolVersion:row.suite?.protocolVersion||row.protocolVersion,previous:true}))],localStorage);
         setResolvedAccountInfo({owner:address,account:targetAcct,chainId:activeChainId,protocolVersion:resolved.suite.protocolVersion||2,contracts:resolved.suite,entryPoint:resolved.entryPoint,validatorKnown:false,keysKnown:false});
         // Account discovery is complete. Key history and retired-account balances
         // must never hold the wallet behind its loading screen.
@@ -2922,8 +2923,8 @@ export function WalletProvider({ children }) {
       clearRecoveryRootAction: call('clearRecoveryRootAction'),
       recoverPqRootAction: call('recoverPqRootAction'),
       retryAccountLookup: () => {
-        if (isAccountStateLoading && !accountLookupError && !accountLookupSlow) return;
-        setIsAccountStateLoading(true); setAccountLookupSlow(false); setAccountLookupError(''); setLastError(''); setAccountResetEpoch(n => n + 1);
+        if (isAccountStateLoading && !accountLookupError && !accountLookupSlow && !accountLookupNotFound) return;
+        setIsAccountStateLoading(true); setAccountLookupSlow(false); setAccountLookupNotFound(false); setAccountLookupError(''); setLastError(''); setAccountResetEpoch(n => n + 1);
       },
       refreshPreviousFunds:()=>retiredRefreshRef.current?.(),
       beginAccountSetup:()=>{accountLookupAbortRef.current?.();accountStateReadyKeyRef.current=address+':'+activeChainId;setAccountLookupError('');setAccountLookupNotFound(false);setAccountDiscoveryStep('setup');setIsAccountStateLoading(false);},

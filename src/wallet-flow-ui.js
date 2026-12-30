@@ -2598,7 +2598,7 @@ function discoverySkeleton(){return '<div class="qs-discovery-skeleton" aria-hid
 function paintDiscoveryCard(){
  const s=current(),view=$('#view');if(!view)return;if(!s?.ready||!s.isConnected||!s.isCorrectChain){$('#qsAccountDiscovery')?.remove();$('#qsAccountSync')?.remove();view.classList.remove('qs-is-discovering');view.classList.remove('qs-balances-pending');discoveryUiTimers.forEach(clearTimeout);discoveryUiScope='';return;}
  const scope=String(s.address).toLowerCase()+':'+s.activeChainId,found=!!(s.isAccountDeployed&&s.smartAccountAddress);
- if(scope!==discoveryUiScope){discoveryUiTimers.forEach(clearTimeout);discoveryUiScope=scope;discoveryUiStarted=Date.now();discoverySetupIntent='';discoveryUiTimers=[400,6000,15000].map(ms=>setTimeout(()=>{if(discoveryUiScope===scope)paintDiscoveryCard();},ms));}
+ if(scope!==discoveryUiScope){discoveryUiTimers.forEach(clearTimeout);discoveryUiScope=scope;discoveryUiStarted=Date.now();discoverySetupIntent='';discoveryUiTimers=[400,4000].map(ms=>setTimeout(()=>{if(discoveryUiScope===scope)paintDiscoveryCard();},ms));}
  if(found){
   if(s.tokenBalancesLoading&&!s.balancesFromCache)view.classList.add('qs-balances-pending');else view.classList.remove('qs-balances-pending');
   const old=$('#qsAccountDiscovery');if(old){old.remove();view.classList.remove('qs-is-discovering');if(!prefersReducedMotion())view.animate?.([{opacity:.65},{opacity:1}],{duration:220});}
@@ -2607,7 +2607,7 @@ function paintDiscoveryCard(){
   return;
  }
  if(discoverySetupIntent===securityScope(s)){$('#qsAccountDiscovery')?.remove();view.classList.remove('qs-is-discovering');return;}
- const elapsed=Date.now()-discoveryUiStarted,notFound=!!s.accountLookupNotFound,rpcFailed=!!(s.accountLookupError&&!s.accountLookupNotFound),failed=notFound||rpcFailed,slow=elapsed>=6000||s.accountLookupSlow||(elapsed>=15000&&s.isAccountStateLoading);
+ const elapsed=Date.now()-discoveryUiStarted,rpcFailed=!!(s.accountLookupError&&!s.accountLookupNotFound),notFound=!!s.accountLookupNotFound,failed=notFound||rpcFailed,slow=elapsed>=6000||s.accountLookupSlow||(elapsed>=15000&&s.isAccountStateLoading);
  view.classList.add('qs-is-discovering');let host=$('#qsAccountDiscovery');if(!host){view.insertAdjacentHTML('afterbegin','<section id="qsAccountDiscovery" class="qs-account-discovery" aria-live="polite"></section>');host=$('#qsAccountDiscovery');}
  if(elapsed<400&&!failed){host.innerHTML=discoverySkeleton();return;}
  const title=failed?"We couldn't find an account for this wallet":'Finding your account';

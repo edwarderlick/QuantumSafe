@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {encodeEventTopics,encodeAbiParameters,parseAbiItem,decodeAbiParameters} from 'viem';
-import {createdAccountFromReceipt,discoverFactoryAccounts,backupAccountAddress} from './accountDiscovery.js';import {actualSwapReceived,formatChartPrice,portionOfAmount} from './premiumParity.js';import {createRpcReadScheduler} from './rpcReads.js';import {listWotsBatches,setSeedStorage,writeBatchMeta} from '../crypto/seedStore.js';import {getPublicClient,predictProtectionAccountAddress,deploySmartAccount,resolveSmartAccount} from '../contracts/accountService.js';import {getContractAddresses} from '../contracts/addresses.js';
+import {createdAccountFromReceipt,discoverFactoryAccounts,backupAccountAddress} from './accountDiscovery.js';import {actualSwapReceived,formatChartPrice,portionOfAmount} from './premiumParity.js';import {createRpcReadScheduler,createDiscoveryLogLane,scheduledHttp,resetScheduledHttp} from './rpcReads.js';import {listWotsBatches,setSeedStorage,writeBatchMeta} from '../crypto/seedStore.js';import {getPublicClient,predictProtectionAccountAddress,deploySmartAccount,resolveSmartAccount} from '../contracts/accountService.js';import {getContractAddresses} from '../contracts/addresses.js';
 const owner='0x'+'11'.repeat(20),account='0x'+'22'.repeat(20),other='0x'+'33'.repeat(20),factory='0x'+'44'.repeat(20),validator='0x'+'55'.repeat(20),token='0x'+'66'.repeat(20);
 const created=parseAbiItem('event AccountCreated(address indexed account,address indexed validator,uint256 salt)');
 const log={address:factory,topics:encodeEventTopics({abi:[created],eventName:'AccountCreated',args:{account,validator}}),data:encodeAbiParameters([{type:'uint256'}],[0n])};
@@ -11,6 +11,17 @@ test('swap receipt sums actual output transfers to this account only',()=>{const
 test('chart dollar prices and changes at least one dollar preserve two decimal places',()=>{assert.equal(formatChartPrice(48736.3),'$48,736.30');assert.equal(formatChartPrice(754.89),'$754.89');assert.equal(formatChartPrice(1),'$1.00');assert.match(formatChartPrice(.000321),/0.000321/);});
 test('Send percentages use exact decimal arithmetic and round down',()=>{assert.equal(portionOfAmount('0.019497',25),'0.004874');assert.equal(portionOfAmount('12345678.123456',50),'6172839.061728');});
 test('read RPCs dedupe in flight and retry 429 with bounded backoff',async()=>{let attempts=0;const waits=[];const rpc=createRpcReadScheduler(async()=>{attempts++;if(attempts<3)throw Object.assign(Error('429'),{status:429});return '0x1';},{delay:async ms=>waits.push(ms)});const args={method:'eth_getBalance',params:[account,'latest']};assert.deepEqual(await Promise.all([rpc(args),rpc(args)]),['0x1','0x1']);assert.equal(attempts,3);assert.ok(waits.includes(250)&&waits.includes(500));});
+test('discovery getLogs use a wider lane than ordinary reads and back off on 429',async()=>{
+ let attempts=0,active=0,max=0;const waits=[];
+ const lane=createDiscoveryLogLane(async()=>{attempts++;active++;max=Math.max(max,active);if(attempts===1){active--;throw Object.assign(Error('429'),{status:429});}await new Promise(r=>setTimeout(r,5));active--;return [];},{limit:10,delay:async ms=>waits.push(ms)});
+ await Promise.all(Array.from({length:12},()=>lane({method:'eth_getLogs'})));
+ assert.ok(max>=8&&max<=10);assert.ok(waits.includes(250));
+ resetScheduledHttp();let readActive=0,readMax=0;
+ const http=()=>()=>({request:async args=>{if(args.method==='eth_getLogs')return [];readActive++;readMax=Math.max(readMax,readActive);await new Promise(r=>setTimeout(r,10));readActive--;return '0x1';}});
+ const transport=scheduledHttp(http,'http://ordinary-reads.test/')();
+ await Promise.all(Array.from({length:6},()=>transport.request({method:'eth_call',params:[]})));
+ assert.ok(readMax<=3);resetScheduledHttp();
+});
 
 
 test('Hybrid creation returns the receipt address before state refresh, even if prediction differed',async()=>{
