@@ -927,7 +927,12 @@ function confirmSecurity(title,copy,method,args=[],buttonLabel='Continue') {
     showFlow('Add QMS to your smart account first','<p class="m-sub">Your smart account pays the network fee for this protection proposal. Receive QMS, then return to Security.</p>',actionButton('qsFundProtection','Receive QMS'));
     $('#qsFundProtection').onclick=()=>openReceive();return;
   }
-  showFlow(title,'<p class="m-sub">'+esc(copy)+'</p><div class="fee-grid"><div><small>Token balances</small><b>No transfer</b></div><div><small>Network fee</small><b>Additional QMS</b></div></div>',
+  const native=current()?.nativeSymbol||'QMS';
+  const preview=method==='resendPending'?helpers().pendingTransferPreview?.(current()?.pendingUserOp,native):null;
+  const transferGrid=preview?.hasTransfer
+    ?'<div class="fee-grid"><div><small>Token balances</small><b>'+esc(preview.amount)+' '+esc(preview.symbol||native)+'</b></div><div><small>Recipient</small><b class="mono">'+esc(preview.recipient)+'</b></div></div>'
+    :'<div class="fee-grid"><div><small>Token balances</small><b>No transfer</b></div><div><small>Network fee</small><b>Additional QMS</b></div></div>';
+  showFlow(title,'<p class="m-sub">'+esc(copy)+'</p>'+transferGrid,
     '<button class="btn ghost" data-close>Cancel</button>'+actionButton('qsSecurityConfirm',buttonLabel));
   $('#qsSecurityConfirm').onclick=async()=>{
     if(flowBusy)return;
@@ -2033,7 +2038,12 @@ function enhancedLiveView(){
     }
     // Remove prototype-only revoke controls; they must never claim a real approval was revoked.
     paintSecurityTools(cards,stage,s);
-    if(s?.pendingUserOp&&card){card.insertAdjacentHTML('beforeend','<div class="qs-onb-card"><b>Pending transaction</b><p class="sub">Resend the same signed operation, or abandon its local record. Abandoning does not cancel an operation already submitted on-chain.</p>'+actionButton('qsResend','Resend same operation')+actionButton('qsAbandon','Abandon local record',false)+'</div>');$('#qsResend').onclick=()=>confirmSecurity('Resend pending transaction','Resend the same signed operation. Check Activity first to avoid submitting an already confirmed operation.','resendPending',[],'Resend');$('#qsAbandon').onclick=()=>confirmSecurity('Abandon local record','This clears the local pending record. It cannot cancel an operation held by a node, and its signing leaf stays spent.','abandonPending',[],'Abandon record');}
+    if(s?.pendingUserOp){
+      const host=card||$('#view .two')||view;
+      if(host&&!$('#qsPendingOpCard'))host.insertAdjacentHTML('beforeend','<div class="qs-onb-card" id="qsPendingOpCard"><b>Pending transaction</b><p class="sub">Resend the same signed operation, or abandon its local record. Abandoning does not cancel an operation already submitted on-chain.</p>'+actionButton('qsResend','Resend same operation')+actionButton('qsAbandon','Abandon local record',false)+'</div>');
+      if($('#qsResend'))$('#qsResend').onclick=()=>confirmSecurity('Resend pending transaction','Resend the same signed operation. Check Activity first to avoid submitting an already confirmed operation.','resendPending',[],'Resend');
+      if($('#qsAbandon'))$('#qsAbandon').onclick=()=>confirmSecurity('Abandon local record','This clears the local pending record. It cannot cancel an operation held by a node, and its signing leaf stays spent.','abandonPending',[],'Abandon record');
+    }
   }
   if(route==='settings'){
     const content=$('#settingsContent');if(!content)return;

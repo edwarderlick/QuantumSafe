@@ -7,7 +7,9 @@ import { SECURITY_ENGINES, securityProtectionAction } from './securityUi.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { walletStage, homeAssetCaption, accountLookupCanRetry, activityEmptyState, securitySetupState, homeFundsHint, homeNoticeBanners, liveWalletIdentity, spendingKeysForSend, shouldShowWelcomeIntro, markWelcomeIntroSeen, swapBalanceError } from './premiumWalletFlow.js';
+import { walletStage, homeAssetCaption, accountLookupCanRetry, activityEmptyState, securitySetupState, homeFundsHint, homeNoticeBanners, liveWalletIdentity, spendingKeysForSend, shouldShowWelcomeIntro, markWelcomeIntroSeen, swapBalanceError, sidebarFooterStatus } from './premiumWalletFlow.js';
+import { pendingTransferPreview } from './pendingUserOp.js';
+import { encodeFunctionData, parseEther } from 'viem';
 import { ownerDepositPlan, maximumOwnerDeposit } from './premiumDeposit.js';
 const code=fs.readFileSync(new URL('../wallet-flow-ui.js',import.meta.url),'utf8');
 function harness(state={}) {
@@ -24,7 +26,7 @@ function harness(state={}) {
   nodes.set(id,el);return el;
  };
  const current={ready:true,isConnected:false,...state};
- const bridge={state:current,actions:{humanizeError:e=>e.message||String(e),listInjectedWallets:()=>[{id:'metamask',name:'MetaMask',rdns:'io.metamask'}],cancelConnect:()=>{calls.push('cancel');},connectBrowser:async()=>{calls.push('connect');Object.assign(current,{isConnected:true,isCorrectChain:true,isAccountStateLoading:false,isAccountDeployed:false,mustCreate:true,address:current.address||'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});},connectWalletConnect:async()=>{calls.push('wc');Object.assign(current,{isConnected:true,isCorrectChain:true,isAccountStateLoading:false,isAccountDeployed:false,mustCreate:true,address:current.address||'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});},disconnect:async()=>{calls.push('disconnect');Object.assign(current,{isConnected:false,address:'',isAccountDeployed:false,mustCreate:false,smartAccountAddress:''});},deployAccount:async(opts)=>{opts?.onStage?.('approval');opts?.onStage?.('submitted',{txHash:'0x123'});calls.push('deploy');Object.assign(current,{isAccountDeployed:true,mustCreate:false,activeValidator:'ecdsa',smartAccountAddress:'0x2222222222222222222222222222222222222222'});opts?.onStage?.('created',{txHash:'0x123'});return {txHash:'0x123',accountAddress:'0x2222222222222222222222222222222222222222'};},restoreBackup:async()=>{calls.push('restore');return {};},refresh:()=>calls.push('refresh'),syncActivity:async()=>{},submitReview:async r=>{calls.push(r);return {txHash:'0x123'};},getExplorerTxUrl:h=>'https://example.invalid/'+h,makeQrDataUrl:async()=>'data:image/png,qr',listCustomTokens:()=>[],setSponsorSendsEnabled:()=>{},importCustomToken:async()=>({}),removeCustomToken:()=>{},clearSessionKeyLocally:async()=>{},maxAmount:()=>'1'},helpers:{assetBalanceView,priceChange,chartPaths,validateSpendingKeyForm,spendingKeySummary,spendingKeysView,securityAccountScope,walletStage,homeAssetCaption,accountLookupCanRetry,securityEngines:SECURITY_ENGINES,securityProtectionAction,ownerDepositPlan,maximumOwnerDeposit,swapBalanceError,activityEmptyState,securitySetupState,homeFundsHint,homeNoticeBanners,liveWalletIdentity,spendingKeysForSend,shouldShowWelcomeIntro:s=>shouldShowWelcomeIntro(s,introStorage),markWelcomeIntroSeen:addr=>markWelcomeIntroSeen(addr,introStorage),persistOwnerWalletMeta:w=>{ownerMeta=w?{rdns:w.rdns||'',id:w.id||'',name:w.name||'',icon:w.icon||'',uuid:w.uuid||'',kind:w.kind||''}:null;},readOwnerWalletMeta:()=>ownerMeta}};
+ const bridge={state:current,actions:{humanizeError:e=>e.message||String(e),listInjectedWallets:()=>[{id:'metamask',name:'MetaMask',rdns:'io.metamask'}],cancelConnect:()=>{calls.push('cancel');},connectBrowser:async()=>{calls.push('connect');Object.assign(current,{isConnected:true,isCorrectChain:true,isAccountStateLoading:false,isAccountDeployed:false,mustCreate:true,address:current.address||'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});},connectWalletConnect:async()=>{calls.push('wc');Object.assign(current,{isConnected:true,isCorrectChain:true,isAccountStateLoading:false,isAccountDeployed:false,mustCreate:true,address:current.address||'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});},disconnect:async()=>{calls.push('disconnect');Object.assign(current,{isConnected:false,address:'',isAccountDeployed:false,mustCreate:false,smartAccountAddress:''});},deployAccount:async(opts)=>{opts?.onStage?.('approval');opts?.onStage?.('submitted',{txHash:'0x123'});calls.push('deploy');Object.assign(current,{isAccountDeployed:true,mustCreate:false,activeValidator:'ecdsa',smartAccountAddress:'0x2222222222222222222222222222222222222222'});opts?.onStage?.('created',{txHash:'0x123'});return {txHash:'0x123',accountAddress:'0x2222222222222222222222222222222222222222'};},restoreBackup:async()=>{calls.push('restore');return {};},refresh:()=>calls.push('refresh'),syncActivity:async()=>{},submitReview:async r=>{calls.push(r);return {txHash:'0x123'};},getExplorerTxUrl:h=>'https://example.invalid/'+h,makeQrDataUrl:async()=>'data:image/png,qr',listCustomTokens:()=>[],setSponsorSendsEnabled:()=>{},importCustomToken:async()=>({}),removeCustomToken:()=>{},clearSessionKeyLocally:async()=>{},maxAmount:()=>'1'},helpers:{assetBalanceView,priceChange,chartPaths,validateSpendingKeyForm,spendingKeySummary,spendingKeysView,securityAccountScope,walletStage,homeAssetCaption,accountLookupCanRetry,securityEngines:SECURITY_ENGINES,securityProtectionAction,ownerDepositPlan,maximumOwnerDeposit,swapBalanceError,activityEmptyState,securitySetupState,homeFundsHint,homeNoticeBanners,liveWalletIdentity,spendingKeysForSend,sidebarFooterStatus,pendingTransferPreview,shouldShowWelcomeIntro:s=>shouldShowWelcomeIntro(s,introStorage),markWelcomeIntroSeen:addr=>markWelcomeIntroSeen(addr,introStorage),persistOwnerWalletMeta:w=>{ownerMeta=w?{rdns:w.rdns||'',id:w.id||'',name:w.name||'',icon:w.icon||'',uuid:w.uuid||'',kind:w.kind||''}:null;},readOwnerWalletMeta:()=>ownerMeta}};
  const context={AbortController,console,AbortController,navigator:{clipboard:{writeText:async value=>calls.push('copy:'+value)}},previewMode:false,liveState:current,getBridge:()=>bridge,htmlEscape:s=>String(s).replaceAll('<','&lt;'),short:s=>s||'',ICON:{shield:'',bridge:'',clock:''},xBtn:'<button data-close>Close</button>',tlogo:()=>'',recipientAvatar:()=>'',contactName:()=> 'Address',quantumSuccessEmblem:()=>'<span>Confirmed</span><span class="qs-success-caption">QuantumSafe confirmed</span>',demoSettingsTab:'wallet',route:'home',go:r=>{calls.push('go:'+r);},toast:t=>calls.push('toast:'+t),origRunSigning:()=>calls.push('demo-sign'),openPreview:()=>calls.push('demo-review'),runSigning:()=>{},closeModal:()=>{open=false;html='';},openOnboardingModal:()=>{},openReceive:()=>calls.push('receive'),openContacts:()=>{},inspectActivity:()=>{},inspectAsset:()=>{},sparkline:()=>{},updateBatch:()=>{},sendState:{to:'',amt:'1.000000000000000001',sym:'QMS'},swapState:{amt:'1'},bridgeState:{},batchRows:[],pending:null,activity:[],actFilter:'all',modal:node('modal'),overlay:{classList:{contains:()=>open,add(){},remove(){}}},setTimeout:(fn)=>{timeouts.push(fn);return timeouts.length;},clearTimeout:(id)=>{if(id)timeouts[id-1]=null;},location:{reload:()=>calls.push('reload')},document:{querySelector:()=>null,querySelectorAll:()=>[]},window:{addEventListener:(event,fn)=>{events[event]=fn;},removeEventListener(){},dispatchEvent(ev){events[ev.type]?.(ev);return true;},matchMedia:()=>({matches:false})},MutationObserver:class{observe(){}disconnect(){}},$:selector=>selector.startsWith('#')?nodes.get(selector.slice(1))||null:null,$$:selector=>selector==='.two > section'?[node('engineCard'),node('keysCard'),node('backupCard'),node('approvalCard')]:[],openModal:content=>{html=content;open=true;nodes.clear();register(content);}};
  vm.createContext(context);vm.runInContext(code,context);
  return {context,nodes,node,bridge,calls,events,flushTimeouts(){timeouts.splice(0).forEach(fn=>{if(typeof fn==='function')fn();});},get html(){return html;},get open(){return open;}};
@@ -1638,16 +1640,44 @@ test('live leaf renderer survives missing loading labels and restores all 64 sid
 });
 
 
-test('sidebar footer clears Loading after all reads settle and restores it only during refresh',()=>{
+test('sidebar footer shows account status after discovery and never stays on Loading',()=>{
  const source=fs.readFileSync(new URL('../wallet-controller.js',import.meta.url),'utf8'),start=source.indexOf('  function updateChrome()'),end=source.indexOf('  function captureDrafts()',start),footer={innerHTML:''};
- const state={ready:true,isConnected:true,isCorrectChain:true,isAccountDeployed:true,isActionLoading:true};
- const context={getBridge:()=>({}),liveState:state,activity:[],renderLeaves(){},$:selector=>selector==='.demo-note'?footer:null};vm.createContext(context);vm.runInContext(source.slice(start,end),context);
+ const account='0x'+'22'.repeat(20);
+ const state={ready:true,isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:account,isActionLoading:true,tokenBalancesLoading:true,keyDataLoading:true};
+ const context={getBridge:()=>({helpers:{sidebarFooterStatus}}),liveState:state,activity:[],renderLeaves(){},$:selector=>selector==='.demo-note'?footer:null};vm.createContext(context);vm.runInContext(source.slice(start,end),context);
  const paint=()=>vm.runInContext('updateChrome()',context);
- paint();assert.match(footer.innerHTML,/QMS Testnet/);assert.doesNotMatch(footer.innerHTML,/Loading/);
- const flags=['isAccountStateLoading','tokenBalancesLoading','accountGenerationLoading','validatorLoading','keyDataLoading'];
- for(const flag of flags){state[flag]=true;paint();assert.match(footer.innerHTML,/Loading/,flag);state[flag]=false;paint();assert.doesNotMatch(footer.innerHTML,/Loading/,flag+' settled');}
- Object.assign(state,{isAccountStateLoading:true,tokenBalancesLoading:true,keyDataLoading:true});paint();state.isAccountStateLoading=false;paint();assert.match(footer.innerHTML,/Loading/);state.tokenBalancesLoading=false;paint();assert.match(footer.innerHTML,/Loading/);state.keyDataLoading=false;paint();assert.doesNotMatch(footer.innerHTML,/Loading/);
- state.isConnected=false;state.accountGenerationLoading=true;paint();assert.doesNotMatch(footer.innerHTML,/Loading/);
+ paint();assert.match(footer.innerHTML,/Account ready/);assert.doesNotMatch(footer.innerHTML,/Loading/);
+ state.protocolVersion=2;paint();assert.match(footer.innerHTML,/v2 account/);assert.doesNotMatch(footer.innerHTML,/Loading/);
+ Object.assign(state,{isAccountDeployed:false,smartAccountAddress:'',protocolVersion:undefined,accountLookupNotFound:true,isAccountStateLoading:false});paint();assert.match(footer.innerHTML,/No account/);assert.doesNotMatch(footer.innerHTML,/Loading/);
+ Object.assign(state,{accountLookupNotFound:false,isAccountStateLoading:true,accountLookupSlow:true});paint();assert.match(footer.innerHTML,/Still checking/);assert.doesNotMatch(footer.innerHTML,/Loading/);
+ Object.assign(state,{accountLookupSlow:false,accountLookupError:'RPC down'});paint();assert.match(footer.innerHTML,/Lookup failed/);assert.doesNotMatch(footer.innerHTML,/Loading/);
+});
+
+const executeAbi=[{type:'function',name:'execute',inputs:[{name:'target',type:'address'},{name:'value',type:'uint256'},{name:'data',type:'bytes'}],outputs:[{name:'result',type:'bytes'}]}];
+const erc20TransferAbi=[{type:'function',name:'transfer',inputs:[{name:'to',type:'address'},{name:'amount',type:'uint256'}],outputs:[{type:'bool'}]}];
+test('Security paints Resend same operation whenever a pending UserOp is present',()=>{
+ const nativeCall=encodeFunctionData({abi:executeAbi,functionName:'execute',args:['0x'+'33'.repeat(20),parseEther('0.1'),'0x']});
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,nativeSymbol:'QMS',pendingUserOp:{action:'send',symbol:'QMS',userOp:{callData:nativeCall}}});
+ h.context.route='security';h.context.enhancedLiveView();
+ assert.ok(h.nodes.has('qsResend'));assert.ok(h.nodes.has('qsPendingOpCard'));
+ assert.match(h.node('engineCard').innerHTML,/Resend same operation/);
+ h.node('qsResend').onclick();
+ assert.match(h.html,/0\.1 QMS/);assert.doesNotMatch(h.html,/No transfer/);
+});
+test('resend confirmation shows native QMS and ERC-20 amounts instead of No transfer',()=>{
+ const recipient='0x'+'33'.repeat(20),token='0x'+'44'.repeat(20);
+ const nativeCall=encodeFunctionData({abi:executeAbi,functionName:'execute',args:[recipient,parseEther('0.1'),'0x']});
+ const inner=encodeFunctionData({abi:erc20TransferAbi,functionName:'transfer',args:[recipient,1_500_000n]});
+ const tokenCall=encodeFunctionData({abi:executeAbi,functionName:'execute',args:[token,0n,inner]});
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,nativeSymbol:'QMS',pendingUserOp:{action:'send',symbol:'QMS',userOp:{callData:nativeCall}}});
+ h.context.confirmSecurity('Resend pending transaction','Resend the same signed operation.','resendPending',[],'Resend');
+ assert.match(h.html,/0\.1 QMS/);assert.match(h.html,new RegExp(recipient,'i'));assert.doesNotMatch(h.html,/No transfer/);
+ const tokenHarness=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,nativeSymbol:'QMS',pendingUserOp:{action:'send',symbol:'USDC',tokenDecimals:6,userOp:{callData:tokenCall}}});
+ tokenHarness.context.confirmSecurity('Resend pending transaction','Resend the same signed operation.','resendPending',[],'Resend');
+ assert.match(tokenHarness.html,/1\.5 USDC/);assert.doesNotMatch(tokenHarness.html,/No transfer/);
+ const reseed=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,pendingUserOp:{action:'reseed',userOp:{callData:'0xdeadbeef'}}});
+ reseed.context.confirmSecurity('Resend pending transaction','Resend the same signed operation.','resendPending',[],'Resend');
+ assert.match(reseed.html,/No transfer/);
 });
 
 

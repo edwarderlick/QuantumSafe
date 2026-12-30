@@ -1,5 +1,6 @@
 import {isAddress,decodeFunctionData,encodeAbiParameters,parseAbiItem} from 'viem';
-import {readDeployedAccount,writeDeployedAccount,accountDiscoveryKey,factoryTransactionOwner} from './accountDiscovery.js';
+import {readDeployedAccount,writeDeployedAccount,accountDiscoveryKey,factoryTransactionOwner,GET_LOGS_MAX_BLOCKS,clipLogRange,clipLogRangeFromEnd,logRangeSize} from './accountDiscovery.js';
+export {GET_LOGS_MAX_BLOCKS,clipLogRange,clipLogRangeFromEnd,logRangeSize};
 export const DISCOVERY_SLOW_MS=6000,DISCOVERY_TIMEOUT_MS=15000,DISCOVERY_EARLY_MS=4000;
 export function scanProgressPercent(progress){
  const total=Number(progress?.total||0),done=Number(progress?.done||0);
@@ -124,7 +125,8 @@ export function contiguousScannedTo(first,covered){
  return hit?hit.to:start-1n;
 }
 export function countScanChunks(first,tip,covered=[]){
- let n=0;for(const h of uncoveredBlockRanges(first,tip,covered)){if(h.high<h.low)continue;n+=Number((h.high-h.low)/100n+1n);}
+ const span=GET_LOGS_MAX_BLOCKS;
+ let n=0;for(const h of uncoveredBlockRanges(first,tip,covered)){if(h.high<h.low)continue;n+=Number((h.high-h.low)/span+1n);}
  return n;
 }
 export function discoverySuiteGroups(suites=[]){
@@ -148,10 +150,13 @@ export function factoryLogQuery(suite,owner,fromBlock,toBlock){
  return query;
 }
 async function rpcGetLogs(client,params,signal){
+ const clipped=clipLogRange(params.fromBlock,params.toBlock);
+ if(!clipped)return [];
+ const query={...params,fromBlock:clipped.fromBlock,toBlock:clipped.toBlock};
  let delay=200;
  for(let attempt=0;attempt<4;attempt++){
   if(signal?.aborted)throw Error('Account lookup canceled');
-  try{return await client.getLogs(params);}
+  try{return await client.getLogs(query);}
   catch(error){
    if(signal?.aborted)throw error;
    if(!/429|too many requests|rate limit|-32005/i.test(String(error?.shortMessage||error?.message||error||''))||attempt===3)throw error;
@@ -161,10 +166,10 @@ async function rpcGetLogs(client,params,signal){
  }
 }
 const SCAN_RANGES=80;
-function takeScanChunks(holes,n){
+export function takeScanChunks(holes,n){
  const ranges=[];
- const takeBack=()=>{const hole=holes[holes.length-1];if(!hole||hole.low>hole.high){if(hole)holes.pop();return null;}const toBlock=hole.high,fromBlock=toBlock>=hole.low+99n?toBlock-99n:hole.low;hole.high=fromBlock===0n?-1n:fromBlock-1n;if(hole.high<hole.low)holes.pop();return {fromBlock,toBlock,dir:'back'};};
- const takeFwd=()=>{const hole=holes[0];if(!hole||hole.low>hole.high){if(hole)holes.shift();return null;}const fromBlock=hole.low,toBlock=fromBlock+99n<hole.high?fromBlock+99n:hole.high;hole.low=toBlock+1n;if(hole.low>hole.high)holes.shift();return {fromBlock,toBlock,dir:'fwd'};};
+ const takeBack=()=>{const hole=holes[holes.length-1];if(!hole||hole.low>hole.high){if(hole)holes.pop();return null;}const clipped=clipLogRangeFromEnd(hole.low,hole.high);if(!clipped){holes.pop();return null;}hole.high=clipped.fromBlock-1n;if(hole.high<hole.low)holes.pop();return {fromBlock:clipped.fromBlock,toBlock:clipped.toBlock,dir:'back'};};
+ const takeFwd=()=>{const hole=holes[0];if(!hole||hole.low>hole.high){if(hole)holes.shift();return null;}const clipped=clipLogRange(hole.low,hole.high);if(!clipped){holes.shift();return null;}hole.low=clipped.toBlock+1n;if(hole.low>hole.high)holes.shift();return {fromBlock:clipped.fromBlock,toBlock:clipped.toBlock,dir:'fwd'};};
  while(ranges.length<n){
   const backs=ranges.filter(r=>r.dir==='back').length,fwds=ranges.filter(r=>r.dir==='fwd').length;
   const more=(fwds<=backs*2?takeFwd():takeBack())||takeBack()||takeFwd();

@@ -190,6 +190,8 @@ export function liveSecurityDisplayKey(state) {
     !!state?.sessionKeysSupported,
     (state?.sessionKeys||[]).map(key=>[key.keyAddress,key.active,key.readError,key.validAfter,key.validUntil,key.maxPerTx,key.maxTotal,key.spent,key.hasPrivateKey].map(String).join(':')).join(','),
     JSON.stringify(state?.recoveryState||{},(_key,value)=>typeof value==='bigint'?String(value):value),
+    String(state?.pendingUserOp?.action||''),
+    String(state?.pendingUserOp?.userOpHash||state?.pendingUserOp?.userOp?.callData||'').slice(0,80),
   ].join('|');
 }
 
@@ -464,6 +466,24 @@ export function swapBalanceError(amount, token, symbol) {
 export function accountLookupIdentity(state={}){
  const missing=!state.isAccountDeployed&&(!!state.accountLookupError||!!state.accountLookupNotFound);
  return {missing,label:state.isAccountDeployed?'My wallet':missing?'No account yet':state.isAccountStateLoading?'Checking account':'Setup account',address:state.isAccountDeployed?state.smartAccountAddress:state.address};
+}
+export function sidebarFooterStatus(state={}){
+ const network='Live · QMS Testnet';
+ if(!state?.isConnected)return network;
+ if(state.isCorrectChain===false)return network+' · Switch network';
+ if(state.isAccountDeployed&&state.smartAccountAddress){
+  if(Number(state.protocolVersion)===2)return network+' · v2 account';
+  if(state.blockNumber!=null&&String(state.blockNumber)!=='')return network+' · Block '+state.blockNumber;
+  return network+' · Account ready';
+ }
+ if(state.accountLookupError&&!state.accountLookupNotFound)return network+' · Lookup failed';
+ if(state.accountLookupNotFound&&!state.isAccountStateLoading)return network+' · No account';
+ if(state.mustCreate&&!state.isAccountStateLoading)return network+' · No account';
+ if(state.isAccountStateLoading||state.accountLookupNotFound){
+  if(state.accountLookupSlow||state.accountScanProgress||state.accountLookupNotFound)return network+' · Still checking';
+  return network+' · Checking accounts';
+ }
+ return network;
 }
 export function accountFoundToast(state={}){
  if(!state.isAccountDeployed||!state.smartAccountAddress||state.accountVerificationPending||state.accountGenerationLoading||state.validatorLoading||!state.protocolVersion)return '';

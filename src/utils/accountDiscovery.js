@@ -23,8 +23,22 @@ function discoveryRead(action,signal,timeoutMs){
   Promise.resolve().then(()=>{checkDiscoverySignal(signal);return action();}).then(value=>finish(resolve,value),error=>finish(reject,error));
  });
 }
-// The public QMS RPC permits at most 100 blocks per getLogs call. Checkpoint only
-// contiguous successful pages, so retries and later lookups do not rescan history.
+// The public QMS RPC permits at most 100 inclusive blocks per getLogs call
+// (toBlock = fromBlock + 99). Checkpoint only contiguous successful pages.
+export const GET_LOGS_MAX_BLOCKS=100n;
+export function clipLogRange(fromBlock,toBlock,limit=GET_LOGS_MAX_BLOCKS){
+ const from=BigInt(fromBlock),to=BigInt(toBlock);
+ if(to<from)return null;
+ const maxTo=from+limit-1n;
+ return {fromBlock:from,toBlock:to>maxTo?maxTo:to};
+}
+export function clipLogRangeFromEnd(fromBlock,toBlock,limit=GET_LOGS_MAX_BLOCKS){
+ const from=BigInt(fromBlock),to=BigInt(toBlock);
+ if(to<from)return null;
+ const minFrom=to-(limit-1n);
+ return {fromBlock:minFrom>from?minFrom:from,toBlock:to};
+}
+export function logRangeSize(fromBlock,toBlock){return BigInt(toBlock)-BigInt(fromBlock)+1n;}
 export async function discoverFactoryAccountRecords({client,factory,owner,fromBlock=0n,chainId=client.chain?.id,storage=typeof localStorage!=='undefined'?localStorage:null,onProgress,signal,hashBasedValidator,timeoutMs=15000}){
  if(!isAddress(owner,{strict:false}))return [];
  const first=BigInt(fromBlock),tip=await discoveryRead(()=>client.getBlockNumber(),signal,timeoutMs),key=chainId?discoveryCachePrefix+Number(chainId)+':'+factory.toLowerCase()+':'+owner.toLowerCase():'';
@@ -33,11 +47,12 @@ export async function discoverFactoryAccountRecords({client,factory,owner,fromBl
  let records=valid?cached.records:[],next=valid?BigInt(cached.scannedTo)+1n:first;
  // Re-read a small overlap on completed scans to reconcile a recent chain reorg.
  if(valid&&cached.complete)next=BigInt(cached.scannedTo)>first+11n?BigInt(cached.scannedTo)-11n:first;
- const total=tip>=next?Number((tip-next)/100n)+1:0;let checked=0;
+ const page=GET_LOGS_MAX_BLOCKS;
+ const total=tip>=next?Number((tip-next)/page)+1:0;let checked=0;
  const notify=()=>{try{onProgress?.({checked,total,percent:total?Math.min(100,Math.floor(checked/total*100)):100});}catch{}};
  notify();const txs=new Map();
  while(next<=tip){
-  checkDiscoverySignal(signal);const ranges=[];for(let i=0;i<3&&next+BigInt(i)*100n<=tip;i++){const a=next+BigInt(i)*100n,b=a+99n<tip?a+99n:tip;ranges.push([a,b]);}
+  checkDiscoverySignal(signal);const ranges=[];for(let i=0;i<3&&next+BigInt(i)*page<=tip;i++){const clipped=clipLogRange(next+BigInt(i)*page,tip);if(clipped)ranges.push([clipped.fromBlock,clipped.toBlock]);}
   const pages=await Promise.all(ranges.map(async([a,b])=>{
    const logs=await discoveryRead(()=>client.getLogs({address:factory,event:accountCreatedEvent,fromBlock:a,toBlock:b}),signal,timeoutMs),rows=[];
    for(const [position,log] of logs.entries()){checkDiscoverySignal(signal);if(!log.args?.account)continue;let tx=txs.get(log.transactionHash);if(!tx){tx=discoveryRead(()=>client.getTransaction({hash:log.transactionHash}),signal,timeoutMs);txs.set(log.transactionHash,tx);}if(same(factoryTransactionOwner(await tx,factory,hashBasedValidator),owner))rows.push({address:log.args.account,salt:String(log.args.salt??0),validator:log.args.validator,blockNumber:String(log.blockNumber??b),logIndex:Number(log.logIndex??position)});}

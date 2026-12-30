@@ -1,5 +1,5 @@
 ﻿import test from 'node:test';import assert from 'node:assert/strict';import {encodeFunctionData,encodeAbiParameters,parseAbiItem} from 'viem';
-import {discoverAccountFast,factoryIndexedAccounts,readBalanceSnapshot,writeBalanceSnapshot,discoveryView,scanFactoryAccountsFast,ownerIndexedAccounts,withDiscoveryDeadline,factoryLogQuery,readScanProgress,writeScanProgress,resetDiscoveryIndexCache,preferNewestAccount,discoverySuiteGroups,countScanChunks,DISCOVERY_EARLY_MS} from './fastAccountDiscovery.js';
+import {discoverAccountFast,factoryIndexedAccounts,readBalanceSnapshot,writeBalanceSnapshot,discoveryView,scanFactoryAccountsFast,ownerIndexedAccounts,withDiscoveryDeadline,factoryLogQuery,readScanProgress,writeScanProgress,resetDiscoveryIndexCache,preferNewestAccount,discoverySuiteGroups,countScanChunks,takeScanChunks,uncoveredBlockRanges,GET_LOGS_MAX_BLOCKS,clipLogRange,clipLogRangeFromEnd,logRangeSize,DISCOVERY_EARLY_MS} from './fastAccountDiscovery.js';
 import {createDiscoveryLogLane,createRpcReadScheduler,scheduledHttp,resetScheduledHttp,DISCOVERY_LOG_LIMIT} from './rpcReads.js';
 import {discoverFactoryAccountRecords,writeDeployedAccount,factoryTransactionOwner} from './accountDiscovery.js';
 const owner='0x'+'11'.repeat(20),account='0x'+'22'.repeat(20),other='0x'+'33'.repeat(20),suite={accountFactory:other,factoryDeployBlock:100,entryPoint:other,protocolVersion:3};
@@ -24,8 +24,25 @@ test('a deployed v2 prediction does not hide a newer v3 account from the scan',a
  const found=await discoverAccountFast(o);assert.equal(found.address,other);assert.equal(found.source,'factory-log');assert.equal(found.previous[0].address,account);
 });
 test('indexed account is used when the predicted address is not deployed',async()=>{const o=setup();o.verify=async row=>row.address===other?{...row,deployed:true,suite}:null;o.indexed=async()=>[{address:other,suite}];o.scan=()=>assert.fail('No scan on index hit');const found=await discoverAccountFast(o);assert.equal(found.address,other);assert.equal(found.source,'owner-index');});
-test('RPC log scanner searches the tip and the factory deploy block in the first wave',async()=>{let count=0,firstBack=null,firstFwd=null;const client={getBlockNumber:async()=>299n,getLogs:async r=>{count++;assert.ok(r.toBlock-r.fromBlock<100n);if(r.fromBlock>=200n&&firstBack==null)firstBack=r.fromBlock;if(r.fromBlock<=100n&&firstFwd==null)firstFwd=r.fromBlock;return r.toBlock===299n?[{blockNumber:299n,logIndex:0,args:{account,salt:3n},transactionHash:'tx'}]:[];},getTransaction:async()=>({from:owner})};const found=await scanFactoryAccountsFast({client,suites:[suite],owner,verify:async row=>({...row,deployed:true})});assert.equal(found.address,account);assert.equal(firstFwd,100n);assert.ok(firstBack>=200n);assert.ok(count>=2&&count<=80);});
-test('an account near the factory deploy is found without walking the whole chain',async()=>{let count=0;const client={getBlockNumber:async()=>10099n,getLogs:async r=>{count++;assert.ok(r.toBlock-r.fromBlock<100n);return r.fromBlock===100n?[{blockNumber:100n,logIndex:0,args:{account,salt:1n},transactionHash:'tx'}]:[];},getTransaction:async()=>({from:owner})};const found=await scanFactoryAccountsFast({client,suites:[suite],owner,verify:async row=>({...row,deployed:true})});assert.equal(found.address,account);assert.ok(count<=80);});
+test('no discovery getLogs request spans more than 100 inclusive blocks',()=>{
+ assert.equal(GET_LOGS_MAX_BLOCKS,100n);
+ assert.deepEqual(clipLogRange(0n,100n),{fromBlock:0n,toBlock:99n});
+ assert.deepEqual(clipLogRangeFromEnd(0n,100n),{fromBlock:1n,toBlock:100n});
+ const cases=[[0n,0n],[0n,99n],[0n,100n],[1n,100n],[100n,199n],[100n,200n],[100n,299n],[247157n,247256n],[247162n,247162n],[247162n,247261n],[247162n,247262n],[247162n,300000n]];
+ const coveredSets=[[],[{from:100n,to:199n}],[{from:247162n,to:247261n}],[{from:247162n,to:247162n}]];
+ for(const [first,tip] of cases){
+  for(const covered of coveredSets){
+   const holes=uncoveredBlockRanges(first,tip,covered).map(h=>({low:h.low,high:h.high}));
+   const ranges=takeScanChunks(holes,500);
+   for(const r of ranges){
+    assert.ok(r.toBlock>=r.fromBlock);
+    assert.ok(logRangeSize(r.fromBlock,r.toBlock)<=100n,String(first)+'..'+String(tip)+' '+String(r.fromBlock)+'..'+String(r.toBlock));
+   }
+  }
+ }
+});
+test('RPC log scanner searches the tip and the factory deploy block in the first wave',async()=>{let count=0,firstBack=null,firstFwd=null;const client={getBlockNumber:async()=>299n,getLogs:async r=>{count++;assert.ok(logRangeSize(r.fromBlock,r.toBlock)<=100n);if(r.fromBlock>=200n&&firstBack==null)firstBack=r.fromBlock;if(r.fromBlock<=100n&&firstFwd==null)firstFwd=r.fromBlock;return r.toBlock===299n?[{blockNumber:299n,logIndex:0,args:{account,salt:3n},transactionHash:'tx'}]:[];},getTransaction:async()=>({from:owner})};const found=await scanFactoryAccountsFast({client,suites:[suite],owner,verify:async row=>({...row,deployed:true})});assert.equal(found.address,account);assert.equal(firstFwd,100n);assert.ok(firstBack>=200n);assert.ok(count>=2&&count<=80);});
+test('an account near the factory deploy is found without walking the whole chain',async()=>{let count=0;const client={getBlockNumber:async()=>10099n,getLogs:async r=>{count++;assert.ok(logRangeSize(r.fromBlock,r.toBlock)<=100n);return r.fromBlock===100n?[{blockNumber:100n,logIndex:0,args:{account,salt:1n},transactionHash:'tx'}]:[];},getTransaction:async()=>({from:owner})};const found=await scanFactoryAccountsFast({client,suites:[suite],owner,verify:async row=>({...row,deployed:true})});assert.equal(found.address,account);assert.ok(count<=80);});
 test('exhaustive not-found result is explicit and preserves a predicted creation address',async()=>{const o=setup();o.verify=async()=>null;const records=[];records.complete=true;o.indexed=async()=>records;o.scan=()=>assert.fail('Complete index does not scan again');const result=await discoverAccountFast(o);assert.equal(result.deployed,false);assert.equal(result.source,'not-found');assert.equal(result.address,account);});
 test('index failure falls back to RPC logs, and RPC failure is surfaced',async()=>{const o=setup();o.verify=async()=>null;o.indexed=async()=>{throw Error('Explorer offline')};o.scan=async()=>({address:other,deployed:true});assert.equal((await discoverAccountFast(o)).source,'factory-log');o.scan=async()=>{throw Error('RPC offline')};await assert.rejects(discoverAccountFast(o),/RPC offline/);});
 test('deadline cancels the lookup and returns a retryable timeout instead of an endless spinner',async()=>{await assert.rejects(withDiscoveryDeadline(()=>new Promise(()=>{}),{timeoutMs:10}),e=>e.code==='ACCOUNT_LOOKUP_TIMEOUT');const c=new AbortController();c.abort();await assert.rejects(withDiscoveryDeadline(()=>new Promise(()=>{}),{signal:c.signal}),e=>e.code==='ACCOUNT_LOOKUP_CANCELED');});

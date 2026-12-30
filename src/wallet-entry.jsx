@@ -36,7 +36,8 @@ import { addContact, renameContact, deleteContact, listContacts } from './utils/
 import { usesWots, validatorLabel } from './utils/hybridValidator';
 import { humanizeUserError } from './utils/userErrors';
 import { mustCreateFirst } from './utils/walletGates';
-import { accountLookupIdentity, accountFoundToast, walletStage, homeAssetCaption, accountLookupCanRetry, reviewScope, assertReviewCurrent, requireReady, transferPlan, planBalanceChanges, activityKind, balanceScope, startBalanceRefresh, failBalanceRefresh, requireAssetBalances, activityEmptyState, securitySetupState, homeFundsHint, homeNoticeBanners, liveWalletIdentity, liveViewStructureKey, liveQuietDisplayKey, liveSecurityDisplayKey, uniqueTokenSymbol, spendingKeysForSend, shouldShowWelcomeIntro, markWelcomeIntroSeen, swapBalanceError } from './utils/premiumWalletFlow';
+import { accountLookupIdentity, accountFoundToast, walletStage, homeAssetCaption, accountLookupCanRetry, reviewScope, assertReviewCurrent, requireReady, transferPlan, planBalanceChanges, activityKind, balanceScope, startBalanceRefresh, failBalanceRefresh, requireAssetBalances, activityEmptyState, securitySetupState, homeFundsHint, homeNoticeBanners, liveWalletIdentity, liveViewStructureKey, liveQuietDisplayKey, liveSecurityDisplayKey, uniqueTokenSymbol, spendingKeysForSend, shouldShowWelcomeIntro, markWelcomeIntroSeen, swapBalanceError, sidebarFooterStatus } from './utils/premiumWalletFlow';
+import { pendingTransferPreview } from './utils/pendingUserOp.js';
 import { tokenLogoSrc } from './utils/brandLogos';
 import { readPendingCreate } from './utils/accountDeployment.js';
 import { hashEip1271Message } from './utils/eip1271';
@@ -856,7 +857,7 @@ function WalletBridge() {
       state,
       actions,
       helpers: {
-        accountLookupIdentity, accountFoundToast,
+        accountLookupIdentity, accountFoundToast, sidebarFooterStatus, pendingTransferPreview,
         assetBalanceView, priceChange, chartPaths, formatChartPrice, portionOfAmount,
         validateSpendingKeyForm,
         spendingKeySummary,

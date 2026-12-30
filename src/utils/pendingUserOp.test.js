@@ -17,7 +17,9 @@ import {
   resolvePendingUserOp,
   setPendingUserOpStorage,
   writePendingUserOp,
+  pendingTransferPreview,
 } from './pendingUserOp.js';
+import { encodeFunctionData, parseEther } from 'viem';
 
 class MemoryStorage {
   constructor() {
@@ -550,5 +552,26 @@ describe('pending signed Winternitz OTS UserOp', () => {
     assert.equal(spent['4'].userOpHash, HASH_A);
     assert.equal(spent['4'].signature, '0xsigned-once');
     assert.equal(Object.keys(spent).length, 1);
+  });
+
+  it('previews native QMS and ERC-20 transfers from stored callData', () => {
+    const recipient = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const token = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const executeAbi = [{ type: 'function', name: 'execute', inputs: [{ name: 'target', type: 'address' }, { name: 'value', type: 'uint256' }, { name: 'data', type: 'bytes' }], outputs: [{ name: 'result', type: 'bytes' }] }];
+    const transferAbi = [{ type: 'function', name: 'transfer', inputs: [{ name: 'to', type: 'address' }, { name: 'amount', type: 'uint256' }], outputs: [{ type: 'bool' }] }];
+    const native = pendingTransferPreview({ userOp: { callData: encodeFunctionData({ abi: executeAbi, functionName: 'execute', args: [recipient, parseEther('0.1'), '0x'] }) } }, 'QMS');
+    assert.equal(native.hasTransfer, true);
+    assert.equal(native.amount, '0.1');
+    assert.equal(native.symbol, 'QMS');
+    assert.equal(native.recipient.toLowerCase(), recipient);
+    const inner = encodeFunctionData({ abi: transferAbi, functionName: 'transfer', args: [recipient, 1_500_000n] });
+    const erc20 = pendingTransferPreview({ symbol: 'USDC', tokenDecimals: 6, userOp: { callData: encodeFunctionData({ abi: executeAbi, functionName: 'execute', args: [token, 0n, inner] }) } }, 'QMS');
+    assert.equal(erc20.hasTransfer, true);
+    assert.equal(erc20.amount, '1.5');
+    assert.equal(erc20.symbol, 'USDC');
+    const none = pendingTransferPreview({ action: 'reseed', userOp: { callData: '0xdeadbeef' } }, 'QMS');
+    assert.equal(none.hasTransfer, false);
+    const zero = pendingTransferPreview({ userOp: { callData: encodeFunctionData({ abi: executeAbi, functionName: 'execute', args: [recipient, 0n, '0x'] }) } }, 'QMS');
+    assert.equal(zero.hasTransfer, false);
   });
 });

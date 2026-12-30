@@ -298,8 +298,8 @@
     }
 
     if (demoNote) {
-      const refreshing = !identity?.missing && !!st && (st.ready === false || (st.isConnected && st.isCorrectChain !== false && (st.isAccountStateLoading || st.tokenBalancesLoading || st.accountGenerationLoading || st.validatorLoading || st.keyDataLoading)));
-      demoNote.innerHTML = '<div class="qs-foot-bar"><span role="status">Live &middot; QMS Testnet' + (refreshing ? ' &middot; Loading' : '') + '</span><a class="qs-foot-link" href="/">Landing &#8599;</a></div>';
+      const status=getBridge()?.helpers?.sidebarFooterStatus?.(st)||'Live · QMS Testnet';
+      demoNote.innerHTML = '<div class="qs-foot-bar"><span role="status">'+String(status).replace(/</g,'')+'</span><a class="qs-foot-link" href="/">Landing &#8599;</a></div>';
     }
   }
 
@@ -625,7 +625,9 @@
   // Listen for live Wagmi / WalletContext updates
   window.addEventListener('qs:bridge-update', (ev) => {
     liveState = ev.detail;
-    const key = JSON.stringify(liveState, (key,value) => typeof value === "bigint" ? value.toString() : value);
+    let key = '';
+    try { key = JSON.stringify(liveState, (_k,value) => typeof value === 'bigint' ? value.toString() : value); }
+    catch { key = String(Date.now()); }
     if (key === lastRenderKey) return;
     lastRenderKey = key;
     applyDataFromMode();

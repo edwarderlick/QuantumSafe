@@ -2,6 +2,7 @@
 
 import { decodeFunctionData, formatEther, formatUnits } from 'viem';
 import { ERC20_ABI } from './tokens.js';
+import { decodeAccountCalls } from './accountCalls.js';
 
 export const PENDING_USEROP_PREFIX = 'quantumsafe_pending_userop';
 
@@ -164,9 +165,11 @@ export function describePendingUserOp(pending, nativeSymbol = 'ETH') {
       const [target, value, data] = decoded.args;
       const inner = String(data || '0x');
       if (!inner || inner === '0x') {
-        if (!recipient) recipient = String(target || '');
-        if (!amount) amount = formatEther(value || 0n);
-        if (!pending.symbol) symbol = nativeSymbol;
+        if (value > 0n) {
+          if (!recipient) recipient = String(target || '');
+          if (!amount) amount = formatEther(value);
+          if (!pending.symbol) symbol = nativeSymbol;
+        }
       } else if (inner.slice(0, 10).toLowerCase() === '0xa9059cbb') {
         const transfer = decodeFunctionData({ abi: ERC20_ABI, data: inner });
         if (!recipient) recipient = String(transfer.args[0] || '');
@@ -201,6 +204,67 @@ export function describePendingUserOp(pending, nativeSymbol = 'ETH') {
     chainId: Number(pending.chainId),
     account: pending.account,
   };
+}
+
+function positiveAmount(value) {
+  if (value == null || value === '') return false;
+  try { return BigInt(value) > 0n; } catch {}
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0;
+}
+
+export function pendingTransferPreview(pending, nativeSymbol = 'QMS') {
+  if (!pending?.userOp?.callData) return { hasTransfer: false };
+  const described = describePendingUserOp(pending, nativeSymbol) || {};
+  try {
+    const calls = decodeAccountCalls(pending.userOp.callData);
+    const transfers = [];
+    for (const call of calls) {
+      const data = String(call.data || '0x');
+      if ((!data || data === '0x') && call.value > 0n) {
+        transfers.push({
+          amount: formatEther(call.value),
+          symbol: nativeSymbol,
+          recipient: call.to,
+          tokenAddress: null,
+        });
+        continue;
+      }
+      if (data.slice(0, 10).toLowerCase() === '0xa9059cbb') {
+        const transfer = decodeFunctionData({ abi: ERC20_ABI, data });
+        if (!positiveAmount(transfer.args[1])) continue;
+        const decimals = pending.tokenDecimals == null ? 18 : Number(pending.tokenDecimals);
+        transfers.push({
+          amount: formatUnits(transfer.args[1] || 0n, decimals),
+          symbol: described.symbol && described.symbol !== nativeSymbol ? described.symbol : (pending.symbol || 'token'),
+          recipient: String(transfer.args[0] || ''),
+          tokenAddress: call.to,
+        });
+      }
+    }
+    if (transfers.length === 1) return { hasTransfer: true, ...transfers[0] };
+    if (transfers.length > 1) {
+      return {
+        hasTransfer: true,
+        amount: transfers.map((row) => row.amount).join(', '),
+        symbol: transfers.map((row) => row.symbol).join(', '),
+        recipient: transfers.map((row) => row.recipient).join(', '),
+        tokenAddress: transfers[0].tokenAddress,
+      };
+    }
+  } catch {
+    /* fall through to stored send metadata */
+  }
+  if (described.recipient && positiveAmount(described.amount)) {
+    return {
+      hasTransfer: true,
+      amount: described.amount,
+      symbol: described.symbol || nativeSymbol,
+      recipient: described.recipient,
+      tokenAddress: described.tokenAddress || '',
+    };
+  }
+  return { hasTransfer: false };
 }
 
 const EXECUTE_SELECTOR = 'b61d27f6';
