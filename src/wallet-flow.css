@@ -586,6 +586,12 @@ button[data-real-engine]:disabled{opacity:.4;cursor:not-allowed}
 }
 @media(prefers-reduced-motion:reduce){.sec-row.qs-engine-row{transition:none}}
 
+.modal .fee-grid{min-width:0;max-width:100%}
+.modal .fee-grid>div{min-width:0;overflow:hidden}
+.qs-resend-recipient-row{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%}
+.qs-resend-recipient-row b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qs-resend-recipient-row .qs-copy{flex:none;white-space:nowrap}
+
 .modal.qs-review-square #qsFlowError:empty{display:none}
 .modal.qs-create-square .qs-progress{gap:0}
 

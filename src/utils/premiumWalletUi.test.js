@@ -1664,20 +1664,37 @@ test('Security paints Resend same operation whenever a pending UserOp is present
  h.node('qsResend').onclick();
  assert.match(h.html,/0\.1 QMS/);assert.doesNotMatch(h.html,/No transfer/);
 });
-test('resend confirmation shows native QMS and ERC-20 amounts instead of No transfer',()=>{
+test('resend confirmation shows native QMS and ERC-20 amounts instead of No transfer',async()=>{
  const recipient='0x'+'33'.repeat(20),token='0x'+'44'.repeat(20);
  const nativeCall=encodeFunctionData({abi:executeAbi,functionName:'execute',args:[recipient,parseEther('0.1'),'0x']});
  const inner=encodeFunctionData({abi:erc20TransferAbi,functionName:'transfer',args:[recipient,1_500_000n]});
  const tokenCall=encodeFunctionData({abi:executeAbi,functionName:'execute',args:[token,0n,inner]});
  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,nativeSymbol:'QMS',pendingUserOp:{action:'send',symbol:'QMS',userOp:{callData:nativeCall}}});
  h.context.confirmSecurity('Resend pending transaction','Resend the same signed operation.','resendPending',[],'Resend');
- assert.match(h.html,/0\.1 QMS/);assert.match(h.html,new RegExp(recipient,'i'));assert.doesNotMatch(h.html,/No transfer/);
+ assert.match(h.html,/0\.1 QMS/);
+ assert.match(h.html,/>Amount</);
+ assert.doesNotMatch(h.html,/Token balances/);
+ assert.match(h.html,/0x3333…3333/i);
+ assert.doesNotMatch(h.html,/>0x3333333333333333333333333333333333333333</i);
+ const nativeCopy=h.html.match(/data-copy-addr="(0x[0-9a-fA-F]+)"/)?.[1]||'';
+ assert.equal(nativeCopy.toLowerCase(),recipient.toLowerCase());
+ assert.ok(h.nodes.has('qsCopyResendRecipient'));
+ assert.doesNotMatch(h.html,/No transfer/);
+ h.node('qsCopyResendRecipient').setAttribute('data-copy-addr',nativeCopy);
+ await h.node('qsCopyResendRecipient').onclick();
+ assert.ok(h.calls.some(c=>String(c).toLowerCase()==='copy:'+recipient.toLowerCase()));
  const tokenHarness=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,nativeSymbol:'QMS',pendingUserOp:{action:'send',symbol:'USDC',tokenDecimals:6,userOp:{callData:tokenCall}}});
  tokenHarness.context.confirmSecurity('Resend pending transaction','Resend the same signed operation.','resendPending',[],'Resend');
- assert.match(tokenHarness.html,/1\.5 USDC/);assert.doesNotMatch(tokenHarness.html,/No transfer/);
+ assert.match(tokenHarness.html,/1\.5 USDC/);
+ assert.match(tokenHarness.html,/>Amount</);
+ const tokenCopy=tokenHarness.html.match(/data-copy-addr="(0x[0-9a-fA-F]+)"/)?.[1]||'';
+ assert.equal(tokenCopy.toLowerCase(),recipient.toLowerCase());
+ assert.doesNotMatch(tokenHarness.html,/No transfer/);
  const reseed=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,pendingUserOp:{action:'reseed',userOp:{callData:'0xdeadbeef'}}});
  reseed.context.confirmSecurity('Resend pending transaction','Resend the same signed operation.','resendPending',[],'Resend');
  assert.match(reseed.html,/No transfer/);
+ assert.match(reseed.html,/>Amount</);
+ assert.doesNotMatch(reseed.html,/Token balances/);
 });
 
 

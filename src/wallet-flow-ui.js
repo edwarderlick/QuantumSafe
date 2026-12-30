@@ -929,11 +929,13 @@ function confirmSecurity(title,copy,method,args=[],buttonLabel='Continue') {
   }
   const native=current()?.nativeSymbol||'QMS';
   const preview=method==='resendPending'?helpers().pendingTransferPreview?.(current()?.pendingUserOp,native):null;
+  const recipient=preview?.hasTransfer?String(preview.recipient||''):'';
   const transferGrid=preview?.hasTransfer
-    ?'<div class="fee-grid"><div><small>Token balances</small><b>'+esc(preview.amount)+' '+esc(preview.symbol||native)+'</b></div><div><small>Recipient</small><b class="mono">'+esc(preview.recipient)+'</b></div></div>'
-    :'<div class="fee-grid"><div><small>Token balances</small><b>No transfer</b></div><div><small>Network fee</small><b>Additional QMS</b></div></div>';
+    ?'<div class="fee-grid"><div><small>Amount</small><b>'+esc(preview.amount)+' '+esc(preview.symbol||native)+'</b></div><div class="qs-resend-recipient"><small>Recipient</small><span class="qs-resend-recipient-row"><b class="mono" title="'+esc(recipient)+'">'+esc(shortAddr(recipient))+'</b>'+copyAddressButton('qsCopyResendRecipient',recipient)+'</span></div></div>'
+    :'<div class="fee-grid"><div><small>Amount</small><b>No transfer</b></div><div><small>Network fee</small><b>Additional QMS</b></div></div>';
   showFlow(title,'<p class="m-sub">'+esc(copy)+'</p>'+transferGrid,
     '<button class="btn ghost" data-close>Cancel</button>'+actionButton('qsSecurityConfirm',buttonLabel));
+  if(recipient)bindCopy('qsCopyResendRecipient');
   $('#qsSecurityConfirm').onclick=async()=>{
     if(flowBusy)return;
     flowBusy=true;
