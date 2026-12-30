@@ -406,7 +406,7 @@ export function homeNoticeBanners(state = {}) {
       action: 'restore',
     });
   }
-  if (stage === 'ready' && state.isPq && (state.isLastKeyReserved || Number(state.signaturesLeft) <= 3)) {
+  if (stage === 'ready' && state.isPq && !state.keyDataLoading && !state.validatorLoading && !state.accountGenerationLoading && state.signaturesLeft != null && Number.isFinite(Number(state.signaturesLeft)) && (state.isLastKeyReserved || Number(state.signaturesLeft) <= 3)) {
     banners.push({
       id: 'reseed',
       tone: 'warn',
@@ -459,4 +459,14 @@ export function swapBalanceError(amount, token, symbol) {
       : Number(amount) > Number(token.balanceExact ?? token.bal ?? 0);
     return insufficient ? 'Not enough '+(token.sym || symbol || 'token')+' balance' : '';
   } catch (error) { return error.message; }
+}
+
+export function accountLookupIdentity(state={}){
+ const missing=!state.isAccountDeployed&&(!!state.accountLookupError||!!state.accountLookupNotFound);
+ return {missing,label:state.isAccountDeployed?'My wallet':missing?'No account yet':state.isAccountStateLoading?'Checking account':'Setup account',address:state.isAccountDeployed?state.smartAccountAddress:state.address};
+}
+export function accountFoundToast(state={}){
+ if(!state.isAccountDeployed||!state.smartAccountAddress||state.accountVerificationPending||state.accountGenerationLoading||state.validatorLoading||!state.protocolVersion)return '';
+ const protection={ecdsa:'ECDSA',pq:'W-OTS+',hybrid:'Hybrid'}[state.activeValidator];if(!protection)return '';
+ const address=state.smartAccountAddress;return 'Account found \u00b7 v'+state.protocolVersion+' '+protection+' \u00b7 '+address.slice(0,6)+'\u2026'+address.slice(-4);
 }

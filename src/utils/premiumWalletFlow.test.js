@@ -1,10 +1,9 @@
-import {activityMatchesFilter,gasPaymasterDisplay} from './premiumWalletFlow.js';
-import { accountDiscoveryKey, readDeployedAccount, writeDeployedAccount, scopedAccountSnapshot } from './accountDiscovery.js';
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseEther } from 'viem';
 import { ownerDepositPlan, maximumOwnerDeposit, submitOwnerDeposit } from './premiumDeposit.js';
-import { homeAssetCaption, accountLookupCanRetry, walletStage, requireReady, reviewScope, assertReviewCurrent, transferPlan, planBalanceChanges, activityKind, balanceScope, startBalanceRefresh, failBalanceRefresh, requireAssetBalances, liveWalletIdentity, liveViewStructureKey, liveQuietDisplayKey, liveSecurityDisplayKey, shouldRemountLiveView, activityEmptyState, securitySetupState, homeFundsHint, uniqueTokenSymbol, mergeLiveTokenTable, spendingKeysForSend, legacyFundsSummary, homeNoticeBanners, shouldShowWelcomeIntro, markWelcomeIntroSeen, swapBalanceError } from './premiumWalletFlow.js';
+import { accountDiscoveryKey, readDeployedAccount, writeDeployedAccount, scopedAccountSnapshot } from './accountDiscovery.js';
+import { accountLookupIdentity, accountFoundToast, activityMatchesFilter, gasPaymasterDisplay, homeAssetCaption, accountLookupCanRetry, walletStage, requireReady, reviewScope, assertReviewCurrent, transferPlan, planBalanceChanges, activityKind, balanceScope, startBalanceRefresh, failBalanceRefresh, requireAssetBalances, liveWalletIdentity, liveViewStructureKey, liveQuietDisplayKey, liveSecurityDisplayKey, shouldRemountLiveView, activityEmptyState, securitySetupState, homeFundsHint, uniqueTokenSymbol, mergeLiveTokenTable, spendingKeysForSend, legacyFundsSummary, homeNoticeBanners, shouldShowWelcomeIntro, markWelcomeIntroSeen, swapBalanceError } from './premiumWalletFlow.js';
 const owner='0x1111111111111111111111111111111111111111',account='0x2222222222222222222222222222222222222222',recipient='0x3333333333333333333333333333333333333333';
 const state={ready:true,isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:owner,smartAccountAddress:account,activeChainId:19480,activeValidator:'ecdsa'};
 const tokens={QMS:{sym:'QMS',address:'native',decimals:18,balanceWei:parseEther('10')},USDC:{sym:'USDC',symbol:'USDC',address:'0x4444444444444444444444444444444444444444',decimals:6,balanceWei:50000000n}};
@@ -303,4 +302,17 @@ test('gas status reflects allowlist, sponsorship preference and truncated QMS de
 test('paymaster balance and contact edits trigger quiet refresh without remounting',()=>{
  assert.notEqual(liveQuietDisplayKey({...state,paymasterDeposit:'1'}),liveQuietDisplayKey({...state,paymasterDeposit:'2'}));
  assert.notEqual(liveQuietDisplayKey({...state,contacts:[{id:'a',name:'Alex',addr:recipient}]}),liveQuietDisplayKey({...state,contacts:[{id:'a',name:'Sam',addr:recipient}]}));
+});
+
+test('low-key alerts wait for loaded counts and validator data',()=>{
+ const base={...state,isPq:true,activeValidator:'hybrid',signaturesLeft:0};
+ for(const patch of [{keyDataLoading:true},{validatorLoading:true},{accountGenerationLoading:true},{signaturesLeft:null},{signaturesLeft:undefined}])assert.equal(homeNoticeBanners({...base,...patch}).some(b=>b.id==='reseed'),false);
+ assert.equal(homeNoticeBanners(base).some(b=>b.id==='reseed'),true);
+});
+test('not found and failed identities use owner address with a neutral label',()=>{
+ for(const patch of [{accountLookupNotFound:true},{accountLookupError:'RPC down'}]){const result=accountLookupIdentity({...state,isAccountDeployed:false,...patch});assert.equal(result.label,'No account yet');assert.equal(result.address,owner);}
+});
+test('account found toast waits for protection and identifies all generations and modes',()=>{
+ for(const protocolVersion of [2,3])for(const [activeValidator,label]of [['ecdsa','ECDSA'],['pq','W-OTS+'],['hybrid','Hybrid']]){const s={...state,activeValidator,protocolVersion};assert.ok(accountFoundToast(s).includes('v'+protocolVersion+' '+label));assert.equal(accountFoundToast({...s,validatorLoading:true}),'');assert.equal(accountFoundToast({...s,accountVerificationPending:true}),'');}
+ assert.equal(accountFoundToast({...state,protocolVersion:3,activeValidator:'unknown'}),'');
 });

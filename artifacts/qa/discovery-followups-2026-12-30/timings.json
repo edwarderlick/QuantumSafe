@@ -1,0 +1,218 @@
+[
+  {
+    "label": "v3 ECDSA",
+    "owner": "0x8c5b5b00c09ebe8006e2474aacdb37aafdf92874",
+    "blocked": false,
+    "ms": 1893,
+    "source": "factory-log",
+    "address": "0x146f16662fba2033b8b4EecF349B8273dFea7135",
+    "deployed": true,
+    "steps": [
+      {
+        "step": "connected",
+        "ms": 3
+      },
+      {
+        "step": "predictions",
+        "ms": 470
+      },
+      {
+        "step": "index-unavailable",
+        "ms": 823
+      },
+      {
+        "step": "found",
+        "ms": 1893
+      }
+    ]
+  },
+  {
+    "label": "v3 Hybrid",
+    "owner": "0x301326b06fade390396e6bf2a124f6b0fb225da8",
+    "blocked": false,
+    "ms": 2167,
+    "source": "factory-log",
+    "address": "0x7dF32d68bE54c9Dd96d72F3895b62DF7980aA60F",
+    "deployed": true,
+    "steps": [
+      {
+        "step": "connected",
+        "ms": 0
+      },
+      {
+        "step": "predictions",
+        "ms": 88
+      },
+      {
+        "step": "index-unavailable",
+        "ms": 191
+      },
+      {
+        "step": "found",
+        "ms": 2167
+      }
+    ]
+  },
+  {
+    "label": "v3 W-OTS+",
+    "owner": "0xA21c861D2669ce499534e3Da31C10417bd5ABbC1",
+    "blocked": false,
+    "ms": 3712,
+    "source": "factory-log",
+    "address": "0x8B012A668cB1E0a60719c176F997879e44c77464",
+    "deployed": true,
+    "steps": [
+      {
+        "step": "connected",
+        "ms": 0
+      },
+      {
+        "step": "predictions",
+        "ms": 97
+      },
+      {
+        "step": "index-unavailable",
+        "ms": 188
+      },
+      {
+        "step": "found",
+        "ms": 3712
+      }
+    ]
+  },
+  {
+    "label": "v2",
+    "owner": "0xeb30a36f9caa610c95690ad83d19089100785b1e",
+    "blocked": false,
+    "ms": 1119,
+    "source": "factory-log",
+    "address": "0x9164f0cd7718aC066D6fcc3840293D8b575dd771",
+    "deployed": true,
+    "steps": [
+      {
+        "step": "connected",
+        "ms": 0
+      },
+      {
+        "step": "predictions",
+        "ms": 81
+      },
+      {
+        "step": "index-unavailable",
+        "ms": 186
+      },
+      {
+        "step": "found",
+        "ms": 1119
+      }
+    ]
+  },
+  {
+    "label": "v3 ECDSA",
+    "owner": "0x8c5b5b00c09ebe8006e2474aacdb37aafdf92874",
+    "blocked": true,
+    "ms": 1124,
+    "source": "factory-log",
+    "address": "0x146f16662fba2033b8b4EecF349B8273dFea7135",
+    "deployed": true,
+    "steps": [
+      {
+        "step": "connected",
+        "ms": 0
+      },
+      {
+        "step": "index-unavailable",
+        "ms": 2
+      },
+      {
+        "step": "predictions",
+        "ms": 81
+      },
+      {
+        "step": "found",
+        "ms": 1124
+      }
+    ]
+  },
+  {
+    "label": "v3 Hybrid",
+    "owner": "0x301326b06fade390396e6bf2a124f6b0fb225da8",
+    "blocked": true,
+    "ms": 2032,
+    "source": "factory-log",
+    "address": "0x7dF32d68bE54c9Dd96d72F3895b62DF7980aA60F",
+    "deployed": true,
+    "steps": [
+      {
+        "step": "connected",
+        "ms": 0
+      },
+      {
+        "step": "index-unavailable",
+        "ms": 1
+      },
+      {
+        "step": "predictions",
+        "ms": 74
+      },
+      {
+        "step": "found",
+        "ms": 2032
+      }
+    ]
+  },
+  {
+    "label": "v3 W-OTS+",
+    "owner": "0xA21c861D2669ce499534e3Da31C10417bd5ABbC1",
+    "blocked": true,
+    "ms": 3598,
+    "source": "factory-log",
+    "address": "0x8B012A668cB1E0a60719c176F997879e44c77464",
+    "deployed": true,
+    "steps": [
+      {
+        "step": "connected",
+        "ms": 0
+      },
+      {
+        "step": "index-unavailable",
+        "ms": 2
+      },
+      {
+        "step": "predictions",
+        "ms": 77
+      },
+      {
+        "step": "found",
+        "ms": 3598
+      }
+    ]
+  },
+  {
+    "label": "v2",
+    "owner": "0xeb30a36f9caa610c95690ad83d19089100785b1e",
+    "blocked": true,
+    "ms": 931,
+    "source": "factory-log",
+    "address": "0x9164f0cd7718aC066D6fcc3840293D8b575dd771",
+    "deployed": true,
+    "steps": [
+      {
+        "step": "connected",
+        "ms": 0
+      },
+      {
+        "step": "index-unavailable",
+        "ms": 1
+      },
+      {
+        "step": "predictions",
+        "ms": 74
+      },
+      {
+        "step": "found",
+        "ms": 931
+      }
+    ]
+  }
+]

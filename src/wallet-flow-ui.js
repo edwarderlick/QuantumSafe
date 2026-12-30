@@ -1221,7 +1221,7 @@ function openMessageSign(){
   refreshHash();
   $('#qsMsgSign').onclick=()=>flowAction($('#qsMsgSign'),()=>getBridge().actions.signAccountMessage($('#qsMsg').value,!!s.isPq),res=>{$('#qsSig').value=res.signature||res;refreshHash();toast('Message signed');});
   $('#qsMsgVerify').onclick=()=>flowAction($('#qsMsgVerify'),()=>getBridge().actions.verifyAccountMessage($('#qsMsg').value,$('#qsSig').value.trim()),res=>{
-    const box=$('#qsMsgResult');box.className=res.valid?'qs-err-box qs-result-valid':'qs-err-box';box.style.background=res.valid?'rgba(80,160,80,.16)':'';box.textContent=(res.valid?'Valid':'Invalid')+' · '+(res.magic||'rejected')+' · hash '+(res.hash||hash());
+    const box=$('#qsMsgResult');box.className=res.valid?'qs-err-box qs-result-valid':'qs-err-box';box.style.background=res.valid?'rgba(80,160,80,.16)':'';box.innerHTML='<span class="qs-message-result-copy">'+esc((res.valid?'Valid':'Invalid')+' · '+(res.magic||'rejected')+' · hash '+(res.hash||hash()))+'</span>';
   });
 }
 let recPendingScope='',recoveryModalSnapshot=null;
@@ -2602,7 +2602,7 @@ function paintDiscoveryCard(){
  if(found){
   if(s.tokenBalancesLoading&&!s.balancesFromCache)view.classList.add('qs-balances-pending');else view.classList.remove('qs-balances-pending');
   const old=$('#qsAccountDiscovery');if(old){old.remove();view.classList.remove('qs-is-discovering');if(!prefersReducedMotion())view.animate?.([{opacity:.65},{opacity:1}],{duration:220});}
-  if(discoveryFoundScope!==scope){discoveryFoundScope=scope;if(!s.accountVerificationPending)toast('Account found \u00b7 '+(s.protocolVersion?'v'+s.protocolVersion+' ':'')+(s.validatorLoading?'':(s.validatorLabel||''))+' \u00b7 '+shortAddr(s.smartAccountAddress));}
+  const foundToast=helpers().accountFoundToast?.(s);if(discoveryFoundScope!==scope&&foundToast){discoveryFoundScope=scope;toast(foundToast);}
   let dot=$('#qsAccountSync');if((s.accountVerificationPending||s.balancesFromCache)&&!dot){const header=$('.topbar')||$('.top');if(header)header.insertAdjacentHTML('beforeend','<span id="qsAccountSync" class="qs-account-sync"><i></i>Syncing...</span>');}else if(!s.accountVerificationPending&&!s.balancesFromCache&&dot)dot.remove();
   return;
  }

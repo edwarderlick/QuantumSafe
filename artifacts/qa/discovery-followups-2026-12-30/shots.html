@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Discovery follow-up shots</title>
+<link rel="stylesheet" href="/src/styles/prototype-system.css"/>
+<link rel="stylesheet" href="/src/styles/prototype-trade.css"/>
+<link rel="stylesheet" href="/src/wallet-flow.css"/>
+<link rel="stylesheet" href="/src/styles/seed-vault.css"/>
+<style>
+html,body{margin:0;background:#111;color:#f1f1ed;font-family:Inter,system-ui,sans-serif}
+.shot{min-height:100dvh;box-sizing:border-box;padding:24px}
+.side{width:238px;padding:22px 16px;border-radius:22px;background:#161616}
+.acct{display:flex;align-items:center;gap:10px;width:100%;background:#1d1d1d;border:1px solid #ffffff12;border-radius:14px;padding:10px}
+.avatar{width:32px;height:32px;border-radius:10px;background:#2a2a2a}
+.acct .meta{display:flex;flex-direction:column;align-items:flex-start}
+.acct .meta b{font-size:13px}
+.acct .meta small{color:#a9aaa2;font-size:11px}
+.pq-card{margin-top:16px;padding:13px 12px;border-radius:14px;background:#1d1d1d;border:1px solid #ffffff12}
+.pq-card .k{font-size:11px;color:#a9aaa2}
+.pq-card .v{font-size:15px;margin:6px 0}
+.pq-card small{color:#a9aaa2}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#242424;color:#f1f1ed;padding:10px 16px;border-radius:999px;font-size:13px;opacity:1;border:1px solid #ffffff12;z-index:60;white-space:nowrap}
+.home{max-width:720px}
+.modal-backdrop{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center}
+.modal{background:#1a1917;border-radius:24px;color:#f1f1ed}
+.close-btn{background:none;border:0;color:#aaa;font-size:18px}
+.btn{height:40px;border-radius:12px;border:0;padding:0 14px}
+.btn.primary{background:#ed65ca;color:#111}
+.input{height:40px;border-radius:10px;border:1px solid #ffffff22;background:#111;color:#fff;padding:0 12px}
+</style>
+</head>
+<body>
+<script>
+const shot=new URLSearchParams(location.search).get('shot')||'toast';
+const pages={
+toast:`<div class="shot"><div class="toast show">Account found · v3 Hybrid · 0xD1Ae…FA22</div></div>`,
+keys:`<div class="shot home"><div class="qs-notice-stack"><div class="qs-next-step qs-notice" data-tone="warn"><span class="qs-notice-ic">🔑</span><div class="qs-notice-copy"><b>Refresh signing keys</b><p>2 signing keys left. Refresh your batch before they run out.</p></div><div class="qs-notice-actions"><button class="btn primary">Refresh signing keys</button></div></div></div></div>`,
+sidebar:`<div class="shot"><aside class="side"><button class="acct" id="acctBtn"><span class="avatar"></span><span class="meta"><b>No account yet</b><small>0xA21c…BbC1</small></span></button><div class="pq-card"><div class="k">Protection</div><div class="v">No account yet</div><small>0xA21c…BbC1</small></div></aside></div>`,
+sign:`<div class="shot" style="padding:12px"><div id="modal" class="modal qs-message-shell" style="width:366px;margin:0 auto"><div class="m-head"><h2>Sign a message</h2></div><div class="m-body"><div id="qsMsgResult" class="qs-err-box qs-result-valid"><span class="qs-message-result-copy">Valid · 0x1626ba7e · hash 0xab12cd34ef56aa7788990011223344556677889900aabbccddeeff0011223344</span></div></div></div></div>`,
+unlock:`<div class="modal-backdrop qs-vault-backdrop"><div class="modal qs-vault-dialog qs-vault-setup"><div class="modal-head"><div class="qs-vault-heading"><span class="qs-vault-emoji">🔓</span><h2>Unlock your quantum key</h2></div><button class="close-btn" type="button">×</button></div><div class="qs-vault-grid"><aside class="qs-vault-intro"><p class="text-muted">Enter the passphrase saved with this browser vault. It cannot be reset.</p></aside><form class="qs-vault-form"><div class="qs-vault-fields"><label class="field"><span class="field-label">Passphrase</span><input class="input" type="password" value="••••••••••"/><span class="qs-vault-validation qs-hint-ready">Ready. Your saved passphrase will be checked next.</span></label><details class="pass-forgot"><summary>Forgot your passphrase?</summary></details></div><div class="qs-vault-actions"><button class="btn" type="button">Cancel</button><button class="btn primary" type="button">Unlock</button></div></form></div></div></div>`
+};
+document.body.innerHTML=pages[shot]||pages.toast;
+</script>
+</body>
+</html>

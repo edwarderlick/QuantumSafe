@@ -1581,19 +1581,32 @@ for(const kind of ['send','security'])test(kind+' success receipt settles progre
 
 test('topbar and sidebar never show a guessed 16-key batch while a cached v3 wallet loads',()=>{
  const source=fs.readFileSync(new URL('../wallet-controller.js',import.meta.url),'utf8'),start=source.indexOf('  function updateChrome()'),end=source.indexOf('  function captureDrafts()',start),button={innerHTML:''},pq={},title={},caption={};const st={isConnected:true,isAccountDeployed:true,accountGenerationLoading:true,keyDataLoading:true,activeValidator:'ecdsa',signaturesLeft:16,keysPerBatch:null};
- const context={liveState:st,activity:[],renderLeaves:()=>{},emojiBadge:()=>'',go(){},$:selector=>selector==='#leafChip'?{closest:()=>button}:selector==='.pq-card'?pq:selector==='.v'?title:selector==='small'?caption:null};vm.createContext(context);vm.runInContext(source.slice(start,end)+';updateChrome();',context);assert.match(button.innerHTML,/Syncing protection/);assert.equal(title.textContent,'Syncing protection');assert.doesNotMatch(button.innerHTML,/16|64/);
+ const context={getBridge:()=>({}),liveState:st,activity:[],renderLeaves:()=>{},emojiBadge:()=>'',go(){},$:selector=>selector==='#leafChip'?{closest:()=>button}:selector==='.pq-card'?pq:selector==='.v'?title:selector==='small'?caption:null};vm.createContext(context);vm.runInContext(source.slice(start,end)+';updateChrome();',context);assert.match(button.innerHTML,/Syncing protection/);assert.equal(title.textContent,'Syncing protection');assert.doesNotMatch(button.innerHTML,/16|64/);
+});
+
+test('failed lookup chrome shows No account yet with the owner address',()=>{
+ const source=fs.readFileSync(new URL('../wallet-controller.js',import.meta.url),'utf8'),start=source.indexOf('  function updateChrome()'),end=source.indexOf('  function captureDrafts()',start);
+ const owner='0x'+'11'.repeat(20),predicted='0x'+'22'.repeat(20),acctBtn={querySelector:()=>null},leafChip={closest:()=>leafChip,innerHTML:''},pq={querySelector:()=>null},title={},caption={},metaB={},metaSmall={};
+ const st={isConnected:true,isAccountDeployed:false,accountLookupNotFound:true,address:owner,smartAccountAddress:predicted,isAccountStateLoading:false};
+ const context={getBridge:()=>({helpers:{accountLookupIdentity:s=>({missing:true,label:'No account yet',address:s.address})}}),liveState:st,activity:[],renderLeaves:()=>{},emojiBadge:()=>'',short:v=>v.slice(0,6)+'…'+v.slice(-4),go(){},$:selector=>selector==='#acctBtn'?acctBtn:selector==='#leafChip'?leafChip:selector==='.pq-card'?pq:selector==='.v'?title:selector==='small'?caption:selector==='.meta b'?metaB:selector==='.meta small'?metaSmall:null};
+ vm.createContext(context);vm.runInContext(source.slice(start,end)+';updateChrome();',context);
+ assert.equal(metaB.textContent,'No account yet');
+ assert.match(metaSmall.textContent,/0x1111/);
+ assert.doesNotMatch(metaSmall.textContent,/0x2222|Checking account/);
+ assert.match(leafChip.innerHTML,/No account yet/);
+ assert.equal(title.textContent,'No account yet');
 });
 
 
 test('live leaf renderer survives missing loading labels and restores all 64 sidebar bars',()=>{
- const source=fs.readFileSync(new URL('../wallet-controller.js',import.meta.url),'utf8'),start=source.indexOf('  renderLeaves=function(){'),end=source.indexOf('\n  };',start)+5,leaves={},chip={};const context={liveState:{isPq:true,keysPerBatch:64,signaturesLeft:63},$:selector=>selector==='#leaves'?leaves:selector==='#leafChip'?chip:null};vm.createContext(context);vm.runInContext(source.slice(start,end)+';renderLeaves();',context);assert.equal((leaves.innerHTML.match(/<i /g)||[]).length,64);assert.equal(chip.textContent,'63/64');
+ const source=fs.readFileSync(new URL('../wallet-controller.js',import.meta.url),'utf8'),start=source.indexOf('  renderLeaves=function(){'),end=source.indexOf('\n  };',start)+5,leaves={},chip={};const context={getBridge:()=>({}),liveState:{isPq:true,keysPerBatch:64,signaturesLeft:63},$:selector=>selector==='#leaves'?leaves:selector==='#leafChip'?chip:null};vm.createContext(context);vm.runInContext(source.slice(start,end)+';renderLeaves();',context);assert.equal((leaves.innerHTML.match(/<i /g)||[]).length,64);assert.equal(chip.textContent,'63/64');
 });
 
 
 test('sidebar footer clears Loading after all reads settle and restores it only during refresh',()=>{
  const source=fs.readFileSync(new URL('../wallet-controller.js',import.meta.url),'utf8'),start=source.indexOf('  function updateChrome()'),end=source.indexOf('  function captureDrafts()',start),footer={innerHTML:''};
  const state={ready:true,isConnected:true,isCorrectChain:true,isAccountDeployed:true,isActionLoading:true};
- const context={liveState:state,activity:[],renderLeaves(){},$:selector=>selector==='.demo-note'?footer:null};vm.createContext(context);vm.runInContext(source.slice(start,end),context);
+ const context={getBridge:()=>({}),liveState:state,activity:[],renderLeaves(){},$:selector=>selector==='.demo-note'?footer:null};vm.createContext(context);vm.runInContext(source.slice(start,end),context);
  const paint=()=>vm.runInContext('updateChrome()',context);
  paint();assert.match(footer.innerHTML,/QMS Testnet/);assert.doesNotMatch(footer.innerHTML,/Loading/);
  const flags=['isAccountStateLoading','tokenBalancesLoading','accountGenerationLoading','validatorLoading','keyDataLoading'];

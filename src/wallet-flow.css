@@ -998,3 +998,8 @@ button[data-real-engine]:disabled{opacity:.4;cursor:not-allowed}
 .qs-balances-pending #totalBig,.qs-balances-pending .tok .bal b,.qs-balances-pending .tok .bal small{color:transparent!important;min-width:86px;background:color-mix(in srgb,var(--muted,#a8a8a0) 12%,transparent);border-radius:8px;animation:qs-skeleton-breathe 2.4s ease-in-out infinite}.qs-balances-pending .tok .bal b *{color:transparent!important}.tok .bal,#totalBig{transition:opacity .2s ease}
 @media(prefers-reduced-motion:reduce){.qs-balances-pending #totalBig,.qs-balances-pending .tok .bal b,.qs-balances-pending .tok .bal small{animation:none!important}.tok .bal,#totalBig{transition:none}}
 @media(max-width:600px){.topbar:has(>.qs-account-sync),.top:has(>.qs-account-sync){position:relative}.qs-account-sync{position:absolute;top:4px;right:4px;font-size:0;gap:0;line-height:0}.qs-account-sync i{width:5px;height:5px}}
+
+/* Message validation uses normal flex flow: badge never overlays the hash. */
+#modal.qs-message-shell #qsMsgResult{display:flex;align-items:flex-start;gap:9px;padding:10px 12px;min-width:0;overflow:hidden;word-break:break-word}
+#modal.qs-message-shell #qsMsgResult:before{position:static;left:auto;top:auto;flex:0 0 28px;width:28px;height:28px;margin:0;align-self:flex-start}
+#modal.qs-message-shell #qsMsgResult .qs-message-result-copy{min-width:0;flex:1;overflow-wrap:anywhere}

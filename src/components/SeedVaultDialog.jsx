@@ -204,7 +204,7 @@ export default function SeedVaultDialog({
           transition={{ duration: 0.22 }}
         >
           <motion.div
-            className={'modal qs-vault-dialog' + (needsConfirm ? ' qs-vault-setup' : '')}
+            className={'modal qs-vault-dialog' + (needsConfirm || mode === 'unlock' ? ' qs-vault-setup' : '')}
             role="dialog"
             aria-modal="true"
             aria-labelledby="seed-vault-title"

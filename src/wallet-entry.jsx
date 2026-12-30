@@ -36,7 +36,7 @@ import { addContact, renameContact, deleteContact, listContacts } from './utils/
 import { usesWots, validatorLabel } from './utils/hybridValidator';
 import { humanizeUserError } from './utils/userErrors';
 import { mustCreateFirst } from './utils/walletGates';
-import { walletStage, homeAssetCaption, accountLookupCanRetry, reviewScope, assertReviewCurrent, requireReady, transferPlan, planBalanceChanges, activityKind, balanceScope, startBalanceRefresh, failBalanceRefresh, requireAssetBalances, activityEmptyState, securitySetupState, homeFundsHint, homeNoticeBanners, liveWalletIdentity, liveViewStructureKey, liveQuietDisplayKey, liveSecurityDisplayKey, uniqueTokenSymbol, spendingKeysForSend, shouldShowWelcomeIntro, markWelcomeIntroSeen, swapBalanceError } from './utils/premiumWalletFlow';
+import { accountLookupIdentity, accountFoundToast, walletStage, homeAssetCaption, accountLookupCanRetry, reviewScope, assertReviewCurrent, requireReady, transferPlan, planBalanceChanges, activityKind, balanceScope, startBalanceRefresh, failBalanceRefresh, requireAssetBalances, activityEmptyState, securitySetupState, homeFundsHint, homeNoticeBanners, liveWalletIdentity, liveViewStructureKey, liveQuietDisplayKey, liveSecurityDisplayKey, uniqueTokenSymbol, spendingKeysForSend, shouldShowWelcomeIntro, markWelcomeIntroSeen, swapBalanceError } from './utils/premiumWalletFlow';
 import { tokenLogoSrc } from './utils/brandLogos';
 import { readPendingCreate } from './utils/accountDeployment.js';
 import { hashEip1271Message } from './utils/eip1271';
@@ -643,7 +643,7 @@ function WalletBridge() {
       async listPreviousAccounts(){
         const cur=walletRef.current,owner=cur.address,chainId=cur.activeChainId;if(!owner)return [];
         const suites=[getContractAddresses(chainId),...getPreviousGenerations(chainId).filter(g=>g.operational)],rows=[];
-        for(const suite of suites){const found=await discoverFactoryAccountRecords({client:getPublicClient(chainId),factory:suite.accountFactory,owner,chainId,fromBlock:BigInt(suite.hashBasedValidatorDeployBlock||0)});rows.push(...found.map(row=>({...row,protocolVersion:suite.protocolVersion||(suite.accountFactory.toLowerCase()===getContractAddresses(chainId).accountFactory.toLowerCase()?3:2)})));}
+        for(const suite of suites){const found=await discoverFactoryAccountRecords({client:getPublicClient(chainId),factory:suite.accountFactory,hashBasedValidator:suite.hashBasedValidator,owner,chainId,fromBlock:BigInt(suite.hashBasedValidatorDeployBlock||0)});rows.push(...found.map(row=>({...row,protocolVersion:suite.protocolVersion||(suite.accountFactory.toLowerCase()===getContractAddresses(chainId).accountFactory.toLowerCase()?3:2)})));}
         if(walletRef.current.address!==owner||walletRef.current.activeChainId!==chainId)throw Error('Wallet changed. Open your accounts again.');
         const merged=keepAccountRecords(owner,chainId,rows,localStorage);return Promise.all(previousAccountRecords(merged,cur.smartAccountAddress).map(async row=>({...row,qmsBalance:formatUnits(await getPublicClient(chainId).getBalance({address:row.address}),18)})));
       },
@@ -856,6 +856,7 @@ function WalletBridge() {
       state,
       actions,
       helpers: {
+        accountLookupIdentity, accountFoundToast,
         assetBalanceView, priceChange, chartPaths, formatChartPrice, portionOfAmount,
         validateSpendingKeyForm,
         spendingKeySummary,

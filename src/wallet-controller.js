@@ -4,7 +4,7 @@
   let previewMode = false;
   let liveState = window.__QS_BRIDGE__?.state || null;
   renderLeaves=function(){
-    const s=liveState,loading=!!(s?.keyDataLoading||s?.accountGenerationLoading||s?.validatorLoading),count=Number(s?.keysPerBatch)||8,left=Number(s?.signaturesLeft)||0;
+    const s=liveState;if(getBridge()?.helpers?.accountLookupIdentity?.(s)?.missing){const leaves=$('#leaves');if(leaves)leaves.hidden=true;const text=$('#leafText');if(text)text.textContent='No account yet';const chip=$('#leafChip');if(chip)chip.textContent='No account yet';return;}const loading=!!(s?.keyDataLoading||s?.accountGenerationLoading||s?.validatorLoading),count=Number(s?.keysPerBatch)||8,left=Number(s?.signaturesLeft)||0;
     const leaves=$('#leaves'),text=$('#leafText'),chip=$('#leafChip');
     if(leaves){leaves.hidden=!loading&&!s?.isPq;leaves.innerHTML=Array.from({length:count},(_,i)=>'<i class="'+(!loading&&s?.isPq&&i<left?'on':'')+'"></i>').join('');}
     if(text)text.textContent=loading?'Syncing keys':s?.isPq?left+' of '+count:'Owner wallet signing';
@@ -229,6 +229,7 @@
 
   function updateChrome() {
     const st = liveState;
+    const identity=getBridge()?.helpers?.accountLookupIdentity?.(st);
     const acctBtn = $('#acctBtn');
     const leafChip = $('#leafChip');
     const leafChipBtn = leafChip?.closest('button');
@@ -243,8 +244,8 @@
 
     if (acctBtn) {
       if (st?.isConnected) {
-        $('.meta b', acctBtn).textContent = st.isAccountDeployed ? 'My wallet' : st.isAccountStateLoading||st.accountLookupError?'Checking account':'Setup account';
-        $('.meta small', acctBtn).textContent = short(st.smartAccountAddress || st.address);
+        $('.meta b', acctBtn).textContent = identity?.label||'No account yet';
+        $('.meta small', acctBtn).textContent = short(identity?.address || st.address);
       } else {
         $('.meta b', acctBtn).textContent = 'Connect wallet';
         $('.meta small', acctBtn).textContent = 'Get started';
@@ -256,7 +257,9 @@
       if (!st?.isConnected) {
         leafChipBtn.innerHTML = emojiBadge(st?.activeValidator==='hybrid'?'hybrid':st?.isPq?'pq':'ecdsa','qs-emoji-mini') + '<span id="leafChip">Connect wallet</span>';
         leafChipBtn.onclick = () => openOnboardingModal('connect');
-      } else if (st.accountGenerationLoading||st.validatorLoading||st.keyDataLoading||(!st.isAccountDeployed&&(st.isAccountStateLoading||st.accountLookupError))) {
+      } else if (identity?.missing) {
+        leafChipBtn.innerHTML=emojiBadge('info','qs-emoji-mini')+'<span id="leafChip">No account yet</span>';leafChipBtn.onclick=()=>go('home');
+      } else if (st.accountGenerationLoading||st.validatorLoading||st.keyDataLoading||(!st.isAccountDeployed&&st.isAccountStateLoading)) {
         leafChipBtn.innerHTML=emojiBadge('info','qs-emoji-mini')+'<span id="leafChip">Syncing protection</span>';leafChipBtn.onclick=()=>go('security');
       } else if (st.mustCreate) {
         leafChipBtn.innerHTML = emojiBadge(st?.activeValidator==='hybrid'?'hybrid':st?.isPq?'pq':'ecdsa','qs-emoji-mini') + '<span id="leafChip">Create account</span>';
@@ -274,7 +277,9 @@
       if (!st?.isConnected) {
         $('.v', pqCard).textContent = 'W-OTS+';
         $('small', pqCard).innerHTML = '<span id="leafText">Connect wallet</span> to activate one-time keys';
-      } else if (st.accountGenerationLoading||st.validatorLoading||st.keyDataLoading||(!st.isAccountDeployed&&(st.isAccountStateLoading||st.accountLookupError))) {
+      } else if (identity?.missing) {
+        $('.v',pqCard).textContent='No account yet';$('small',pqCard).textContent=short(st.address);
+      } else if (st.accountGenerationLoading||st.validatorLoading||st.keyDataLoading||(!st.isAccountDeployed&&st.isAccountStateLoading)) {
         $('.v',pqCard).textContent='Syncing protection';$('small',pqCard).textContent='Reading your signing keys';
       } else if (st.mustCreate) {
         $('.v', pqCard).textContent = 'Ready to deploy';
@@ -289,7 +294,7 @@
     }
 
     if (demoNote) {
-      const refreshing = !!st && (st.ready === false || (st.isConnected && st.isCorrectChain !== false && (st.isAccountStateLoading || st.tokenBalancesLoading || st.accountGenerationLoading || st.validatorLoading || st.keyDataLoading)));
+      const refreshing = !identity?.missing && !!st && (st.ready === false || (st.isConnected && st.isCorrectChain !== false && (st.isAccountStateLoading || st.tokenBalancesLoading || st.accountGenerationLoading || st.validatorLoading || st.keyDataLoading)));
       demoNote.innerHTML = '<div class="qs-foot-bar"><span role="status">Live &middot; QMS Testnet' + (refreshing ? ' &middot; Loading' : '') + '</span><a class="qs-foot-link" href="/">Landing &#8599;</a></div>';
     }
   }
@@ -436,7 +441,9 @@
         if (!st?.isConnected) {
           if (kl) kl.textContent = 'Quantum-safe keys';
           if (kn) kn.innerHTML = '<b>—</b><span>Connect to see signing keys</span>';
-        } else if (st.accountGenerationLoading||st.validatorLoading||st.keyDataLoading||(!st.isAccountDeployed&&(st.isAccountStateLoading||st.accountLookupError))) {
+        } else if (identity?.missing) {
+          if(kl)kl.textContent='Signing protection';if(kn)kn.innerHTML='<b>None</b><span>No account yet</span>';
+        } else if (st.accountGenerationLoading||st.validatorLoading||st.keyDataLoading||(!st.isAccountDeployed&&st.isAccountStateLoading)) {
           if(kl)kl.textContent='Signing protection';if(kn)kn.innerHTML='<b>Syncing</b><span>Reading your signing keys</span>';
         } else if (st.mustCreate) {
           if (kl) kl.textContent = 'Next step';

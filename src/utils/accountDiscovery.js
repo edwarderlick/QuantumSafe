@@ -6,12 +6,12 @@ export function createdAccountFromReceipt(receipt,factory,validator){
  return null;
 }
 const createAccountFunction=parseAbiItem('function createAccount(address validator,bytes initData,uint256 salt) returns(address)');
-export function factoryTransactionOwner(tx,factory){
+export function factoryTransactionOwner(tx,factory,hashBasedValidator){
  if(tx?.to&&factory&&!same(tx.to,factory))return '';
  if(!tx?.input)return tx?.from||'';
- try{const decoded=decodeFunctionData({abi:[createAccountFunction],data:tx.input});const data=decoded.args[1];return data?.length>=66?'0x'+data.slice(26,66):'';}catch{return '';}
+ try{const decoded=decodeFunctionData({abi:[createAccountFunction],data:tx.input});const [validator,data]=decoded.args;if(hashBasedValidator&&same(validator,hashBasedValidator))return isAddress(tx.from||'',{strict:false})?tx.from:'';return data?.length>=66?'0x'+data.slice(26,66):'';}catch{return '';}
 }
-const discoveryCachePrefix='quantumsafe_factory_history_v2:';
+const discoveryCachePrefix='quantumsafe_factory_history_v3:';
 function discoveryCanceled(){return Object.assign(new Error('Account preparation canceled. No account was created.'),{code:'NEW_ACCOUNT_CANCELED'});}
 function checkDiscoverySignal(signal){if(signal?.aborted)throw discoveryCanceled();}
 function discoveryRead(action,signal,timeoutMs){
@@ -25,7 +25,7 @@ function discoveryRead(action,signal,timeoutMs){
 }
 // The public QMS RPC permits at most 100 blocks per getLogs call. Checkpoint only
 // contiguous successful pages, so retries and later lookups do not rescan history.
-export async function discoverFactoryAccountRecords({client,factory,owner,fromBlock=0n,chainId=client.chain?.id,storage=typeof localStorage!=='undefined'?localStorage:null,onProgress,signal,timeoutMs=15000}){
+export async function discoverFactoryAccountRecords({client,factory,owner,fromBlock=0n,chainId=client.chain?.id,storage=typeof localStorage!=='undefined'?localStorage:null,onProgress,signal,hashBasedValidator,timeoutMs=15000}){
  if(!isAddress(owner,{strict:false}))return [];
  const first=BigInt(fromBlock),tip=await discoveryRead(()=>client.getBlockNumber(),signal,timeoutMs),key=chainId?discoveryCachePrefix+Number(chainId)+':'+factory.toLowerCase()+':'+owner.toLowerCase():'';
  let cached=null;try{cached=key?JSON.parse(storage?.getItem(key)||'null'):null;}catch{}
@@ -40,7 +40,7 @@ export async function discoverFactoryAccountRecords({client,factory,owner,fromBl
   checkDiscoverySignal(signal);const ranges=[];for(let i=0;i<3&&next+BigInt(i)*100n<=tip;i++){const a=next+BigInt(i)*100n,b=a+99n<tip?a+99n:tip;ranges.push([a,b]);}
   const pages=await Promise.all(ranges.map(async([a,b])=>{
    const logs=await discoveryRead(()=>client.getLogs({address:factory,event:accountCreatedEvent,fromBlock:a,toBlock:b}),signal,timeoutMs),rows=[];
-   for(const [position,log] of logs.entries()){checkDiscoverySignal(signal);if(!log.args?.account)continue;let tx=txs.get(log.transactionHash);if(!tx){tx=discoveryRead(()=>client.getTransaction({hash:log.transactionHash}),signal,timeoutMs);txs.set(log.transactionHash,tx);}if(same(factoryTransactionOwner(await tx,factory),owner))rows.push({address:log.args.account,salt:String(log.args.salt??0),validator:log.args.validator,blockNumber:String(log.blockNumber??b),logIndex:Number(log.logIndex??position)});}
+   for(const [position,log] of logs.entries()){checkDiscoverySignal(signal);if(!log.args?.account)continue;let tx=txs.get(log.transactionHash);if(!tx){tx=discoveryRead(()=>client.getTransaction({hash:log.transactionHash}),signal,timeoutMs);txs.set(log.transactionHash,tx);}if(same(factoryTransactionOwner(await tx,factory,hashBasedValidator),owner))rows.push({address:log.args.account,salt:String(log.args.salt??0),validator:log.args.validator,blockNumber:String(log.blockNumber??b),logIndex:Number(log.logIndex??position)});}
    return rows;
   }));
   checkDiscoverySignal(signal);const through=ranges.at(-1)[1];records=records.filter(row=>BigInt(row.blockNumber)<next||BigInt(row.blockNumber)>through).concat(pages.flat());records=[...new Map(records.map(row=>[row.address.toLowerCase(),row])).values()];
