@@ -1,4 +1,4 @@
-import {nextAccountSalt,newAccountGate,keepAccountRecords,readAccountRecords} from '../utils/newAccountEscape.js';
+import {nextAccountSalt,newAccountGate,keepAccountRecords,readAccountRecords,assertNewAccountPreparation} from '../utils/newAccountEscape.js';
 import {discoverOwnerAccountRecords} from '../contracts/accountService.js';
 import {accountMetadataMatches,accountPresentationMetadata} from '../utils/premiumAccountState.js';
 import {backupAccountAddress} from '../utils/accountDiscovery.js';
@@ -87,6 +87,7 @@ import {
   getPaymasterDeposit,
   getStuckFallbackBalance,
   resolveSmartAccount,
+  discoverStartupAccount,
   getNonceOrThrow,
   discoverRetiredAccounts,
   getPaymasterSenderEligibility,
@@ -267,6 +268,8 @@ export function WalletProvider({ children }) {
   const [accountResolvedScope, setAccountResolvedScope] = useState('');
   const [accountVerifiedScope, setAccountVerifiedScope] = useState('');
   const [accountLookupSlow, setAccountLookupSlow] = useState(false);
+  const [accountDiscoveryStep,setAccountDiscoveryStep]=useState('connected');
+  const [accountLookupNotFound,setAccountLookupNotFound]=useState(false);
   const [resolvedIsAccountDeployed, setIsAccountDeployed] = useState(false);
   const [activeValidator, setActiveValidator] = useState('ecdsa');
   const [lastTxHash, setLastTxHash] = useState('');
@@ -357,6 +360,8 @@ export function WalletProvider({ children }) {
   const [pendingUserOp, setPendingUserOp] = useState(null);
   const [accountVersion, setAccountVersion] = useState('');
   const [resolvedAccountInfo,setResolvedAccountInfo]=useState(null);
+  const retiredRefreshRef=useRef(null);
+  const accountLookupAbortRef=useRef(null);
   const [sessionState, setSessionState] = useState({ supported: false, keys: [], account: '', chainId: 0 });
   const sessionRefreshSeq = useRef(0);
   const [isV2Account, setIsV2Account] = useState(false);
@@ -392,7 +397,7 @@ export function WalletProvider({ children }) {
     {smartAccountAddress: resolvedSmartAccountAddress, isAccountDeployed: resolvedIsAccountDeployed}, cachedAccount);
   useEffect(() => {
     if (!isAccountStateLoading) { setAccountLookupSlow(false); return; }
-    const timer = setTimeout(() => setAccountLookupSlow(true), 5000);
+    const timer = setTimeout(() => setAccountLookupSlow(true), 6000);
     return () => clearTimeout(timer);
   }, [isAccountStateLoading, accountResetEpoch]);
   useEffect(() => {
@@ -410,7 +415,7 @@ export function WalletProvider({ children }) {
   const nativeSymbol = chainConfig.symbol || 'QMS';
 
   useEffect(() => {
-    if (!address) {
+    if (!address||!isAccountDeployed) {
       setPaymasterDeposit(null);
       return undefined;
     }
@@ -575,10 +580,14 @@ export function WalletProvider({ children }) {
     }
 
     let cancelled = false;
+    const discoveryController=new AbortController();
+    let accountPublished=false;retiredRefreshRef.current=null;
+    accountLookupAbortRef.current=()=>{cancelled=true;discoveryController.abort();};
     let retiredTask = null;
     let retiredTimer = null;
     setIsAccountStateLoading(true);
     setAccountLookupSlow(false);
+    setAccountLookupNotFound(false);setAccountDiscoveryStep('connected');
     setAccountLookupError('');
     setAccountSalt(0n);
     setLocallyBurnedLeaves(0); setMessageSpentLeaves(0);
@@ -603,128 +612,30 @@ export function WalletProvider({ children }) {
     const initAccountState = async () => {
       setIsAccountStateLoading(true);
       setHasHiddenLegacyAccounts(hasSkippedLegacyAccounts(address, activeChainId));
-      const savedSaltStr = readPref('quantumsafe_salt', address, activeChainId);
-      let currentSalt = savedSaltStr !== null ? BigInt(savedSaltStr) : 0n;
-
-      const storedAcctRaw = readPref('quantumsafe_smart_account', address, activeChainId);
-      let storedAcct =
-        storedAcctRaw && isLegacySkipped(address, activeChainId, storedAcctRaw) ? null : storedAcctRaw;
-      if(!storedAcct){const found=await discoverOwnerAccountRecords(address,activeChainId);if(cancelled)return;if(found.length){storedAcct=found[0].address;currentSalt=BigInt(found[0].salt);keepAccountRecords(address,activeChainId,found,localStorage);writePref('quantumsafe_smart_account',address,activeChainId,storedAcct);writePref('quantumsafe_salt',address,activeChainId,currentSalt.toString());}}
-      const savedLegacyRaw = readPref('quantumsafe_legacy_account', address, activeChainId);
-      const savedLegacy =
-        savedLegacyRaw && isLegacySkipped(address, activeChainId, savedLegacyRaw) ? '' : savedLegacyRaw;
-
-      const predictedNew = await predictEcdsaAccountAddress(address, 0n, activeChainId);
-      if (cancelled) return;
-      setFactoryPredictedAddress(predictedNew || '');
-
-      const predictedLive = !!(predictedNew && (await checkIsAccountDeployed(predictedNew, activeChainId)));
-      if (cancelled) return;
-      const predictedEp = predictedLive ? await getAccountEntryPoint(predictedNew, activeChainId) : null;
-      if (cancelled) return;
-      const predictedIsCurrent =
-        predictedLive &&
-        predictedEp &&
-        contractAddresses.entryPoint &&
-        predictedEp.toLowerCase() === contractAddresses.entryPoint.toLowerCase();
-
-      const storedLive = !!(storedAcct && (await checkIsAccountDeployed(storedAcct, activeChainId)));
-      if (cancelled) return;
-      const storedEp = storedLive ? await getAccountEntryPoint(storedAcct, activeChainId) : null;
-      if (cancelled) return;
-      const storedIsLegacy =
-        storedLive &&
-        storedEp &&
-        contractAddresses.entryPoint &&
-        !operationalEntryPoint(activeChainId, storedEp);
-
-      const pickLegacy = async (candidate) => {
-        if (!candidate) return '';
-        if (!(await checkIsAccountDeployed(candidate, activeChainId))) return '';
-        const ep = await getAccountEntryPoint(candidate, activeChainId);
-        if (
-          ep &&
-          contractAddresses.entryPoint &&
-          !operationalEntryPoint(activeChainId, ep)
-        ) {
-          return candidate;
-        }
-        return '';
-      };
-
-      let legacyAddr = (await pickLegacy(savedLegacy)) || (await pickLegacy(storedAcct));
-      if (cancelled) return;
-
-      if (storedIsLegacy || predictedIsCurrent) {
-        currentSalt = 0n;
-        setIsLegacyBricked(false);
-      } else {
-        let resolved = await resolveSmartAccount({
-          ownerAddress: address,
-          storedAddress: storedAcct,
-          salt: currentSalt,
-          chainId: activeChainId,
-        });
-        if (cancelled) return;
-        const probe = resolved.address;
-        const isBricked = resolved.deployed && probe ? await isLegacyBrickedAccount(probe, activeChainId) : false;
-        if (cancelled) return;
-        if (isBricked) {
-          console.warn('Legacy unspendable dummy root account detected. Switching to Salt #1...');
-          currentSalt = 1n;
-          writePref('quantumsafe_salt', address, activeChainId, '1');
-          resolved = await resolveSmartAccount({
-            ownerAddress: address,
-            storedAddress: null,
-            salt: currentSalt,
-            chainId: activeChainId,
-          });
-          if (cancelled) return;
-          setIsLegacyBricked(true);
-        } else {
-          setIsLegacyBricked(false);
-        }
+      const savedSaltStr=readPref('quantumsafe_salt',address,activeChainId);
+      let currentSalt=savedSaltStr!==null?BigInt(savedSaltStr):0n;
+      const storedAcct=readPref('quantumsafe_smart_account',address,activeChainId);
+      const resolved=await discoverStartupAccount({ownerAddress:address,chainId:activeChainId,storedAddress:storedAcct||cachedAccount?.address,salt:currentSalt,signal:discoveryController.signal,onStep:step=>{if(!cancelled)setAccountDiscoveryStep(step);}});
+      if(cancelled)return;
+      let targetAcct=resolved.address||'',deployed=!!resolved.deployed;
+      currentSalt=BigInt(resolved.salt??currentSalt);
+      const predictedNew=targetAcct,predictedIsCurrent=deployed&&resolved.suite?.protocolVersion===3;
+      let legacyAddr=readPref('quantumsafe_legacy_account',address,activeChainId)||'';
+      setFactoryPredictedAddress(targetAcct);setAccountSalt(currentSalt);
+      setSmartAccountAddress(targetAcct);setIsAccountDeployed(deployed);
+      if(deployed){
+        writePref('quantumsafe_smart_account',address,activeChainId,targetAcct);writePref('quantumsafe_salt',address,activeChainId,String(currentSalt));
+        keepAccountRecords(address,activeChainId,[{address:targetAcct,salt:String(currentSalt),protocolVersion:resolved.suite?.protocolVersion}],localStorage);
+        setResolvedAccountInfo({owner:address,account:targetAcct,chainId:activeChainId,protocolVersion:resolved.suite.protocolVersion||2,contracts:resolved.suite,entryPoint:resolved.entryPoint,validatorKnown:false,keysKnown:false});
+        // Account discovery is complete. Key history and retired-account balances
+        // must never hold the wallet behind its loading screen.
+        accountPublished=true;setAccountVerifiedScope(accountScope);setAccountLookupError('');setIsAccountStateLoading(false);
+        accountStateReadyKeyRef.current=address+':'+activeChainId;
+      }else{
+        setAccountLookupNotFound(true);setAccountLookupError('No matching account was found. Check your owner wallet or restore a backup.');return;
       }
 
-      if (!storedIsLegacy && !predictedIsCurrent && currentSalt !== 0n) {
-        const predictedAtSalt = await predictEcdsaAccountAddress(address, currentSalt, activeChainId);
-        if (cancelled) return;
-        if (predictedAtSalt) setFactoryPredictedAddress(predictedAtSalt);
-      }
-
-      let targetAcct = '';
-      let deployed = false;
-      if (storedLive && operationalEntryPoint(activeChainId, storedEp)) {
-        targetAcct = storedAcct; deployed = true;
-      } else if (predictedIsCurrent) {
-        targetAcct = predictedNew;
-        deployed = true;
-        currentSalt = 0n;
-        writePref('quantumsafe_smart_account', address, activeChainId, targetAcct);
-        writePref('quantumsafe_salt', address, activeChainId, '0');
-        if (legacyAddr && legacyAddr.toLowerCase() === targetAcct.toLowerCase()) legacyAddr = '';
-        if (legacyAddr) writePref('quantumsafe_legacy_account', address, activeChainId, legacyAddr);
-      } else if (storedIsLegacy) {
-        // Keep retired accounts exclusively in migration state.
-        targetAcct = predictedNew || '';
-        deployed = false;
-        legacyAddr = storedAcct;
-        writePref('quantumsafe_legacy_account', address, activeChainId, storedAcct);
-        if (targetAcct) writePref('quantumsafe_smart_account', address, activeChainId, targetAcct);
-      } else {
-        const resolved = await resolveSmartAccount({
-          ownerAddress: address,
-          storedAddress: storedAcct,
-          salt: currentSalt,
-          chainId: activeChainId,
-        });
-        if (cancelled) return;
-        targetAcct = resolved.address;
-        deployed = resolved.deployed || (targetAcct ? await checkIsAccountDeployed(targetAcct, activeChainId) : false);
-        if (targetAcct) writePref('quantumsafe_smart_account', address, activeChainId, targetAcct);
-      }
-
-      const discovered = predictedIsCurrent ? [] : await discoverRetiredAccounts(address, activeChainId);
+      const discovered = []; // Retired generations load only when their migration panel is opened.
       if (cancelled) return;
       const currentFactory = (predictedNew || '').toLowerCase();
       const retiredCandidates = [];
@@ -790,7 +701,7 @@ export function WalletProvider({ children }) {
 
         const refreshRetired = async () => {
           if (cancelled) return;
-          if (predictedIsCurrent) {
+          {
             const discoveredLater = await discoverRetiredAccounts(address, activeChainId);
             if (cancelled) return;
             for (const item of discoveredLater) pushRetired(item);
@@ -823,8 +734,8 @@ export function WalletProvider({ children }) {
 
         };
         // Finish current-account readiness before scanning retired generations.
-        if (predictedIsCurrent) retiredTask = refreshRetired;
-        else await refreshRetired();
+        // Leave rescue scans on demand; Home does not need old balances or gas estimates.
+        retiredRefreshRef.current=refreshRetired;retiredTask = null;
 
         const onChainVal = await getActiveValidator(targetAcct, activeChainId);
         if (cancelled) return;
@@ -846,21 +757,10 @@ export function WalletProvider({ children }) {
         } else {
           setKeyBatch(1); setActiveKeyEpoch(null);
         }
-        const budget = await getAvailableWotsLeaves(targetAcct, activeChainId, hashForBatch);
-        if (!cancelled) setResolvedAccountInfo(prev=>prev&&prev.account.toLowerCase()===targetAcct.toLowerCase()?{...prev,keysKnown:true}:prev);
-        if (!cancelled && Number(budget.epoch)>0) setActiveKeyEpoch(Number(budget.epoch));
-        if (cancelled) return;
-        try {
-          await markOnChainWotsBatchInstalled({
-            accountAddress: targetAcct,
-            ownerAddress: address,
-            chainId: activeChainId,
-            hashBasedValidator: hashForBatch,
-          });
-        } catch {
-          /* installed flag is best-effort */
-        }
-        if (cancelled) return;
+        const budget = isPq?await getAvailableWotsLeaves(targetAcct,activeChainId,hashForBatch):{remaining:0,locallyBurned:0,messageLeaves:0,ledgerDamaged:false};
+        if(cancelled)return;
+        setResolvedAccountInfo(prev=>prev&&prev.account.toLowerCase()===targetAcct.toLowerCase()?{...prev,keysKnown:true}:prev);
+        if(Number(budget.epoch)>0)setActiveKeyEpoch(Number(budget.epoch));
         setSignaturesLeft(budget.remaining);
         setLocallyBurnedLeaves(budget.locallyBurned || 0);
         setMessageSpentLeaves(budget.messageLeaves || 0);
@@ -897,36 +797,16 @@ export function WalletProvider({ children }) {
         setKeyBatch(1); setActiveKeyEpoch(null);
       }
 
-      getStuckFallbackBalance(address, currentSalt, activeChainId).then((stuck) => {
-        if (!cancelled) setStuckFallback(stuck);
-      });
+      setIsFactoryAccountDeployed(deployed&&resolved.suite?.protocolVersion===3);
 
-      const predictedAddr = deployed && targetAcct ? targetAcct : (await predictEcdsaAccountAddress(address, currentSalt, activeChainId)) || predictedNew;
-      if (cancelled) return;
-      if (predictedAddr) setFactoryPredictedAddress(predictedAddr);
-      if (predictedAddr) {
-        const factoryLive = await checkIsAccountDeployed(predictedAddr, activeChainId);
-        if (cancelled) return;
-        const factoryEp = factoryLive ? await getAccountEntryPoint(predictedAddr, activeChainId) : null;
-        if (cancelled) return;
-        setIsFactoryAccountDeployed(
-          !!(
-            factoryLive &&
-            factoryEp &&
-            contractAddresses.entryPoint &&
-            factoryEp.toLowerCase() === contractAddresses.entryPoint.toLowerCase()
-          )
-        );
-      } else {
-        setIsFactoryAccountDeployed(false);
-      }
     };
 
     initAccountState()
       .then(() => { if (!cancelled) setAccountVerifiedScope(accountScope); })
       .catch((err) => {
         if (!cancelled) {
-          console.warn('initAccountState error:', err);
+          if(accountPublished){setLastError('Some wallet details could not refresh. Your account is available.');return;}
+          console.warn('Account lookup could not finish.');
           // Unverified cached metadata must not survive a failed verification.
           if (accountVerifiedScope !== accountScope || scopeChanged) {
             setSmartAccountAddress('');
@@ -946,7 +826,7 @@ export function WalletProvider({ children }) {
         }
       });
     return () => {
-      cancelled = true;
+      cancelled = true;discoveryController.abort();
       clearTimeout(retiredTimer);
       setIsAccountStateLoading(false);
     };
@@ -1718,9 +1598,12 @@ export function WalletProvider({ children }) {
     setLastError('');
     try {
       if(opts.startNew)newAccountGate(opts,newAccountScopeRef.current);
-      const targetSalt = opts.startNew ? nextAccountSalt(await discoverOwnerAccountRecords(address,activeChainId),accountSalt??0n) : forcedSalt !== null ? BigInt(forcedSalt) : (accountSalt ?? 0n);
+      assertNewAccountPreparation(opts.signal);
+      if(opts.startNew)opts.onStage?.('discovery',{checked:0,total:0});
+      const targetSalt = opts.startNew ? nextAccountSalt(await discoverOwnerAccountRecords(address,activeChainId,{signal:opts.signal,onProgress:progress=>opts.onStage?.('discovery',progress)}),accountSalt??0n) : forcedSalt !== null ? BigInt(forcedSalt) : (accountSalt ?? 0n);
 
-      const existing = await resolveSmartAccount({
+      assertNewAccountPreparation(opts.signal);
+      const existing = opts.startNew ? {deployed:false,address:null} : await discoverStartupAccount({
         ownerAddress: address,
         storedAddress: smartAccountAddress,
         salt: targetSalt,
@@ -1761,6 +1644,7 @@ export function WalletProvider({ children }) {
       }
 
       const choice=signupProtection(opts.protection || (['ecdsa','pq','hybrid'].includes(scheme) ? scheme : 'ecdsa'));
+      assertNewAccountPreparation(opts.signal);
       const resumed=await resumePendingAccountCreate({ownerAddress:address,chainId:activeChainId,onStage:opts.onStage});
       if(opts.startNew&&resumed)throw Error('An earlier account creation has confirmed. Reload to open it before starting another account.');
       let initialBatch = null;
@@ -1771,15 +1655,20 @@ export function WalletProvider({ children }) {
         await ensureWotsPrepared('enable',{account:seedId,ids:[seedId],freshVault:!!opts.startNew});
         const batchNumber=Math.max(0,...listWotsBatches([seedId],MAX_WOTS_BATCH,activeChainId).map(b=>b.batchNumber))+1;
         if (batchNumber > MAX_WOTS_BATCH) throw new Error('This vault has reached its batch limit.');
+        assertNewAccountPreparation(opts.signal);opts.onStage?.('keygen');
         await createRandomEncryptedSeed({accountAddress:seedId,batchNumber,chainId:activeChainId});
+        assertNewAccountPreparation(opts.signal);
         initialBatch=generatePQKeyBatch(seedId,batchNumber,activeChainId,3);
         initialAddress=await predictProtectionAccountAddress({ownerAddress:address,protection:choice.mode,merkleRoot:initialBatch.merkleRoot,salt:targetSalt,chainId:activeChainId});
         setFactoryPredictedAddress(initialAddress);opts.onStage?.('prepared',{accountAddress:initialAddress});
         copyWotsBatch(seedId,batchNumber,initialAddress,batchNumber,activeChainId);
+        assertNewAccountPreparation(opts.signal);opts.onStage?.('backup');
         await downloadCurrentBackup(initialAddress,activeChainId,[initialAddress,seedId]);
         await promptVault({mode:'backup-confirm',purpose:'create',account:initialAddress,ids:[initialAddress,seedId],chainId:activeChainId});
       }
+      assertNewAccountPreparation(opts.signal);
       if(opts.startNew){const predicted=initialAddress||await predictProtectionAccountAddress({ownerAddress:address,protection:choice.mode,salt:targetSalt,chainId:activeChainId});if(predicted.toLowerCase()===opts.oldAccount.toLowerCase()||await checkIsAccountDeployed(predicted,activeChainId))throw Error('This address already exists. Reload and choose a new account again.');if(typeof opts.confirmCreate!=='function')throw Error('Review the new address before creating an account.');await opts.confirmCreate({accountAddress:predicted,salt:targetSalt.toString(),protection:choice.mode});newAccountGate(opts,newAccountScopeRef.current);}
+      assertNewAccountPreparation(opts.signal);
       const result = resumed || await deploySmartAccount({
         walletClient,
         ownerAddress: address,
@@ -1847,6 +1736,7 @@ export function WalletProvider({ children }) {
       refetchSmartBalance?.();
       return result;
     } catch (err) {
+      if(['VAULT_CANCELED','NEW_ACCOUNT_CANCELED'].includes(err?.code)){setLastError('');throw err;}
       console.error('deployAccountAction error:', err);
       const msg = err?.shortMessage || err?.message || 'Smart Account deployment failed';
       setLastError(msg);
@@ -1878,7 +1768,7 @@ export function WalletProvider({ children }) {
     const [verRes, pendRes, recRes] = await Promise.all([
       getAccountVersion(smartAccountAddress, activeChainId),
       getPendingValidatorSwitch(smartAccountAddress, activeChainId),
-      getRecoveryStateOnChain(smartAccountAddress, activeChainId),
+      getRecoveryStateOnChain(smartAccountAddress, activeChainId,undefined,{includeLeaves:false}),
     ]);
     if (!isLatest()) return null;
     setAccountVersion(verRes.version || '');
@@ -3035,6 +2925,8 @@ export function WalletProvider({ children }) {
         if (isAccountStateLoading && !accountLookupError && !accountLookupSlow) return;
         setIsAccountStateLoading(true); setAccountLookupSlow(false); setAccountLookupError(''); setLastError(''); setAccountResetEpoch(n => n + 1);
       },
+      refreshPreviousFunds:()=>retiredRefreshRef.current?.(),
+      beginAccountSetup:()=>{accountLookupAbortRef.current?.();accountStateReadyKeyRef.current=address+':'+activeChainId;setAccountLookupError('');setAccountLookupNotFound(false);setAccountDiscoveryStep('setup');setIsAccountStateLoading(false);},
       refreshV2StateAction: call('refreshV2StateAction'),
       refreshWotsBudgetAction: call('refreshWotsBudgetAction'),
       accountVersion,
@@ -3099,6 +2991,9 @@ export function WalletProvider({ children }) {
         return null;
       })(),
       isFactoryAccountDeployed,
+      smartAccountBalanceLoading:!!(isAccountDeployed&&smartAccountBalance?.value==null),
+      accountDiscoveryStep:accountResolvedScope===accountScope?accountDiscoveryStep:'connected',
+      accountLookupNotFound:accountResolvedScope===accountScope&&accountLookupNotFound,
       accountLookupError: accountResolvedScope === accountScope ? accountLookupError : '',
       accountLookupSlow: accountResolvedScope === accountScope && accountLookupSlow,
       accountVerificationPending: !!smartAccountAddress && accountVerifiedScope !== accountScope,
@@ -3185,7 +3080,7 @@ export function WalletProvider({ children }) {
     isFactoryAccountDeployed,
     isAccountStateLoading,
     accountLookupError,
-    accountLookupSlow,
+    accountLookupSlow,accountDiscoveryStep,accountLookupNotFound,
     accountScope,
     accountResolvedScope,
     accountVerifiedScope,

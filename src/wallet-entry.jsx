@@ -1,4 +1,5 @@
-import {readAccountRecords,keepAccountRecords,previousAccountRecords,newAccountGate,oldAccountExitPath} from './utils/newAccountEscape.js';
+import {readBalanceSnapshot,writeBalanceSnapshot} from './utils/fastAccountDiscovery.js';
+import {readAccountRecords,keepAccountRecords,previousAccountRecords,newAccountGate,oldAccountExitPath,shouldShowV3UpgradeNotice,markV3UpgradeNoticeSeen} from './utils/newAccountEscape.js';
 import {discoverFactoryAccountRecords} from './utils/accountDiscovery.js';
 import {accountCtx,getActiveValidator,getRecoveryStateOnChain,discoverOwnerAccountRecords} from './contracts/accountService.js';
 import {getPreviousGenerations} from './contracts/addresses.js';
@@ -171,7 +172,7 @@ function WalletBridge() {
       saveActivity(owner,account,chainId,mergeActivity(loadActivity(owner,account,chainId),items));
       if(scannedTo!=null)setActivityCursor(account,chainId,scannedTo);
       setActivityFetch({scope,status:'ready',error:''});
-      setRefreshTick(t=>t+1);
+
     }).catch((err)=>{
       const cur=walletRef.current;
       if(!alive||[cur.address,cur.smartAccountAddress,cur.activeChainId].join(':')!==scope)return;
@@ -183,6 +184,7 @@ function WalletBridge() {
 
   // Fetch live USD prices on QMS Testnet
   useEffect(() => {
+    if(!wallet.isAccountDeployed||!wallet.smartAccountAddress)return undefined;
     let alive = true;
     const loadPrices = () => {
       fetchQwapUsdPrices(getPublicClient(wallet.activeChainId), wallet.activeChainId)
@@ -199,7 +201,7 @@ function WalletBridge() {
       alive = false;
       clearInterval(timer);
     };
-  }, [wallet.activeChainId]);
+  }, [wallet.activeChainId,wallet.isAccountDeployed,wallet.smartAccountAddress]);
 
   // Fetch real ERC-20 token balances when smart account is deployed
   useEffect(() => {
@@ -247,8 +249,10 @@ function WalletBridge() {
     const live = !!(w.isConnected && !mustCreateFirst(w));
     const pq = usesWots(w.activeValidator);
     const nativeSym = w.nativeSymbol || w.chainConfig?.symbol || 'QMS';
+    const cachedPresentation=readBalanceSnapshot(w.address,w.activeChainId,w.smartAccountAddress,localStorage);
+    const nativeWei=w.smartAccountBalanceLoading?(cachedPresentation?.tokens?.QMS?.balanceWei??0n):(w.smartAccountBalanceWei??0n);
     const nativeBal = w.isConnected && w.isAccountDeployed
-      ? Number(formatUnits(w.smartAccountBalanceWei ?? 0n, 18))
+      ? Number(formatUnits(nativeWei, 18))
       : 0;
 
     const tokens = {};
@@ -277,10 +281,11 @@ function WalletBridge() {
       ...Object.fromEntries(customEntries),
     })) {
       const addrKey = meta.address === 'native' ? 'native' : meta.address.toLowerCase();
-      const price = Number.isFinite(usdPrices[addrKey]) ? usdPrices[addrKey] : 0;
-      const tb = tokenBalances[addrKey];
+      const price = Number.isFinite(usdPrices[addrKey]) ? usdPrices[addrKey] : cachedPresentation?.tokens?.[sym]?.price||0;
+      const cachedToken=cachedPresentation?.tokens?.[sym];
+      const tb = tokenBalances[addrKey]||(cachedToken?{...cachedToken,balance:Number(formatUnits(cachedToken.balanceWei,cachedToken.decimals))}:null);
       const bal = sym === 'QMS' ? nativeBal : tb ? tb.balance : 0;
-      const balanceWei = sym === 'QMS' ? (w.smartAccountBalanceWei ?? 0n) : (tb?.balanceWei ?? 0n);
+      const balanceWei = sym === 'QMS' ? nativeWei : (tb?.balanceWei ?? 0n);
       tokens[sym] = {
         sym: meta.sym,
         name: meta.name,
@@ -297,6 +302,7 @@ function WalletBridge() {
       };
     }
 
+    if(w.isAccountDeployed&&!w.smartAccountBalanceLoading&&!tokenBalancesLoading&&!tokenError)writeBalanceSnapshot(w.address,w.activeChainId,w.smartAccountAddress,tokens,localStorage);
     let rawActivity = [];
     if (w.address && w.smartAccountAddress) {
       try {
@@ -329,11 +335,12 @@ function WalletBridge() {
     const state = {
       ready: true,
       tokenError,
-      tokenBalancesLoading,
+      tokenBalancesLoading,balancesFromCache:!!cachedPresentation&&(tokenBalancesLoading||w.smartAccountBalanceLoading),
       isConnected: !!w.isConnected,
       isConnecting: !!w.isConnecting,
       isActionLoading: !!w.isActionLoading,
       isAccountStateLoading: !!w.isAccountStateLoading,
+      accountDiscoveryStep:w.accountDiscoveryStep,accountLookupNotFound:!!w.accountLookupNotFound,
       accountLookupError: w.accountLookupError || '',
       accountLookupSlow: !!w.accountLookupSlow,
       accountVerificationPending: !!w.accountVerificationPending,
@@ -397,6 +404,8 @@ function WalletBridge() {
     };
 
     const actions = {
+      beginAccountSetup:()=>walletRef.current.beginAccountSetup(),
+      refreshPreviousFunds:()=>walletRef.current.refreshPreviousFunds(),
       async loadAssetChart(sym,range,options={}) { const token=tokens[sym];if(!token)throw new Error('Choose a supported asset.');return readQwapChart({client:getPublicClient(walletRef.current.activeChainId),chainId:walletRef.current.activeChainId,token,range,signal:options.signal}); },
       dappSnapshot:()=>dappServiceRef.current.snapshot(),
       pairDapp:uri=>dappServiceRef.current.pair(uri),
@@ -634,7 +643,7 @@ function WalletBridge() {
       async listPreviousAccounts(){
         const cur=walletRef.current,owner=cur.address,chainId=cur.activeChainId;if(!owner)return [];
         const suites=[getContractAddresses(chainId),...getPreviousGenerations(chainId).filter(g=>g.operational)],rows=[];
-        for(const suite of suites){const found=await discoverFactoryAccountRecords({client:getPublicClient(chainId),factory:suite.accountFactory,owner,fromBlock:BigInt(suite.hashBasedValidatorDeployBlock||0)});rows.push(...found.map(row=>({...row,protocolVersion:suite.protocolVersion||(suite.accountFactory.toLowerCase()===getContractAddresses(chainId).accountFactory.toLowerCase()?3:2)})));}
+        for(const suite of suites){const found=await discoverFactoryAccountRecords({client:getPublicClient(chainId),factory:suite.accountFactory,owner,chainId,fromBlock:BigInt(suite.hashBasedValidatorDeployBlock||0)});rows.push(...found.map(row=>({...row,protocolVersion:suite.protocolVersion||(suite.accountFactory.toLowerCase()===getContractAddresses(chainId).accountFactory.toLowerCase()?3:2)})));}
         if(walletRef.current.address!==owner||walletRef.current.activeChainId!==chainId)throw Error('Wallet changed. Open your accounts again.');
         const merged=keepAccountRecords(owner,chainId,rows,localStorage);return Promise.all(previousAccountRecords(merged,cur.smartAccountAddress).map(async row=>({...row,qmsBalance:formatUnits(await getPublicClient(chainId).getBalance({address:row.address}),18)})));
       },
@@ -873,7 +882,8 @@ function WalletBridge() {
         ownerDepositPlan,
         maximumOwnerDeposit,
         swapBalanceError,
-        shouldShowWelcomeIntro: (s) => shouldShowWelcomeIntro(s, typeof localStorage !== 'undefined' ? localStorage : null),
+        shouldShowV3UpgradeNotice,markV3UpgradeNoticeSeen,
+      shouldShowWelcomeIntro: (s) => shouldShowWelcomeIntro(s, typeof localStorage !== 'undefined' ? localStorage : null),
         markWelcomeIntroSeen: (addr) => markWelcomeIntroSeen(addr, typeof localStorage !== 'undefined' ? localStorage : null),
         persistOwnerWalletMeta: (wallet) => persistOwnerWalletMeta(wallet),
         readOwnerWalletMeta: () => readOwnerWalletMeta() || readLastInjectedWallet(),

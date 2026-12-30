@@ -1,6 +1,14 @@
 {
   "rewrites": [
     {
+      "source": "/wallet",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/wallet/",
+      "destination": "/wallet.html"
+    },
+    {
       "source": "/wallet.html",
       "destination": "/wallet.html"
     },

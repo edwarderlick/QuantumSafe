@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { resolve } from 'node:path'
 
 const WALLET_ROUTES = new Set([
+  '/wallet', '/wallet/',
   '/dashboard',
   '/swap',
   '/send-transfer',

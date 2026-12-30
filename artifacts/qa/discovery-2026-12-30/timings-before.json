@@ -1,0 +1,783 @@
+[
+  {
+    "generation": 3,
+    "mode": "ECDSA",
+    "owner": "0x8c5b5b00c09ebe8006e2474aacdb37aafdf92874",
+    "account": "0x146f16662fba2033b8b4eecf349b8273dfea7135",
+    "factory": "0x0f3df29caa2ceb10f3c5e078962339b0c053ec17",
+    "block": 247183,
+    "ms": 15015,
+    "rpcCalls": 47,
+    "trace": [
+      {
+        "method": "eth_call",
+        "ms": 277
+      },
+      {
+        "method": "eth_blockNumber",
+        "ms": 74
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 308
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 230
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 313
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 309
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 310
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 233
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 309
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 317
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 315
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 229
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 233
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 230
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 303
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 302
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 307
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 299
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 225
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 306
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 311
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 244
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 231
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 228
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 303
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 237
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 233
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 224
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 303
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 225
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 302
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 226
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 229
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 224
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 232
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 304
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 237
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 227
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 242
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 233
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 303
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 299
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 309
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 305
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 229
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 303
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 304
+      }
+    ],
+    "result": {
+      "error": "Stopped after 15 seconds"
+    }
+  },
+  {
+    "generation": 3,
+    "mode": "Hybrid",
+    "owner": "0x301326b06fade390396e6bf2a124f6b0fb225da8",
+    "account": "0x7df32d68be54c9dd96d72f3895b62df7980aa60f",
+    "factory": "0x0f3df29caa2ceb10f3c5e078962339b0c053ec17",
+    "block": 248956,
+    "ms": 15004,
+    "rpcCalls": 46,
+    "trace": [
+      {
+        "method": "eth_call",
+        "ms": 246
+      },
+      {
+        "method": "eth_blockNumber",
+        "ms": 77
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 312
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 309
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 232
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 228
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 232
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 229
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 244
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 312
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 308
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 313
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 315
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 300
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 232
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 308
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 229
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 311
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 227
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 233
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 355
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 310
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 313
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 300
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 308
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 228
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 305
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 312
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 304
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 318
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 233
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 237
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 307
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 303
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 308
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 228
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 302
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 227
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 228
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 304
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 305
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 311
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 225
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 229
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 229
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 311
+      }
+    ],
+    "result": {
+      "error": "Stopped after 15 seconds"
+    }
+  },
+  {
+    "generation": 2,
+    "mode": "ECDSA",
+    "owner": "0xeb30a36f9caa610c95690ad83d19089100785b1e",
+    "account": "0x9164f0cd7718ac066d6fcc3840293d8b575dd771",
+    "factory": "0x251E9521bE6B4A42A8F424a0778e13f85FE9FB1E",
+    "block": 183109,
+    "ms": 15006,
+    "rpcCalls": 42,
+    "trace": [
+      {
+        "method": "eth_call",
+        "ms": 259
+      },
+      {
+        "method": "eth_blockNumber",
+        "ms": 93
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 311
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 259
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 313
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 320
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 311
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 252
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 308
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 320
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 306
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 336
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 258
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 232
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 317
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 236
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 241
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 402
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 1261
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 323
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 304
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 316
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 232
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 244
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 231
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 342
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 234
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 320
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 235
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 309
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 319
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 304
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 310
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 232
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 313
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 231
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 310
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 316
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 301
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 305
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 305
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 226
+      }
+    ],
+    "result": {
+      "error": "Stopped after 15 seconds"
+    }
+  },
+  {
+    "mode": "None",
+    "generation": 0,
+    "owner": "0x0000000000000000000000000000000000001234",
+    "ms": 15003,
+    "rpcCalls": 46,
+    "trace": [
+      {
+        "method": "eth_call",
+        "ms": 288
+      },
+      {
+        "method": "eth_blockNumber",
+        "ms": 87
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 247
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 248
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 327
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 252
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 251
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 240
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 323
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 322
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 329
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 238
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 242
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 247
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 315
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 317
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 324
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 241
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 249
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 253
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 256
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 320
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 317
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 319
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 249
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 266
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 248
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 292
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 238
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 240
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 331
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 315
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 240
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 322
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 334
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 243
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 315
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 321
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 330
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 319
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 329
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 315
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 239
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 254
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 241
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 240
+      }
+    ],
+    "result": {
+      "error": "Stopped after 15 seconds"
+    }
+  }
+]

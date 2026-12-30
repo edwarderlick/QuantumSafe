@@ -1,4 +1,4 @@
-import {newAccountGate,oldAccountExitPath} from './newAccountEscape.js';
+import {newAccountGate,oldAccountExitPath,shouldShowV3UpgradeNotice,markV3UpgradeNoticeSeen} from './newAccountEscape.js';
 import {assetBalanceView,priceChange,chartPaths} from './qwapChart.js';
 import {validateSpendingKeyForm,spendingKeySummary} from './spendingKeyForm.js';
 import {spendingKeysView,securityAccountScope} from './premiumSecurityBridge.js';
@@ -25,10 +25,12 @@ function harness(state={}) {
  };
  const current={ready:true,isConnected:false,...state};
  const bridge={state:current,actions:{humanizeError:e=>e.message||String(e),listInjectedWallets:()=>[{id:'metamask',name:'MetaMask',rdns:'io.metamask'}],cancelConnect:()=>{calls.push('cancel');},connectBrowser:async()=>{calls.push('connect');Object.assign(current,{isConnected:true,isCorrectChain:true,isAccountStateLoading:false,isAccountDeployed:false,mustCreate:true,address:current.address||'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});},connectWalletConnect:async()=>{calls.push('wc');Object.assign(current,{isConnected:true,isCorrectChain:true,isAccountStateLoading:false,isAccountDeployed:false,mustCreate:true,address:current.address||'0x1111111111111111111111111111111111111111',factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});},disconnect:async()=>{calls.push('disconnect');Object.assign(current,{isConnected:false,address:'',isAccountDeployed:false,mustCreate:false,smartAccountAddress:''});},deployAccount:async(opts)=>{opts?.onStage?.('approval');opts?.onStage?.('submitted',{txHash:'0x123'});calls.push('deploy');Object.assign(current,{isAccountDeployed:true,mustCreate:false,activeValidator:'ecdsa',smartAccountAddress:'0x2222222222222222222222222222222222222222'});opts?.onStage?.('created',{txHash:'0x123'});return {txHash:'0x123',accountAddress:'0x2222222222222222222222222222222222222222'};},restoreBackup:async()=>{calls.push('restore');return {};},refresh:()=>calls.push('refresh'),syncActivity:async()=>{},submitReview:async r=>{calls.push(r);return {txHash:'0x123'};},getExplorerTxUrl:h=>'https://example.invalid/'+h,makeQrDataUrl:async()=>'data:image/png,qr',listCustomTokens:()=>[],setSponsorSendsEnabled:()=>{},importCustomToken:async()=>({}),removeCustomToken:()=>{},clearSessionKeyLocally:async()=>{},maxAmount:()=>'1'},helpers:{assetBalanceView,priceChange,chartPaths,validateSpendingKeyForm,spendingKeySummary,spendingKeysView,securityAccountScope,walletStage,homeAssetCaption,accountLookupCanRetry,securityEngines:SECURITY_ENGINES,securityProtectionAction,ownerDepositPlan,maximumOwnerDeposit,swapBalanceError,activityEmptyState,securitySetupState,homeFundsHint,homeNoticeBanners,liveWalletIdentity,spendingKeysForSend,shouldShowWelcomeIntro:s=>shouldShowWelcomeIntro(s,introStorage),markWelcomeIntroSeen:addr=>markWelcomeIntroSeen(addr,introStorage),persistOwnerWalletMeta:w=>{ownerMeta=w?{rdns:w.rdns||'',id:w.id||'',name:w.name||'',icon:w.icon||'',uuid:w.uuid||'',kind:w.kind||''}:null;},readOwnerWalletMeta:()=>ownerMeta}};
- const context={console,AbortController,navigator:{clipboard:{writeText:async value=>calls.push('copy:'+value)}},previewMode:false,liveState:current,getBridge:()=>bridge,htmlEscape:s=>String(s).replaceAll('<','&lt;'),short:s=>s||'',ICON:{shield:'',bridge:'',clock:''},xBtn:'<button data-close>Close</button>',tlogo:()=>'',recipientAvatar:()=>'',contactName:()=> 'Address',quantumSuccessEmblem:()=>'<span>Confirmed</span><span class="qs-success-caption">QuantumSafe confirmed</span>',demoSettingsTab:'wallet',route:'home',go:r=>{calls.push('go:'+r);},toast:t=>calls.push('toast:'+t),origRunSigning:()=>calls.push('demo-sign'),openPreview:()=>calls.push('demo-review'),runSigning:()=>{},closeModal:()=>{open=false;html='';},openOnboardingModal:()=>{},openReceive:()=>calls.push('receive'),openContacts:()=>{},inspectActivity:()=>{},inspectAsset:()=>{},sparkline:()=>{},updateBatch:()=>{},sendState:{to:'',amt:'1.000000000000000001',sym:'QMS'},swapState:{amt:'1'},bridgeState:{},batchRows:[],pending:null,activity:[],actFilter:'all',modal:node('modal'),overlay:{classList:{contains:()=>open,add(){},remove(){}}},setTimeout:(fn)=>{timeouts.push(fn);return timeouts.length;},clearTimeout:(id)=>{if(id)timeouts[id-1]=null;},location:{reload:()=>calls.push('reload')},document:{querySelector:()=>null,querySelectorAll:()=>[]},window:{addEventListener:(event,fn)=>{events[event]=fn;},removeEventListener(){},dispatchEvent(ev){events[ev.type]?.(ev);return true;},matchMedia:()=>({matches:false})},MutationObserver:class{observe(){}disconnect(){}},$:selector=>selector.startsWith('#')?nodes.get(selector.slice(1))||null:null,$$:selector=>selector==='.two > section'?[node('engineCard'),node('keysCard'),node('backupCard'),node('approvalCard')]:[],openModal:content=>{html=content;open=true;nodes.clear();register(content);}};
+ const context={AbortController,console,AbortController,navigator:{clipboard:{writeText:async value=>calls.push('copy:'+value)}},previewMode:false,liveState:current,getBridge:()=>bridge,htmlEscape:s=>String(s).replaceAll('<','&lt;'),short:s=>s||'',ICON:{shield:'',bridge:'',clock:''},xBtn:'<button data-close>Close</button>',tlogo:()=>'',recipientAvatar:()=>'',contactName:()=> 'Address',quantumSuccessEmblem:()=>'<span>Confirmed</span><span class="qs-success-caption">QuantumSafe confirmed</span>',demoSettingsTab:'wallet',route:'home',go:r=>{calls.push('go:'+r);},toast:t=>calls.push('toast:'+t),origRunSigning:()=>calls.push('demo-sign'),openPreview:()=>calls.push('demo-review'),runSigning:()=>{},closeModal:()=>{open=false;html='';},openOnboardingModal:()=>{},openReceive:()=>calls.push('receive'),openContacts:()=>{},inspectActivity:()=>{},inspectAsset:()=>{},sparkline:()=>{},updateBatch:()=>{},sendState:{to:'',amt:'1.000000000000000001',sym:'QMS'},swapState:{amt:'1'},bridgeState:{},batchRows:[],pending:null,activity:[],actFilter:'all',modal:node('modal'),overlay:{classList:{contains:()=>open,add(){},remove(){}}},setTimeout:(fn)=>{timeouts.push(fn);return timeouts.length;},clearTimeout:(id)=>{if(id)timeouts[id-1]=null;},location:{reload:()=>calls.push('reload')},document:{querySelector:()=>null,querySelectorAll:()=>[]},window:{addEventListener:(event,fn)=>{events[event]=fn;},removeEventListener(){},dispatchEvent(ev){events[ev.type]?.(ev);return true;},matchMedia:()=>({matches:false})},MutationObserver:class{observe(){}disconnect(){}},$:selector=>selector.startsWith('#')?nodes.get(selector.slice(1))||null:null,$$:selector=>selector==='.two > section'?[node('engineCard'),node('keysCard'),node('backupCard'),node('approvalCard')]:[],openModal:content=>{html=content;open=true;nodes.clear();register(content);}};
  vm.createContext(context);vm.runInContext(code,context);
  return {context,nodes,node,bridge,calls,events,flushTimeouts(){timeouts.splice(0).forEach(fn=>{if(typeof fn==='function')fn();});},get html(){return html;},get open(){return open;}};
 }
+
+function inlineDiscoveryHarness(state){const h=harness(state);h.node('view');h.paint=(elapsed=500)=>{h.context.paintDiscoveryCard();vm.runInContext('discoveryUiStarted=Date.now()-'+elapsed,h.context);h.context.paintDiscoveryCard();};Object.defineProperty(h,'discoveryHtml',{get:()=>h.nodes.get('qsAccountDiscovery')?.innerHTML||''});return h;}
 test('onboarding connects and finds account before asking to create',async()=>{
  const h=harness();h.context.openOnboardingModal();assert.match(h.html,/Your wallet starts here/);await h.node('qsConnBrowser').onclick();assert.match(h.html,/Welcome to QuantumSafe/);h.node('qsIntroSkip').onclick();assert.match(h.html,/Create your smart account/);assert.doesNotMatch(h.html,/pays the setup fee[\s\S]*pays the setup fee/);assert.deepEqual(h.calls,['connect']);await h.node('qsDeployBtn').onclick();assert.match(h.html,/Your account is ready/);assert.deepEqual(h.calls,['connect','deploy']);h.node('qsGoSecurity').onclick();assert.match(h.html,/24 hours/);assert.match(h.html,/W-OTS\+/);
 });
@@ -53,9 +55,8 @@ test('returning users have Receive, Send, Swap, Restore and Disconnect without c
  h.node('qsAcctSwap').onclick();
  assert.ok(h.calls.includes('go:swap'));
 });
-test('a disconnected bridge initialization exits loading into Connect',()=>{
- const h=harness({ready:false});h.context.openOnboardingModal();assert.match(h.html,/Finding your account/);h.bridge.state.ready=true;h.events['qs:bridge-update']();assert.match(h.html,/Your wallet starts here/);
-});
+test('a disconnected bridge initialization exits loading into Connect',()=>{const h=harness({ready:false});h.context.openOnboardingModal();assert.equal(h.open,false);h.bridge.state.ready=true;h.events['qs:bridge-update']();assert.match(h.html,/Your wallet starts here/);});
+
 test('live review never signs before confirmation and preserves the exact input',async()=>{
  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x2222222222222222222222222222222222222222',validatorLabel:'ECDSA'});
  h.bridge.actions.prepareReview=async input=>{assert.equal(input.exactAmount,'1.000000000000000001');return {...input,changes:[{sym:'QMS',amount:input.exactAmount,before:'2',after:'0.999999999999999999',outgoing:true}]};};
@@ -96,33 +97,12 @@ test('Security shows all engines and prevents executing a timelock before it exp
 test('a restore without a discovered account cannot accidentally deploy one',()=>{
  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,factoryPredictedAddress:'0x2222222222222222222222222222222222222222'});h.context.openOnboardingModal('restore');assert.match(h.html,/No account found/);assert.ok(!h.nodes.has('qsDeployBtn'));assert.ok(h.nodes.has('qsChangeOwner'));assert.ok(h.nodes.has('qsCreateInstead'));assert.equal(h.calls.length,0);
 });
-test('a stalled startup has a usable reload path',()=>{
- const h=harness({ready:false});
- h.context.openOnboardingModal();
- assert.match(h.html,/Finding your account/);
- assert.match(h.html,/qs-finding-anim/);
- assert.ok(!h.nodes.has('qsReloadAccount'));
- h.flushTimeouts();
- assert.ok(h.nodes.has('qsReloadAccount'));
- h.node('qsReloadAccount').onclick();
- assert.deepEqual(h.calls,['reload']);
-});
-test('finding your account keeps the search animation across background updates',()=>{
- const h=harness({ready:false});
- h.context.openOnboardingModal();
- const first=h.html;
- h.context.openOnboardingModal();
- h.events['qs:bridge-update']();
- assert.equal(h.html,first);
- assert.match(h.html,/qs-finding-anim/);
- assert.ok(!h.nodes.has('qsReloadAccount'));
-});
-test('finding error shows retry immediately',()=>{
- const h=harness({ready:false,lastError:'RPC down'});
- h.context.openOnboardingModal();
- assert.ok(h.nodes.has('qsReloadAccount'));
- assert.match(h.node('qsFindingRetry').innerHTML,/RPC down/);
-});
+test('a stalled lookup has retry, backup and explicit creation paths without a modal',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountStateLoading:true,address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint(15001);assert.match(h.discoveryHtml,/couldn't find an account/);for(const id of ['qsDiscoveryRetry','qsDiscoveryBackup','qsDiscoveryCreate'])assert.equal(typeof h.node(id).onclick,'function');assert.equal(h.open,false);});
+
+test('finding your account stays inline across background updates',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountStateLoading:true,address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint();assert.match(h.discoveryHtml,/Finding your account/);assert.match(h.discoveryHtml,/Wallet connected/);h.events['qs:bridge-update']();assert.match(h.discoveryHtml,/Finding your account/);assert.equal(h.open,false);});
+
+test('finding error gives plain copy and all recovery choices immediately',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,accountLookupError:'raw Request Arguments Version 99',address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint(0);assert.match(h.discoveryHtml,/qsDiscoveryRetry|qsDiscoveryBackup|qsDiscoveryCreate/);assert.doesNotMatch(h.discoveryHtml,/Request Arguments|Version 99/);});
+
 test('a rejected connection stays actionable and does not claim success',async()=>{
  const h=harness();h.bridge.actions.connectBrowser=async()=>{throw Error('You rejected the connection in your wallet.');};h.context.openOnboardingModal();await h.node('qsConnBrowser').onclick();assert.match(h.html,/You rejected the connection in your wallet/);assert.ok(h.nodes.has('qsConnectRetry'));assert.ok(h.open);assert.equal(h.calls.length,0);
 });
@@ -189,7 +169,7 @@ test('a returning user goes home after account lookup finishes',async()=>{
  h.bridge.actions.connectBrowser=async()=>{Object.assign(h.bridge.state,{isConnected:true,isCorrectChain:true,isAccountStateLoading:true,address:'0x1111111111111111111111111111111111111111'});};
  h.context.openOnboardingModal();
  await h.node('qsConnBrowser').onclick();
- assert.match(h.html,/Finding your account/);
+ assert.equal(h.open,false);
  Object.assign(h.bridge.state,{isAccountStateLoading:false,isAccountDeployed:true,mustCreate:false,smartAccountAddress:'0x2222222222222222222222222222222222222222'});
  h.events['qs:bridge-update']();
  assert.ok(h.calls.includes('go:home'));
@@ -548,7 +528,7 @@ test('message signing is EIP-191 and verifies the returned signature',()=>{
  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});
  h.context.openMessageSign();
  assert.match(h.html,/EIP-191/);
- assert.match(h.html,/Typed structured data is not used/);
+ assert.match(h.html,/Signing does not send a transaction/);
  assert.ok(h.nodes.has('qsMsgSign'));
  assert.ok(h.nodes.has('qsMsgVerify'));
 });
@@ -1227,7 +1207,7 @@ test('cold lookup caption never asks an already connected owner to connect',()=>
  assert.equal(vm.runInContext('uiStage()',h.context),'loading');
  assert.equal(caption.textContent,'Checking QMS Testnet...');
  h.context.openOnboardingModal();
- assert.match(h.html,/Finding your account/);
+ assert.equal(h.open,false);
  assert.ok(!h.nodes.has('qsRetryAccount'));
  h.bridge.state.isAccountStateLoading=false;
  h.bridge.state.isAccountDeployed=true;
@@ -1631,3 +1611,24 @@ test('lost-backup escape shows balances, gates creation with a reason, then open
 test('recovery alternative takes precedence over the ECDSA move path in the escape modal',async()=>{
  const old='0x'+'22'.repeat(20),h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:old});h.bridge.actions.accountEscapeDetails=async()=>({address:old,protocolVersion:2,activeValidator:'ecdsa',balances:[{sym:'QMS',exact:'1'}],recoveryState:{configured:true}});h.bridge.actions.oldAccountExitPath=oldAccountExitPath;await h.context.openNewAccountEscape();assert.match(h.html,/Use emergency recovery/);assert.doesNotMatch(h.html,/qsNewMove/);
 });
+
+
+test('ECDSA escape explains that owner signing works and does not claim funds are locked',async()=>{
+ const old='0x'+'22'.repeat(20),h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:old});h.bridge.actions.accountEscapeDetails=async()=>({address:old,protocolVersion:2,activeValidator:'ecdsa',balances:[{sym:'QMS',exact:'0.424085'}],recoveryState:{configured:false}});h.bridge.actions.oldAccountExitPath=oldAccountExitPath;await h.context.openNewAccountEscape();assert.match(h.html,/owner wallet can still sign/);assert.match(h.html,/does not transfer my funds/);assert.doesNotMatch(h.html,/funds may stay locked|one-time keys cannot sign/);
+});
+test('preparation shows progress, can be canceled, and does not ask for wallet approval',async()=>{
+ const owner='0x'+'11'.repeat(20),old='0x'+'22'.repeat(20),h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:owner,activeChainId:19480,smartAccountAddress:old}),options={owner,chainId:19480,oldAccount:old,acknowledged:true};let requests=0;h.bridge.actions.newAccountGate=o=>newAccountGate(o,h.bridge.state);h.bridge.actions.deployAccount=opts=>{requests++;opts.onStage('discovery',{checked:3,total:10,percent:30});return new Promise((_,reject)=>opts.signal.addEventListener('abort',()=>reject(Object.assign(Error('Canceled before signing'),{code:'NEW_ACCOUNT_CANCELED'})),{once:true}));};h.context.openNewAccountSignup(options,{activeValidator:'hybrid'},false);const work=h.node('qsNewPrepare').onclick();assert.equal(requests,1);assert.match(h.html,/30% checked/);assert.match(h.html,/No wallet approval or transaction has been requested/);assert.doesNotMatch(h.html,/Continue in background|Confirm in your wallet/);h.node('qsNewPreparationCancel').onclick();await work;assert.equal(h.open,false);assert.equal(vm.runInContext('flowBusy',h.context),false);assert.equal(vm.runInContext('walletOperation',h.context),null);
+});
+test('starting fresh from a local vault cancel clears the false wallet-declined notification',async()=>{
+ const old='0x'+'22'.repeat(20),h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:old});h.bridge.actions.accountEscapeDetails=async()=>({address:old,protocolVersion:2,activeValidator:'ecdsa',balances:[],recoveryState:{configured:false}});h.bridge.actions.oldAccountExitPath=oldAccountExitPath;h.context.beginWalletOperation('create');h.context.updateWalletOperation('error',null,Object.assign(Error('Vault canceled'),{code:'VAULT_CANCELED'}));h.events['qs:start-new-account']();await Promise.resolve();assert.equal(vm.runInContext('walletOperation',h.context),null);assert.doesNotMatch(h.html,/Request declined/);
+});
+test('returning v2 popup appears once and navigates to Security without invoking migration',()=>{
+ const owner='0x'+'11'.repeat(20),old='0x'+'22'.repeat(20),h=harness({ready:true,isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:owner,activeChainId:19480,smartAccountAddress:old,protocolVersion:2});h.bridge.helpers.shouldShowV3UpgradeNotice=shouldShowV3UpgradeNotice;h.bridge.helpers.markV3UpgradeNoticeSeen=markV3UpgradeNoticeSeen;assert.equal(h.context.showV3UpgradeNotice(),true);assert.match(h.html,/Your v2 account is ready/);assert.match(h.html,/no funds move automatically/);h.node('qsV3NoticeSecurity').onclick();assert.ok(h.calls.includes('go:security'));assert.equal(h.context.showV3UpgradeNotice(),false);assert.ok(!h.calls.includes('deploy'));
+});
+test('closing a local vault during a utility action never becomes a wallet rejection',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true});h.context.beginWalletOperation('create');await h.context.flowAction(null,async()=>{throw Object.assign(Error('Local vault closed'),{code:'VAULT_CANCELED'});});h.flushTimeouts();assert.equal(h.open,false);assert.equal(vm.runInContext('walletOperation',h.context),null);assert.doesNotMatch(h.html,/Request declined|Request needs attention/);
+});
+
+test('inline discovery has no title flicker under 400ms and offers a real retry when slow',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountStateLoading:true,address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint(0);assert.doesNotMatch(h.discoveryHtml,/Finding your account|Setup account/);h.paint(6001);assert.match(h.discoveryHtml,/Still checking QMS Testnet/);assert.equal(typeof h.node('qsDiscoveryRetry').onclick,'function');assert.equal(h.open,false);});
+test('failed discovery opens creation only after the explicit Create a new account choice',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountStateLoading:false,accountLookupNotFound:true,accountLookupError:'none',address:'0x'+'11'.repeat(20),activeChainId:19480,factoryPredictedAddress:'0x'+'22'.repeat(20)});let setup=0;h.bridge.actions.beginAccountSetup=()=>{setup++;Object.assign(h.bridge.state,{accountLookupNotFound:false,accountLookupError:'',mustCreate:true})};h.paint();assert.equal(h.open,false);h.node('qsDiscoveryCreate').onclick();assert.equal(setup,1);assert.match(h.html,/Create your smart account/);assert.ok(!h.calls.includes('deploy'));});
+test('found accounts keep first-read balance skeletons until real balances arrive, without hiding cached amounts',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x'+'22'.repeat(20),address:'0x'+'11'.repeat(20),activeChainId:19480,tokenBalancesLoading:true});const classes=new Set();h.node('view').classList={add:v=>classes.add(v),remove:v=>classes.delete(v)};h.paint();assert.ok(classes.has('qs-balances-pending'));h.bridge.state.balancesFromCache=true;h.paint();assert.ok(!classes.has('qs-balances-pending'));h.bridge.state.balancesFromCache=false;h.bridge.state.tokenBalancesLoading=false;h.paint();assert.ok(!classes.has('qs-balances-pending'));assert.equal(h.open,false);});

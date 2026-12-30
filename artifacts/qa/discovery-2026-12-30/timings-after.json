@@ -1,0 +1,115 @@
+{
+  "results": [
+    {
+      "settled": {
+        "account": false,
+        "balances": false,
+        "keys": false
+      },
+      "case": "v3 ECDSA",
+      "owner": "0x8c5b5b00c09ebe8006e2474aacdb37aafdf92874",
+      "discoveredMs": 1046,
+      "discoveryCalls": 13,
+      "homeCalls": 54,
+      "snapshot": {
+        "owner": "0x8c5B5B00C09EBE8006e2474aaCDB37AafDF92874",
+        "deployed": true,
+        "address": "0x146f16662fba2033b8b4EecF349B8273dFea7135",
+        "phase": "found",
+        "error": ""
+      },
+      "methods": {
+        "eth_getBalance": 2,
+        "eth_call": 43,
+        "eth_getCode": 3,
+        "eth_getTransactionByHash": 5,
+        "eth_blockNumber": 1
+      },
+      "returnMs": 417,
+      "returnFindingCard": false,
+      "returnCallsBeforeVisible": 0
+    },
+    {
+      "settled": {
+        "account": false,
+        "balances": false,
+        "keys": false
+      },
+      "case": "v3 Hybrid",
+      "owner": "0x301326b06fade390396e6bf2a124f6b0fb225da8",
+      "discoveredMs": 1059,
+      "discoveryCalls": 16,
+      "homeCalls": 121,
+      "snapshot": {
+        "owner": "0x301326b06fade390396E6Bf2a124f6B0Fb225dA8",
+        "deployed": true,
+        "address": "0x7dF32d68bE54c9Dd96d72F3895b62DF7980aA60F",
+        "phase": "found",
+        "error": ""
+      },
+      "methods": {
+        "eth_call": 115,
+        "eth_getBalance": 2,
+        "eth_getCode": 3,
+        "eth_blockNumber": 1
+      },
+      "returnMs": 392,
+      "returnFindingCard": false,
+      "returnCallsBeforeVisible": 0
+    },
+    {
+      "settled": {
+        "account": false,
+        "balances": false,
+        "keys": false
+      },
+      "case": "v2 ECDSA",
+      "owner": "0xeb30a36f9caa610c95690ad83d19089100785b1e",
+      "discoveredMs": 751,
+      "discoveryCalls": 10,
+      "homeCalls": 51,
+      "snapshot": {
+        "owner": "0xeb30a36F9CaA610c95690Ad83D19089100785B1E",
+        "deployed": true,
+        "address": "0x9164f0cd7718aC066D6fcc3840293D8b575dd771",
+        "phase": "found",
+        "error": ""
+      },
+      "methods": {
+        "eth_call": 46,
+        "eth_getBalance": 2,
+        "eth_getCode": 2,
+        "eth_blockNumber": 1
+      },
+      "returnMs": 301,
+      "returnFindingCard": false,
+      "returnCallsBeforeVisible": 0
+    },
+    {
+      "settled": {
+        "account": false,
+        "balances": false,
+        "keys": false
+      },
+      "case": "v0 None",
+      "owner": "0x0000000000000000000000000000000000001234",
+      "discoveredMs": 1460,
+      "discoveryCalls": 27,
+      "homeCalls": 28,
+      "snapshot": {
+        "owner": "0x0000000000000000000000000000000000001234",
+        "deployed": false,
+        "address": "0x60C4525e6BdD0ECb5Eadf7dfA1F7bd5EDE97475A",
+        "phase": "not-found",
+        "error": "No matching account was found. Check your owner wallet or restore a backup."
+      },
+      "methods": {
+        "eth_call": 5,
+        "eth_getBalance": 2,
+        "eth_getCode": 2,
+        "eth_getTransactionByHash": 19
+      }
+    }
+  ],
+  "errors": []
+}

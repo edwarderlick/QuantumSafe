@@ -10,4 +10,4 @@ export function createRpcReadScheduler(request,{limit=3,ttl=500,delay=ms=>new Pr
 }
 
 const sharedHttpReads=new Map();
-export function scheduledHttp(http,url){return options=>{const base=http(url,{retryCount:0})(options);let request=sharedHttpReads.get(url);if(!request){request=createRpcReadScheduler(base.request);sharedHttpReads.set(url,request);}return {...base,request};};}
+export function scheduledHttp(http,url){return options=>{const base=http(url,{retryCount:0,timeout:8000,batch:{wait:8,batchSize:30}})(options);let request=sharedHttpReads.get(url);if(!request){request=createRpcReadScheduler(base.request);sharedHttpReads.set(url,request);}return {...base,request};};}

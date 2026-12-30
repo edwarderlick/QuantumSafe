@@ -1,0 +1,447 @@
+{
+  "results": [
+    {
+      "state": "checking",
+      "theme": "dark",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 1440
+    },
+    {
+      "state": "slow",
+      "theme": "dark",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 1440
+    },
+    {
+      "state": "not-found",
+      "theme": "dark",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 1440
+    },
+    {
+      "state": "failed",
+      "theme": "dark",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 1440
+    },
+    {
+      "state": "found",
+      "theme": "dark",
+      "ok": true,
+      "open": false,
+      "card": false,
+      "width": 1440
+    },
+    {
+      "state": "returning",
+      "theme": "dark",
+      "ok": true,
+      "open": false,
+      "card": false,
+      "width": 1440
+    },
+    {
+      "state": "checking",
+      "theme": "dark",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 390
+    },
+    {
+      "state": "slow",
+      "theme": "dark",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 390
+    },
+    {
+      "state": "not-found",
+      "theme": "dark",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 390
+    },
+    {
+      "state": "failed",
+      "theme": "dark",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 390
+    },
+    {
+      "state": "found",
+      "theme": "dark",
+      "ok": true,
+      "open": false,
+      "card": false,
+      "width": 390
+    },
+    {
+      "state": "returning",
+      "theme": "dark",
+      "ok": true,
+      "open": false,
+      "card": false,
+      "width": 390
+    },
+    {
+      "state": "checking",
+      "theme": "light",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 1440
+    },
+    {
+      "state": "slow",
+      "theme": "light",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 1440
+    },
+    {
+      "state": "not-found",
+      "theme": "light",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 1440
+    },
+    {
+      "state": "failed",
+      "theme": "light",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 1440
+    },
+    {
+      "state": "found",
+      "theme": "light",
+      "ok": true,
+      "open": false,
+      "card": false,
+      "width": 1440
+    },
+    {
+      "state": "returning",
+      "theme": "light",
+      "ok": true,
+      "open": false,
+      "card": false,
+      "width": 1440
+    },
+    {
+      "state": "checking",
+      "theme": "light",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 390
+    },
+    {
+      "state": "slow",
+      "theme": "light",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 390
+    },
+    {
+      "state": "not-found",
+      "theme": "light",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 390
+    },
+    {
+      "state": "failed",
+      "theme": "light",
+      "ok": true,
+      "open": false,
+      "card": true,
+      "width": 390
+    },
+    {
+      "state": "found",
+      "theme": "light",
+      "ok": true,
+      "open": false,
+      "card": false,
+      "width": 390
+    },
+    {
+      "state": "returning",
+      "theme": "light",
+      "ok": true,
+      "open": false,
+      "card": false,
+      "width": 390
+    },
+    {
+      "state": "signed-message",
+      "theme": "dark",
+      "ok": true,
+      "open": true,
+      "card": false,
+      "width": 1440
+    },
+    {
+      "state": "signed-message-scroll",
+      "theme": "dark",
+      "width": 1440,
+      "ok": true,
+      "height": 572,
+      "scroll": 0
+    },
+    {
+      "state": "signed-message",
+      "theme": "dark",
+      "ok": true,
+      "open": true,
+      "card": false,
+      "width": 390
+    },
+    {
+      "state": "signed-message-scroll",
+      "theme": "dark",
+      "width": 390,
+      "ok": true,
+      "height": 595,
+      "scroll": 0
+    },
+    {
+      "state": "signed-message",
+      "theme": "light",
+      "ok": true,
+      "open": true,
+      "card": false,
+      "width": 1440
+    },
+    {
+      "state": "signed-message-scroll",
+      "theme": "light",
+      "width": 1440,
+      "ok": true,
+      "height": 572,
+      "scroll": 0
+    },
+    {
+      "state": "signed-message",
+      "theme": "light",
+      "ok": true,
+      "open": true,
+      "card": false,
+      "width": 390
+    },
+    {
+      "state": "signed-message-scroll",
+      "theme": "light",
+      "width": 390,
+      "ok": true,
+      "height": 595,
+      "scroll": 0
+    },
+    {
+      "state": "Vault setup",
+      "theme": "dark",
+      "width": 1440,
+      "ok": true,
+      "height": 581.2119140625,
+      "overflow": 0
+    },
+    {
+      "state": "Vault setup escape link",
+      "ok": true
+    },
+    {
+      "state": "Vault unlock",
+      "theme": "dark",
+      "width": 1440,
+      "ok": true,
+      "height": 343.125,
+      "overflow": 0
+    },
+    {
+      "state": "Vault unlock escape link",
+      "ok": true
+    },
+    {
+      "state": "Vault restore",
+      "theme": "dark",
+      "width": 1440,
+      "ok": true,
+      "height": 393.578125,
+      "overflow": 0
+    },
+    {
+      "state": "Vault restore escape link",
+      "ok": true
+    },
+    {
+      "state": "Vault setup",
+      "theme": "dark",
+      "width": 390,
+      "ok": true,
+      "height": 637.578125,
+      "overflow": 0
+    },
+    {
+      "state": "Vault setup escape link",
+      "ok": true
+    },
+    {
+      "state": "Vault unlock",
+      "theme": "dark",
+      "width": 390,
+      "ok": true,
+      "height": 392.125,
+      "overflow": 0
+    },
+    {
+      "state": "Vault unlock escape link",
+      "ok": true
+    },
+    {
+      "state": "Vault restore",
+      "theme": "dark",
+      "width": 390,
+      "ok": true,
+      "height": 518.609375,
+      "overflow": 0
+    },
+    {
+      "state": "Vault restore escape link",
+      "ok": true
+    },
+    {
+      "state": "Vault setup",
+      "theme": "light",
+      "width": 1440,
+      "ok": true,
+      "height": 581.21875,
+      "overflow": 0
+    },
+    {
+      "state": "Vault setup escape link",
+      "ok": true
+    },
+    {
+      "state": "Vault unlock",
+      "theme": "light",
+      "width": 1440,
+      "ok": true,
+      "height": 343.125,
+      "overflow": 0
+    },
+    {
+      "state": "Vault unlock escape link",
+      "ok": true
+    },
+    {
+      "state": "Vault restore",
+      "theme": "light",
+      "width": 1440,
+      "ok": true,
+      "height": 393.578125,
+      "overflow": 0
+    },
+    {
+      "state": "Vault restore escape link",
+      "ok": true
+    },
+    {
+      "state": "Vault setup",
+      "theme": "light",
+      "width": 390,
+      "ok": true,
+      "height": 637.578125,
+      "overflow": 0
+    },
+    {
+      "state": "Vault setup escape link",
+      "ok": true
+    },
+    {
+      "state": "Vault unlock",
+      "theme": "light",
+      "width": 390,
+      "ok": true,
+      "height": 392.125,
+      "overflow": 0
+    },
+    {
+      "state": "Vault unlock escape link",
+      "ok": true
+    },
+    {
+      "state": "Vault restore",
+      "theme": "light",
+      "width": 390,
+      "ok": true,
+      "height": 518.609375,
+      "overflow": 0
+    },
+    {
+      "state": "Vault restore escape link",
+      "ok": true
+    }
+  ],
+  "screenshots": [
+    "checking-desktop-dark.png",
+    "slow-desktop-dark.png",
+    "not-found-desktop-dark.png",
+    "failed-desktop-dark.png",
+    "found-desktop-dark.png",
+    "returning-desktop-dark.png",
+    "checking-390-dark.png",
+    "slow-390-dark.png",
+    "not-found-390-dark.png",
+    "failed-390-dark.png",
+    "found-390-dark.png",
+    "returning-390-dark.png",
+    "checking-desktop-light.png",
+    "slow-desktop-light.png",
+    "not-found-desktop-light.png",
+    "failed-desktop-light.png",
+    "found-desktop-light.png",
+    "returning-desktop-light.png",
+    "checking-390-light.png",
+    "slow-390-light.png",
+    "not-found-390-light.png",
+    "failed-390-light.png",
+    "found-390-light.png",
+    "returning-390-light.png",
+    "signed-message-desktop-dark.png",
+    "signed-message-390-dark.png",
+    "signed-message-desktop-light.png",
+    "signed-message-390-light.png",
+    "vault-setup-desktop-dark.png",
+    "vault-unlock-desktop-dark.png",
+    "vault-restore-desktop-dark.png",
+    "vault-setup-390-dark.png",
+    "vault-unlock-390-dark.png",
+    "vault-restore-390-dark.png",
+    "vault-setup-desktop-light.png",
+    "vault-unlock-desktop-light.png",
+    "vault-restore-desktop-light.png",
+    "vault-setup-390-light.png",
+    "vault-unlock-390-light.png",
+    "vault-restore-390-light.png"
+  ],
+  "errors": []
+}

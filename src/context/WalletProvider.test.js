@@ -94,6 +94,7 @@ test('WalletProvider renders without a chainId temporal-dead-zone crash', async 
               export const topUpPaymasterDeposit = asyncNull;
               export const getPaymasterDeposit = asyncNull;
               export const getStuckFallbackBalance = asyncNull;
+              export const discoverStartupAccount = asyncNull;
               export const resolveSmartAccount = asyncNull;
               export const getNonceOrThrow = asyncNull;
               export const discoverRetiredAccounts = async () => [];

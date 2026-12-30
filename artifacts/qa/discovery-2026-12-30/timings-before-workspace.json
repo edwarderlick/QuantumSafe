@@ -1,0 +1,1258 @@
+[
+  {
+    "generation": 3,
+    "mode": "Hybrid",
+    "owner": "0x301326b06fade390396e6bf2a124f6b0fb225da8",
+    "account": "0x7df32d68be54c9dd96d72f3895b62df7980aa60f",
+    "factory": "0x0f3df29caa2ceb10f3c5e078962339b0c053ec17",
+    "block": 248956,
+    "ms": 11529,
+    "rpcCalls": 99,
+    "steps": [
+      {
+        "method": "eth_call",
+        "ms": 84
+      },
+      {
+        "method": "eth_blockNumber",
+        "ms": 82
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 88
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 83
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 246
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 319
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 231
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 242
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 242
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 235
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 320
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 321
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 312
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 312
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 313
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 241
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 244
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 311
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 75
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 77
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 243
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 244
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 89
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 93
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 305
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 317
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 87
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 225
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 237
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 240
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 240
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 243
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 299
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 229
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 248
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 317
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 313
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 327
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 330
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 246
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 298
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 322
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 83
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 91
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 246
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 303
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 239
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 248
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 313
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 241
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 247
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 306
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 309
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 311
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 318
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 237
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 244
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 307
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 245
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 311
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 320
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 243
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 248
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 310
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 228
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 243
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 307
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 242
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 244
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 303
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 243
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 258
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 316
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 246
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 319
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 321
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 230
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 250
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 318
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 245
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 313
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 314
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 250
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 252
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 330
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 242
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 243
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 419
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 253
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 323
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 328
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 286
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 414
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 380
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 254
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 305
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 328
+      },
+      {
+        "method": "eth_getCode",
+        "ms": 95
+      },
+      {
+        "method": "eth_call",
+        "ms": 84
+      }
+    ],
+    "result": {
+      "address": "0x7dF32d68bE54c9Dd96d72F3895b62DF7980aA60F",
+      "deployed": true,
+      "source": "factory-log"
+    }
+  },
+  {
+    "generation": 2,
+    "mode": "ECDSA",
+    "owner": "0xeb30a36f9caa610c95690ad83d19089100785b1e",
+    "account": "0x9164f0cd7718ac066d6fcc3840293d8b575dd771",
+    "factory": "0x251E9521bE6B4A42A8F424a0778e13f85FE9FB1E",
+    "block": 183109,
+    "ms": 11994,
+    "rpcCalls": 101,
+    "steps": [
+      {
+        "method": "eth_call",
+        "ms": 113
+      },
+      {
+        "method": "eth_blockNumber",
+        "ms": 97
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 102
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 98
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 347
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 350
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 227
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 300
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 333
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 223
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 236
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 330
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 226
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 310
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 345
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 226
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 305
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 321
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 76
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 75
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 222
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 254
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 93
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 225
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 96
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 312
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 103
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 297
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 315
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 325
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 255
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 308
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 316
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 224
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 251
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 300
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 255
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 296
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 300
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 230
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 231
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 328
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 99
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 228
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 100
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 305
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 228
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 228
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 333
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 226
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 260
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 307
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 222
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 226
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 252
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 223
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 268
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 300
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 306
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 307
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 321
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 308
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 310
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 333
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 226
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 229
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 281
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 227
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 238
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 329
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 226
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 230
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 274
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 301
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 308
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 323
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 226
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 310
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 337
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 226
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 302
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 328
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 223
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 252
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 296
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 225
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 226
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 323
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 227
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 307
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 346
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 224
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 228
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 329
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 233
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 253
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 306
+      },
+      {
+        "method": "eth_getCode",
+        "ms": 259
+      },
+      {
+        "method": "eth_call",
+        "ms": 94
+      },
+      {
+        "method": "eth_getCode",
+        "ms": 99
+      },
+      {
+        "method": "eth_call",
+        "ms": 100
+      }
+    ],
+    "result": {
+      "address": "0x9164f0cd7718aC066D6fcc3840293D8b575dd771",
+      "deployed": true,
+      "source": "previous-operational"
+    }
+  },
+  {
+    "mode": "None",
+    "generation": 0,
+    "owner": "0x0000000000000000000000000000000000001234",
+    "ms": 12179,
+    "rpcCalls": 102,
+    "steps": [
+      {
+        "method": "eth_call",
+        "ms": 81
+      },
+      {
+        "method": "eth_blockNumber",
+        "ms": 83
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 96
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 86
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 258
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 310
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 237
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 241
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 314
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 242
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 246
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 303
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 238
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 245
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 252
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 234
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 317
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 321
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 70
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 84
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 245
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 246
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 90
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 186
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 333
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 335
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 83
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 232
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 279
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 320
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 234
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 273
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 332
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 248
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 248
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 323
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 248
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 298
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 315
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 238
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 303
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 329
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 92
+      },
+      {
+        "method": "eth_getTransactionByHash",
+        "ms": 89
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 233
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 247
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 231
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 313
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 325
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 244
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 309
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 324
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 230
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 322
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 330
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 228
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 251
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 250
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 235
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 309
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 310
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 252
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 299
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 325
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 297
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 318
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 322
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 242
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 300
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 324
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 232
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 312
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 322
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 244
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 315
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 316
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 232
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 239
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 246
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 232
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 312
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 319
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 224
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 249
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 310
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 250
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 297
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 319
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 318
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 320
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 322
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 228
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 311
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 314
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 232
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 242
+      },
+      {
+        "method": "eth_getLogs",
+        "ms": 325
+      },
+      {
+        "method": "eth_getCode",
+        "ms": 243
+      },
+      {
+        "method": "eth_call",
+        "ms": 91
+      },
+      {
+        "method": "eth_getCode",
+        "ms": 244
+      },
+      {
+        "method": "eth_call",
+        "ms": 79
+      },
+      {
+        "method": "eth_getCode",
+        "ms": 236
+      }
+    ],
+    "result": {
+      "address": "0x60C4525e6BdD0ECb5Eadf7dfA1F7bd5EDE97475A",
+      "deployed": false,
+      "source": "ecdsa-create2"
+    }
+  }
+]

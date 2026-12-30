@@ -6,7 +6,7 @@ const protoPath = path.join(root, 'artifacts', 'QuantumSafe-Premium.html');
 const outPath = path.join(root, 'wallet.html');
 
 function readEmbed(filePath) {
-  return fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+  return fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 }
 
 let html = readEmbed(protoPath);
@@ -198,10 +198,9 @@ if (!responsiveTradeEmbedded) throw new Error('Trade stylesheet not found; respo
 // 4. Inject the Live Wallet Bridge controller right before the final renderLeaves(); go(...);
 const bridgeController = readEmbed(path.join(root, 'src/wallet-controller.js')).replace('// LIVE_FLOW_ENHANCEMENTS', () => readEmbed(path.join(root, 'src/wallet-flow-ui.js')));
 
-html = html.replace(
-  'renderLeaves();\ngo(location.hash.slice(1) || "home");',
-  () => bridgeController
-);
+const controllerAnchor='renderLeaves();\ngo(location.hash.slice(1) || "home");';
+if(!html.includes(controllerAnchor))throw new Error('Live wallet controller anchor missing; wallet build stopped.');
+html = html.replace(controllerAnchor, () => bridgeController);
 
 html = html.replace('</head>', () => '<style>' + readEmbed(path.join(root, 'src/wallet-flow.css')) + '</style></head>');
 

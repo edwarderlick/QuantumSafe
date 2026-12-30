@@ -126,6 +126,7 @@ function showFlow(title,body,buttons='',shell='') {
   openModal('<div class="m-head"><h2>'+esc(title)+'</h2>'+xBtn+'</div><div class="m-body">'+body+'<div id="qsFlowError" role="alert"></div></div>'+(buttons?'<div class="m-actions">'+buttons+'</div>':''));
   applyModalShell(shell||'qs-square-shell qs-compact-shell');
   if(/^(Create spending key|Custom tokens|Gas & Paymaster|Sign a message|Saved contacts|Rename contact|Connect a dApp|Emergency recovery)$/.test(title))modal.classList.add('qs-utility-shell');
+  if(title==='Sign a message')modal.classList.add('qs-message-shell');
   $$('[data-close]',modal).forEach(b=>b.onclick=closeModal);
   if(minimizable)$('#qsMinimizeOperation').onclick=minimizeWalletOperation;
 }
@@ -319,6 +320,7 @@ async function flowAction(button,work,done,onError) {
     flowBusy=false;
     if(done)await done(result);
   } catch(e) {
+    if(['VAULT_CANCELED','NEW_ACCOUNT_CANCELED'].includes(e?.code)){clearUnsubmittedWalletOperation();closeModal();return;}
     if(onError && await onError(e))return;
     if(!changingOwner)connectIntent=false;
     const box=$('#qsFlowError',modal);
@@ -622,6 +624,7 @@ async function startDeploy(){
     paintCreateSuccess(result);
   }catch(e){
     flowBusy=false;
+    if(['VAULT_CANCELED','NEW_ACCOUNT_CANCELED'].includes(e?.code)){clearUnsubmittedWalletOperation();closeModal();return;}
     paintCreateProgress('error',lastTxHashUi,liveError(e));
   }finally{
     flowBusy=false;
@@ -669,21 +672,15 @@ function scheduleFindingRetry(err){
 openOnboardingModal=function(preferred) {
   const s=current();
   let stage=uiStage();
+  if(discoverySetupIntent===securityScope(s)&&preferred==='create')stage='create';
   if(changingOwner&&stage!=='loading')stage='connect';
   if(preferred==='restore')restoreIntent=true;
   if(preferred==='create'){introActive=false;try{helpers().markWelcomeIntroSeen?.(s?.address);}catch{}}
   if(stage!=='loading'){findingActive=false;clearTimeout(findingRetryTimer);findingRetryTimer=0;}
   if(stage==='loading') {
-    connectIntent=true;
-    const err=s?.accountLookupError||s?.lastError||s?.connectError||'';
-    if(findingActive){
-      if(err)paintFindingRetry(err);
-      return;
-    }
-    findingActive=true;
-    showFlow('Finding your account',findingVisual(),'','qs-flow-shell');
-    scheduleFindingRetry(err);
-    return;
+    connectIntent=true;findingActive=false;
+    if(overlay.classList.contains('open')&&!flowBusy)closeModal();
+    connectIntent=true;paintDiscoveryCard();return;
   }
   if(stage==='connect') {
     const wallets=getBridge()?.actions.listInjectedWallets?.()||[];
@@ -1209,11 +1206,11 @@ function openMessageSign(){
   const s=current();
   if(s?.protocolVersion===3&&s?.isPq){showFlow('Message signing unavailable','<p class="m-sub">v3 W-OTS+ and Hybrid reserve their one-time keys for transactions. Use ECDSA protection for message signing.</p>',actionButton('qsMsgUnavailableDone','Done'),'qs-square-shell qs-compact-shell');$('#qsMsgUnavailableDone').onclick=closeModal;return;}
   const hash=()=>{try{return getBridge()?.actions.hashEip1271Message?.($('#qsMsg').value)||'';}catch{return '';}};
-  showFlow('Sign a message','<p class="m-sub">EIP-1271 personal message (EIP-191). Free, no gas. '+(s?.protocolVersion===3?'v3 W-OTS+ and Hybrid keep their one-time keys for transactions.':'W-OTS+ and Hybrid consume one local one-time key.')+' Typed structured data is not used by the live wallet; verification checks isValidSignature on the message hash.</p>'+
+  showFlow('Sign a message','<p class="m-sub">EIP-1271 personal message (EIP-191). Free, no gas. '+(s?.protocolVersion===3?'v3 W-OTS+ and Hybrid keep their one-time keys for transactions.':'W-OTS+ and Hybrid consume one local one-time key.')+' Verification checks your smart account. Signing does not send a transaction.</p>'+
     '<label class="field"><span class="field-label">Message</span><textarea class="input" id="qsMsg" rows="3">Hello from QuantumSafe</textarea></label>'+
     '<div class="details"><div class="d"><span>EIP-191 hash</span><b class="mono" id="qsMsgHash" style="overflow-wrap:anywhere">'+esc(hash()||'…')+'</b></div></div>'+
     '<label class="field"><span class="field-label">Signature hex</span><textarea class="input mono" id="qsSig" rows="3" placeholder="Sign first, or paste a signature to verify"></textarea></label>'+
-    '<p class="m-sub">Edit a character in the message or signature, then verify again.</p>'+
+    
     '<div id="qsMsgResult"></div>',
     actionButton('qsMsgSign','Sign message')+actionButton('qsMsgVerify','Verify on-chain',false));
   $('#qsMsgHash').parentElement?.insertAdjacentHTML?.('afterend','<div class="qs-parity-chips"><button type="button" id="qsCopyMsgHash">Copy hash</button><button type="button" id="qsCopyMsgSig">Copy signature</button></div>');
@@ -2046,7 +2043,7 @@ function enhancedLiveView(){
       content.insertAdjacentHTML('beforeend','<section class="sheet pad qs-dapp-settings"><h3>Connected dApps</h3><p class="sub">Connect your smart account using a WalletConnect link. Every transaction and message needs your approval.</p><button type="button" class="btn ghost" id="qsSettingsDapps">Manage dApps</button></section>');
       $('#qsSettingsDapps').onclick=openDappConnect;
       $('#qsSettingsContacts').onclick=openContacts;$('#qsSettingsAccount').onclick=()=>openOnboardingModal();
-      $('#qsSettingsTokens').onclick=openCustomTokens;$('#qsSettingsPaymaster').onclick=openPaymaster;$('#qsSettingsMigrate').onclick=openMigrateFunds;
+      $('#qsSettingsTokens').onclick=openCustomTokens;$('#qsSettingsPaymaster').onclick=openPaymaster;$('#qsSettingsMigrate').onclick=async()=>{if(current()?.protocolVersion!==2&&getBridge().actions.refreshPreviousFunds){showFlow('Checking previous accounts','<p class="m-sub">Reading previous account balances. No wallet approval is requested.</p>');try{await getBridge().actions.refreshPreviousFunds();}catch(error){toast(liveError(error));}}openMigrateFunds();};
     }else if(demoSettingsTab==='security'){
       const setup=helpers().securitySetupState?.(stage,s);
       if(setup){
@@ -2159,7 +2156,9 @@ inspectActivity=function(index){
 window.addEventListener('focus',()=>{if(!overlay.classList.contains('open')&&typeof patchLiveNumbers==='function')patchLiveNumbers();});
 let lastLiveIdentity='';
 window.addEventListener('qs:bridge-update',()=>{
+  paintDiscoveryCard();
   if(pendingOldAccountMove)setTimeout(paintPendingOldAccountMove,0);
+  scheduleV3UpgradeNotice();
   const s=current();
   if(overlay.classList.contains('open')&&$('#qsSkCreate')&&refreshSpendingKeyForm)refreshSpendingKeyForm();
   const identity=walletIdentity();
@@ -2175,6 +2174,7 @@ window.addEventListener('qs:bridge-update',()=>{
     if(action){protectionButton.disabled=action.disabled;protectionButton.textContent=action.label;}
   }
   if(!flowBusy&&!connectWaiting&&!connectIntent&&!changingOwner&&!overlay.classList.contains('open')&&helpers().shouldShowWelcomeIntro?.(s)){ openOnboardingModal(); }
+  if(s?.isAccountDeployed&&s.smartAccountAddress&&connectIntent){connectIntent=false;connectWaiting=false;findingActive=false;go('home');if(overlay.classList.contains('open')&&!flowBusy&&$('#qsFindingRetry'))closeModal();}
   if(connectWaiting&&s?.isConnected){
     connectWaiting=false;
     if(!advanceAfterConnect())openOnboardingModal();
@@ -2476,7 +2476,7 @@ function paintParityTools(){
 }
 const parityLiveView=enhancedLiveView;
 enhancedLiveView=function(){parityLiveView();paintParityTools();};
-window.addEventListener('keydown',event=>{if(event.key==='Escape'&&!flowBusy&&overlay.classList.contains('open'))closeModal();});
+window.addEventListener('keydown',event=>{if(event.key==='Escape'&&(!flowBusy||!!newAccountPreparation)&&overlay.classList.contains('open'))closeModal();});
 
 window.addEventListener('click',event=>{if(event.target?.closest?.('.nav [data-route]')&&!flowBusy&&overlay.classList.contains('open'))closeModal();},true);
 
@@ -2490,7 +2490,7 @@ if(typeof PAGES!=='undefined'&&typeof AFTER!=='undefined'){
 }
 
 // Leaving an account never deletes its vault, backup records, or on-chain funds.
-let pendingOldAccountMove=null,newAccountEscapeSerial=0,newAccountReviewCancel=null;
+let pendingOldAccountMove=null,newAccountEscapeSerial=0,newAccountReviewCancel=null,newAccountPreparation=null;
 function newAccountEscapeLink(){return '<button type="button" class="qs-new-account-link" id="qsLostAccount">Lost your passphrase or backup? Start a new account</button>';}
 function bindNewAccountEscape(){$('#qsLostAccount')?.addEventListener('click',()=>openNewAccountEscape());}
 function accountEscapeBalances(detail){return '<div class="qs-account-balances">'+detail.balances.map(row=>'<div><span>'+esc(row.sym)+'</span><b title="'+esc(row.exact)+'">'+esc(displayReviewAmt(row.exact,6))+' '+esc(row.sym)+'</b></div>').join('')+'</div>';}
@@ -2501,8 +2501,11 @@ async function openNewAccountEscape(){
  try{
  const detail=await getBridge().actions.accountEscapeDetails();if(serial!==newAccountEscapeSerial||securityScope(current())!==scope||!overlay.classList.contains('open'))return;
  const path=getBridge().actions.oldAccountExitPath(detail),options={owner:s.address,chainId:s.activeChainId,oldAccount:detail.address,acknowledged:false};
- const alternative=path==='recovery'?'<button type="button" class="link" id="qsNewRecovery">Use emergency recovery</button>':path==='move'?'<p class="qs-field-hint">Your owner wallet can still sign with ECDSA. Choose Move funds first to create the new account, then open Send with Max prefilled.</p><button type="button" class="link" id="qsNewMove">Move funds first</button>':'';
- showFlow('Start a new account',resultSummary([['Old account',shortAddr(detail.address)],['Generation','v'+detail.protocolVersion],['Protection',detail.activeValidator==='pq'?'W-OTS+':detail.activeValidator==='hybrid'?'Hybrid':'ECDSA']],'Current account')+'<code class="qs-old-account-address">'+esc(detail.address)+'</code>'+accountEscapeBalances(detail)+'<div class="qs-leave-warning">'+emojiBadge('warning','qs-emoji-small')+'<p>Without the backup and passphrase, this account’s one-time keys cannot sign. Funds in a W-OTS+ or Hybrid account stay there unless emergency recovery was set up. If you find the backup later, you can still restore it.</p></div>'+alternative+'<label class="qs-leave-check"><input type="checkbox" id="qsNewAcknowledge"> <span>I understand I am leaving this account and its funds may stay locked.</span></label><p class="qs-field-hint" role="status" id="qsNewReason">Check the box to continue. Your old account will stay in Previous accounts.</p>',actionButton('qsNewBack','Go back',false)+actionButton('qsNewCreate','Create new account'),'qs-square-shell qs-compact-shell qs-leave-shell');
+ const ecdsa=detail.activeValidator==='ecdsa';
+ const alternative=path==='recovery'?'<button type="button" class="link" id="qsNewRecovery">Use emergency recovery</button>':path==='move'?'<p class="qs-field-hint">Create the new account first, then review a QMS transfer from this account. Other tokens can be sent separately. Nothing moves automatically.</p><button type="button" class="link" id="qsNewMove">Create account and review transfer</button>':'';
+ const notice=ecdsa?'Your owner wallet can still sign for this ECDSA account. You do not need a quantum-key backup or passphrase to send its funds. Your balances stay here until you approve a transfer.':'Without the backup and passphrase, the one-time keys cannot sign. Funds in a W-OTS+ or Hybrid account stay here unless emergency recovery was set up. A backup found later can still be restored.';
+ const acknowledgement=ecdsa?'I understand this creates a separate account and does not transfer my funds.':'I understand I am leaving this account and its funds may stay locked.';
+ showFlow('Start a new account',resultSummary([['Old account',shortAddr(detail.address)],['Generation','v'+detail.protocolVersion],['Protection',detail.activeValidator==='pq'?'W-OTS+':detail.activeValidator==='hybrid'?'Hybrid':'ECDSA']],'Current account')+'<code class="qs-old-account-address">'+esc(detail.address)+'</code>'+accountEscapeBalances(detail)+'<div class="qs-leave-warning" data-tone="'+(ecdsa?'info':'warning')+'">'+emojiBadge(ecdsa?'ecdsa':'warning','qs-emoji-small')+'<p>'+notice+'</p></div>'+alternative+'<label class="qs-leave-check"><input type="checkbox" id="qsNewAcknowledge"> <span>'+acknowledgement+'</span></label><p class="qs-field-hint" role="status" id="qsNewReason">Check the box to continue. Your old account will stay in Previous accounts.</p>',actionButton('qsNewBack','Go back',false)+actionButton('qsNewCreate','Create new account'),'qs-square-shell qs-compact-shell qs-leave-shell');
  const gate=()=>{options.acknowledged=!!$('#qsNewAcknowledge').checked;try{getBridge().actions.newAccountGate(options);$('#qsNewReason').textContent='Ready. You will choose protection and review the new address next.';return true;}catch(error){$('#qsNewReason').textContent=liveError(error);return false;}};
  $('#qsNewAcknowledge').onchange=gate;$('#qsNewBack').onclick=()=>{newAccountEscapeSerial++;closeModal();};
  $('#qsNewCreate').onclick=()=>{if(gate())openNewAccountSignup(options,detail,false);};
@@ -2510,27 +2513,51 @@ async function openNewAccountEscape(){
  if($('#qsNewRecovery'))$('#qsNewRecovery').onclick=()=>{recoveryModalSnapshot={scope,state:detail.recoveryState};openRecovery('restore');};
  }catch(error){if(serial!==newAccountEscapeSerial)return;showFlow('Check your old account','<div class="qs-err-box" role="alert">'+esc(liveError(error))+'</div>',actionButton('qsNewBack','Go back',false)+actionButton('qsNewRetry','Retry'),'qs-square-shell qs-compact-shell');$('#qsNewBack').onclick=closeModal;$('#qsNewRetry').onclick=openNewAccountEscape;}
 }
+function clearUnsubmittedWalletOperation(){
+ if(walletOperation&&!walletOperation.hash&&!['submitted','attention'].includes(walletOperation.stage)){walletOperation=null;renderWalletOperation();}
+}
+function paintNewAccountPreparation(job,stage='discovery',progress){
+ if(newAccountPreparation!==job||job.controller.signal.aborted)return;
+ const checking=stage==='discovery',percent=progress?.total?Math.min(100,Math.max(0,Number(progress.percent)||0)):null;
+ showFlow(checking?'Finding a fresh account address':'Preparing your new keys','<div class="qs-account-preparation" role="status" aria-live="polite"><span class="qs-operation-spinner" aria-hidden="true"></span><div><b>'+(checking?'Checking previous account records':'Creating your private key batch')+'</b><p>'+(checking?'QMS Testnet returns small batches of records. Successful pages are saved so retries continue from the last check.':'Your old keys stay intact. Next, choose a new passphrase and save your encrypted backup.')+'</p></div></div>'+(checking&&percent!==null?'<div class="qs-discovery-progress" role="progressbar" aria-label="Account records checked" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+percent+'"><i style="width:'+percent+'%"></i></div><p class="qs-field-hint">'+percent+'% checked</p>':'')+'<p class="qs-field-hint">No wallet approval or transaction has been requested.</p>',actionButton('qsNewPreparationCancel','Cancel preparation',false),'qs-square-shell qs-compact-shell');
+ $('#qsNewPreparationCancel').onclick=()=>{job.controller.abort();flowBusy=false;newAccountPreparation=null;closeModal();};
+}
 function openNewAccountSignup(options,detail,moveFirst){
+ clearUnsubmittedWalletOperation();
  showFlow('Choose your new protection','<p class="m-sub">Create a separate v3 account with this owner wallet. Your old account and vault stay intact.</p>'+signupProtectionCards()+'<p class="qs-field-hint">We will calculate a fresh address using the next unused factory salt. Review it before approving creation.</p>',actionButton('qsNewBack','Go back',false)+actionButton('qsNewPrepare',signupMode==='ecdsa'?'Review new account':'Save keys and review'),'qs-square-shell qs-create-square');
  $$('[data-signup-mode]',modal).forEach(button=>button.onclick=()=>{signupMode=button.dataset.signupMode;openNewAccountSignup(options,detail,moveFirst);});
  $('#qsNewBack').onclick=openNewAccountEscape;
  $('#qsNewPrepare').onclick=async()=>{
   if(flowBusy)return;try{getBridge().actions.newAccountGate(options);}catch(error){toast(liveError(error));return;}
-  flowBusy=true;beginWalletOperation('create');
+  const job={controller:new AbortController(),scope:securityScope(current())};newAccountPreparation=job;flowBusy=true;paintNewAccountPreparation(job);
   try{
-   const result=await getBridge().actions.deployAccount({...options,startNew:true,protection:signupMode,confirmCreate:prepared=>new Promise((resolve,reject)=>{
+   const result=await getBridge().actions.deployAccount({...options,startNew:true,signal:job.controller.signal,protection:signupMode,confirmCreate:prepared=>new Promise((resolve,reject)=>{
+    if(job.controller.signal.aborted||newAccountPreparation!==job){reject(Object.assign(Error('Account preparation canceled.'),{code:'NEW_ACCOUNT_CANCELED'}));return;}
     flowBusy=false;
     showFlow('Review new account','<p class="m-sub">Your old funds stay at the previous address. Only account creation will be requested in your owner wallet.</p>'+pinkWalletCard({title:'New v3 account',address:prepared.accountAddress,copyId:'qsNewCopy'})+'<code class="qs-old-account-address">'+esc(prepared.accountAddress)+'</code>'+resultSummary([['Protection',prepared.protection==='pq'?'W-OTS+':prepared.protection==='hybrid'?'Hybrid':'ECDSA'],['Factory salt',prepared.salt],['Old account',shortAddr(options.oldAccount)]],'Before signing'),actionButton('qsNewCancel','Go back',false)+actionButton('qsNewConfirm','Create new account'),'qs-square-shell qs-compact-shell');bindCopy('qsNewCopy');
     const cancel=()=>{newAccountReviewCancel=null;reject(Object.assign(Error('New account creation canceled. Your old account is unchanged.'),{code:'NEW_ACCOUNT_CANCELED'}));};
     newAccountReviewCancel=cancel;$('#qsNewCancel').onclick=cancel;const x=$('.x',modal);if(x)x.onclick=cancel;
-    $('#qsNewConfirm').onclick=()=>{try{getBridge().actions.newAccountGate(options);newAccountReviewCancel=null;flowBusy=true;resolve();}catch(error){toast(liveError(error));cancel();}};
-   }),onStage:(stage,extra)=>{if(stage==='backup')overlay.classList.remove('open');if(stage==='prepared')createPredictedAddress=extra?.accountAddress||'';if(stage==='approval'||stage==='submitted')paintCreateProgress(stage,extra?.txHash);}});
-   flowBusy=false;if(!result?.accountAddress)throw Error('No new account was created.');updateWalletOperation('success',result.txHash);
-   showFlow('Your account is ready',quantumSuccessEmblem()+resultSummary([['New v3 account',shortAddr(result.accountAddress)],['Previous account',shortAddr(options.oldAccount)],['Previous funds','Not moved']],'Confirmed')+'<p class="m-sub">Your old account is saved in Previous accounts. Its vault and backups have not been deleted.</p>',actionButton('qsNewHome','Open new account')+(getBridge().actions.oldAccountExitPath(detail)==='move'?actionButton('qsNewMoveNow','Move funds first',false):''),'qs-square-shell qs-compact-shell qs-result-square');
+    $('#qsNewConfirm').onclick=()=>{try{getBridge().actions.newAccountGate(options);newAccountReviewCancel=null;newAccountPreparation=null;flowBusy=true;beginWalletOperation('create');resolve();}catch(error){toast(liveError(error));cancel();}};
+   }),onStage:(stage,extra)=>{
+    if(job.controller.signal.aborted)return;
+    if(stage==='discovery'||stage==='keygen')paintNewAccountPreparation(job,stage,extra);
+    if(stage==='backup')overlay.classList.remove('open');
+    if(stage==='prepared')createPredictedAddress=extra?.accountAddress||'';
+    if(stage==='approval'||stage==='submitted')paintCreateProgress(stage,extra?.txHash);
+   }});
+   if(job.controller.signal.aborted)return;
+   newAccountPreparation=null;flowBusy=false;if(!result?.accountAddress)throw Error('No new account was created.');updateWalletOperation('success',result.txHash);
+   showFlow('Your account is ready',quantumSuccessEmblem()+resultSummary([['New v3 account',shortAddr(result.accountAddress)],['Previous account',shortAddr(options.oldAccount)],['Previous funds','Not moved']],'Confirmed')+'<p class="m-sub">Your old account is saved in Previous accounts. Its vault and backups have not been deleted.</p>',actionButton('qsNewHome','Open new account')+(getBridge().actions.oldAccountExitPath(detail)==='move'?actionButton('qsNewMoveNow','Review QMS transfer',false):''),'qs-square-shell qs-compact-shell qs-result-square');
    const move=async()=>{pendingOldAccountMove={from:options.oldAccount,to:result.accountAddress,owner:options.owner,chainId:options.chainId};closeModal();try{await getBridge().actions.selectPreviousAccount(options.oldAccount);go('send');}catch(error){pendingOldAccountMove=null;toast(liveError(error));}};
    $('#qsNewHome').onclick=()=>{closeModal();go('home');};if($('#qsNewMoveNow'))$('#qsNewMoveNow').onclick=move;
    if(moveFirst)await move();
-  }catch(error){flowBusy=false;updateWalletOperation('error',null,error);if(error.code==='VAULT_CANCELED'||error.code==='NEW_ACCOUNT_CANCELED'){closeModal();return;}showFlow('New account needs attention','<div class="qs-err-box" role="alert">'+esc(liveError(error))+'</div>',actionButton('qsNewBack','Go back'),'qs-square-shell qs-compact-shell');$('#qsNewBack').onclick=()=>openNewAccountSignup(options,detail,moveFirst);}
+  }catch(error){
+   if((job.controller.signal.aborted&&newAccountPreparation!==job)||(newAccountPreparation&&newAccountPreparation!==job))return;
+   newAccountPreparation=null;flowBusy=false;
+   if(error.code==='VAULT_CANCELED'||error.code==='NEW_ACCOUNT_CANCELED'){clearUnsubmittedWalletOperation();closeModal();return;}
+   if(walletOperation?.kind==='create')updateWalletOperation('error',null,error);
+   showFlow('New account needs attention','<div class="qs-err-box" role="alert">'+esc(liveError(error))+'</div>',actionButton('qsNewBack','Go back',false)+actionButton('qsNewRetry','Retry preparation'),'qs-square-shell qs-compact-shell');$('#qsNewBack').onclick=()=>openNewAccountSignup(options,detail,moveFirst);$('#qsNewRetry').onclick=()=>{openNewAccountSignup(options,detail,moveFirst);return $('#qsNewPrepare').onclick();};
+  }finally{if(newAccountPreparation===job)newAccountPreparation=null;}
  };
 }
 async function openPreviousAccounts(){
@@ -2544,9 +2571,50 @@ async function openPreviousAccounts(){
 const escapeLiveView=enhancedLiveView;
 function paintPendingOldAccountMove(){const s=current();if(pendingOldAccountMove&&(String(s?.address).toLowerCase()!==String(pendingOldAccountMove.owner).toLowerCase()||Number(s?.activeChainId)!==Number(pendingOldAccountMove.chainId))){pendingOldAccountMove=null;return;}if(pendingOldAccountMove&&s?.smartAccountAddress?.toLowerCase()===pendingOldAccountMove.from.toLowerCase()&&uiStage()==='ready'&&!s.tokenBalancesLoading){const move=pendingOldAccountMove;try{const max=getBridge().actions.maxAmount('QMS');pendingOldAccountMove=null;sendState.sym='QMS';sendState.to=move.to;sendState.amt=max;if(route!=='send')go('send');const to=$('#toInput'),amount=$('#amtInput');if(to){to.value=move.to;to.dispatchEvent(new Event('input',{bubbles:true}));}if(amount){amount.value=max;amount.dispatchEvent(new Event('input',{bubbles:true}));}toast('Review the old account QMS transfer before signing. Other tokens remain in the old account.');}catch{}}}
 enhancedLiveView=function(){escapeLiveView();paintPendingOldAccountMove();};
-window.addEventListener('qs:start-new-account',()=>{flowBusy=false;updateWalletOperation('error',null,Error('Key setup canceled before signing.'));openNewAccountEscape();});
+window.addEventListener('qs:start-new-account',()=>{flowBusy=false;clearUnsubmittedWalletOperation();openNewAccountEscape();});
 
 const newAccountCloseModal=closeModal;
 closeModal=function(){if(newAccountReviewCancel)newAccountReviewCancel();return newAccountCloseModal();};
 const previousAccountOnboarding=openOnboardingModal;
 openOnboardingModal=function(preferred){previousAccountOnboarding(preferred);const latest=getBridge()?.actions.newestRecordedAccount?.();if(latest&&latest.toLowerCase()!==String(current()?.smartAccountAddress).toLowerCase()&&$('#qsPreviousAccounts')){const button=$('#qsPreviousAccounts');button.insertAdjacentHTML('afterend','<button type="button" class="link" id="qsReturnNewAccount">Return to new account</button>');$('#qsReturnNewAccount').onclick=()=>flowAction($('#qsReturnNewAccount'),()=>getBridge().actions.selectPreviousAccount(latest),()=>{closeModal();go('home');});}};
+
+// A returning v2 user gets guidance, never an automatic account or funds move.
+const v3NoticesShown=new Set();let v3NoticeTimer;
+function upgradeNoticeStorage(){try{return typeof sessionStorage!=='undefined'?sessionStorage:null;}catch{return null;}}
+function scheduleV3UpgradeNotice(){clearTimeout(v3NoticeTimer);v3NoticeTimer=setTimeout(showV3UpgradeNotice,100);}
+function showV3UpgradeNotice(){
+ const s=current(),scope=securityScope(s);if(flowBusy||connectIntent||connectWaiting||changingOwner||overlay.classList.contains('open')||v3NoticesShown.has(scope)||!helpers().shouldShowV3UpgradeNotice?.(s,upgradeNoticeStorage()))return false;
+ v3NoticesShown.add(scope);helpers().markV3UpgradeNoticeSeen?.(s,upgradeNoticeStorage());
+ showFlow('Your v2 account is ready','<div class="qs-upgrade-welcome">'+emojiBadge('hybrid')+'<div><b>Meet QuantumSafe v3</b><p>64 one-time keys per batch and your choice of protection from day one.</p></div></div>'+resultSummary([['Your current account',shortAddr(s.smartAccountAddress)],['Generation','v2'],['Funds','Stay in your current account']],'Ready')+'<p class="m-sub">Review the upgrade in Security. Moving to v3 creates a separate address. Your v2 account stays available, and no funds move automatically.</p>',actionButton('qsV3NoticeLater','Keep using v2',false)+actionButton('qsV3NoticeSecurity','Go to Security'),'qs-square-shell qs-compact-shell');
+ $('#qsV3NoticeLater').onclick=closeModal;$('#qsV3NoticeSecurity').onclick=()=>{closeModal();go('security');const cta=$('#qsMoveV3');cta?.focus?.({preventScroll:true});cta?.scrollIntoView?.({block:'nearest',behavior:prefersReducedMotion()?'auto':'smooth'});};return true;
+}
+const upgradeNoticeClose=closeModal;
+closeModal=function(){const closingPreparation=newAccountPreparation&&!newAccountReviewCancel&&!!$('#qsNewPreparationCancel');if(closingPreparation){newAccountPreparation.controller.abort();newAccountPreparation=null;flowBusy=false;}const result=upgradeNoticeClose();scheduleV3UpgradeNotice();return result;};
+scheduleV3UpgradeNotice();
+
+// A scoped inline discovery surface. Timers change copy only; progress is real.
+let discoveryUiScope='',discoveryUiStarted=0,discoveryUiTimers=[],discoveryFoundScope='',discoverySetupIntent='';
+function discoverySkeleton(){return '<div class="qs-discovery-skeleton" aria-hidden="true"><div class="qs-skeleton-balance"><i></i><b></b><i></i></div><div class="qs-skeleton-assets">'+Array.from({length:3},()=>'<div><i></i><span><b></b><em></em></span><strong></strong></div>').join('')+'</div></div>';}
+function paintDiscoveryCard(){
+ const s=current(),view=$('#view');if(!view)return;if(!s?.ready||!s.isConnected||!s.isCorrectChain){$('#qsAccountDiscovery')?.remove();$('#qsAccountSync')?.remove();view.classList.remove('qs-is-discovering');view.classList.remove('qs-balances-pending');discoveryUiTimers.forEach(clearTimeout);discoveryUiScope='';return;}
+ const scope=String(s.address).toLowerCase()+':'+s.activeChainId,found=!!(s.isAccountDeployed&&s.smartAccountAddress);
+ if(scope!==discoveryUiScope){discoveryUiTimers.forEach(clearTimeout);discoveryUiScope=scope;discoveryUiStarted=Date.now();discoverySetupIntent='';discoveryUiTimers=[400,6000,15000].map(ms=>setTimeout(()=>{if(discoveryUiScope===scope)paintDiscoveryCard();},ms));}
+ if(found){
+  if(s.tokenBalancesLoading&&!s.balancesFromCache)view.classList.add('qs-balances-pending');else view.classList.remove('qs-balances-pending');
+  const old=$('#qsAccountDiscovery');if(old){old.remove();view.classList.remove('qs-is-discovering');if(!prefersReducedMotion())view.animate?.([{opacity:.65},{opacity:1}],{duration:220});}
+  if(discoveryFoundScope!==scope){discoveryFoundScope=scope;if(!s.accountVerificationPending)toast('Account found \u00b7 '+(s.protocolVersion?'v'+s.protocolVersion+' ':'')+(s.validatorLoading?'':(s.validatorLabel||''))+' \u00b7 '+shortAddr(s.smartAccountAddress));}
+  let dot=$('#qsAccountSync');if((s.accountVerificationPending||s.balancesFromCache)&&!dot){const header=$('.topbar')||$('.top');if(header)header.insertAdjacentHTML('beforeend','<span id="qsAccountSync" class="qs-account-sync"><i></i>Syncing...</span>');}else if(!s.accountVerificationPending&&!s.balancesFromCache&&dot)dot.remove();
+  return;
+ }
+ if(discoverySetupIntent===securityScope(s)){$('#qsAccountDiscovery')?.remove();view.classList.remove('qs-is-discovering');return;}
+ const elapsed=Date.now()-discoveryUiStarted,failed=!!(s.accountLookupError||s.accountLookupNotFound||elapsed>=15000),slow=elapsed>=6000||s.accountLookupSlow;
+ view.classList.add('qs-is-discovering');let host=$('#qsAccountDiscovery');if(!host){view.insertAdjacentHTML('afterbegin','<section id="qsAccountDiscovery" class="qs-account-discovery" aria-live="polite"></section>');host=$('#qsAccountDiscovery');}
+ if(elapsed<400&&!failed){host.innerHTML=discoverySkeleton();return;}
+ const title=failed?"We couldn't find an account for this wallet":'Finding your account';
+ const subtitle=failed?(s.accountLookupNotFound?'No matching account was found. Check your owner wallet or restore a backup.':'QMS Testnet could not finish the lookup. Your funds and keys are unchanged.'):slow?'Still checking QMS Testnet. The network is a bit slow.':'Looking up '+shortAddr(s.address)+' on QMS Testnet';
+ host.innerHTML='<div class="qs-discovery-card"><span class="qs-discovery-icon '+(failed?'is-still':'')+'" aria-hidden="true">'+(failed?'&#128269;':'&#128269;')+'</span><div class="qs-discovery-copy"><h2>'+title+'</h2><p>'+esc(subtitle)+'</p></div>'+(!failed&&slow?'<button type="button" class="link" id="qsDiscoveryRetry">Retry</button>':'')+(!failed?'<ol class="qs-discovery-steps"><li class="is-done"><i>&#10003;</i><span>Wallet connected</span></li><li class="is-active"><i>2</i><span>Checking accounts</span></li><li><i>3</i><span>Loading balances</span></li></ol>':'<div class="qs-discovery-actions">'+actionButton('qsDiscoveryRetry','Retry')+actionButton('qsDiscoveryBackup','I have a backup',false)+actionButton('qsDiscoveryCreate','Create a new account',false)+'</div>')+'</div>'+(!failed?discoverySkeleton():'');
+ const retry=$('#qsDiscoveryRetry');if(retry)retry.onclick=()=>{discoveryUiScope='';retryAccountLookup(retry);paintDiscoveryCard();};
+ const backup=$('#qsDiscoveryBackup');if(backup)backup.onclick=()=>flowAction(backup,()=>getBridge().actions.restoreBackup(),()=>{toast('Backup restored. Checking the account recorded in your backup.');getBridge().actions.retryAccountLookup();});
+ const create=$('#qsDiscoveryCreate');if(create)create.onclick=()=>{discoverySetupIntent=securityScope(current());getBridge().actions.beginAccountSetup();openOnboardingModal('create');};
+}
+const discoveryLiveView=enhancedLiveView;enhancedLiveView=function(){discoveryLiveView();paintDiscoveryCard();};

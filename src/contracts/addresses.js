@@ -36,6 +36,7 @@ export const CHAINS_CONFIG = {
       hybridValidator: '0x35b2ff179177934c2734b5e2f42f0238d0260044',
       basicPaymaster: '0x4a24c2f1e1bda0f767898749747bdd0c82f15413',
       accountFactory: '0x0f3df29caa2ceb10f3c5e078962339b0c053ec17',
+      factoryDeployBlock: 247162,
       sampleAccount: null,
     },
   },
@@ -216,7 +217,7 @@ export const RETIRED_QMS_V1_CONTRACTS = {
 };
 
 export const QMS_V2_CONTRACTS = {
-  id: 'qms-v2', name: 'QuantumSafe v2', protocolVersion: 2, operational: true,
+  id: 'qms-v2', name: 'QuantumSafe v2', protocolVersion: 2, operational: true, factoryDeployBlock: 182588,
 
       entryPoint: '0x03afbAee23525d3eC11790912ef3C05f41DB7fae',
       senderCreator: '0xA41aBE550085d5fA6FC45786F5151B4733bD6e27',

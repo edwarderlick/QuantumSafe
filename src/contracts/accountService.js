@@ -1,3 +1,4 @@
+import {discoverAccountFast,ownerIndexedAccounts,scanFactoryAccountsFast} from '../utils/fastAccountDiscovery.js';
 import {createdAccountFromReceipt,discoverFactoryAccounts,discoverFactoryAccountRecords} from '../utils/accountDiscovery.js';
 import {scheduledHttp} from '../utils/rpcReads.js';
 import { accountSigningHash, supportsAccountMessages, signupProtection, protocolParameters } from '../utils/v3Protocol.js';
@@ -493,8 +494,18 @@ function humanizeHandleOpsError(err) {
 }
 
 const factoryDiscoveryCache=createReadCache(15000);
-export async function discoverOwnerAccounts(ownerAddress,chainId=DEFAULT_CHAIN_ID){const {addrs,cfg}=chainCtx(chainId);return factoryDiscoveryCache(String(chainId)+':'+ownerAddress.toLowerCase(),()=>discoverFactoryAccounts({client:getPublicClient(chainId),factory:addrs.accountFactory,owner:ownerAddress,fromBlock:BigInt(cfg.hashBasedValidatorDeployBlock||0)}));}
-export async function discoverOwnerAccountRecords(ownerAddress,chainId=DEFAULT_CHAIN_ID){const {addrs,cfg}=chainCtx(chainId);return discoverFactoryAccountRecords({client:getPublicClient(chainId),factory:addrs.accountFactory,owner:ownerAddress,fromBlock:BigInt(cfg.hashBasedValidatorDeployBlock||0)});}
+export async function discoverOwnerAccounts(ownerAddress,chainId=DEFAULT_CHAIN_ID){const {addrs,cfg}=chainCtx(chainId);return factoryDiscoveryCache(String(chainId)+':'+ownerAddress.toLowerCase(),()=>discoverFactoryAccounts({client:getPublicClient(chainId),factory:addrs.accountFactory,owner:ownerAddress,chainId,fromBlock:BigInt(cfg.hashBasedValidatorDeployBlock||0)}));}
+export async function discoverOwnerAccountRecords(ownerAddress,chainId=DEFAULT_CHAIN_ID,options={}){const {addrs,cfg}=chainCtx(chainId);return discoverFactoryAccountRecords({client:getPublicClient(chainId),factory:addrs.accountFactory,owner:ownerAddress,chainId,fromBlock:BigInt(cfg.hashBasedValidatorDeployBlock||0),...options});}
+export async function discoverStartupAccount({ownerAddress,chainId=DEFAULT_CHAIN_ID,storedAddress,salt=0n,storage=typeof localStorage!=='undefined'?localStorage:null,signal,onStep,timeoutMs=15000}){
+ const client=getPublicClient(chainId),cfg=getChainConfig(chainId),suites=[{...getContractAddresses(chainId),protocolVersion:Number(chainId)===19480?3:1},...getPreviousGenerations(chainId).filter(g=>g.operational)];
+ const verify=async row=>{if(signal?.aborted)return null;if(!await checkIsAccountDeployed(row.address,chainId))return null;const entryPoint=await getAccountEntryPoint(row.address,chainId),suite=generationForEntryPoint(chainId,entryPoint);if(!suite?.operational)return null;return {...row,address:checksumAddress(row.address),entryPoint,suite,deployed:true};};
+ return discoverAccountFast({owner:ownerAddress,chainId,storage,storedAddress,signal,onStep,timeoutMs,verify,
+  predict:async()=>{const results=await Promise.all(suites.flatMap(suite=>[...new Set([String(salt),'0'])].map(async salt=>({address:await client.readContract({address:suite.accountFactory,abi:QuantumSafeAccountFactoryABI,functionName:'getAddress',args:[suite.ecdsaValidator,encodeAbiParameters([{type:'address'}],[ownerAddress]),BigInt(salt)]}),salt,validator:suite.ecdsaValidator,suite}))));return results;},
+  indexed:signal=>Number(chainId)===19480?ownerIndexedAccounts({owner:ownerAddress,chainId,suites,client,abi:QuantumSafeAccountFactoryABI,explorer:cfg.explorerUrl,signal}):null,
+  scan:signal=>scanFactoryAccountsFast({client,suites,owner:ownerAddress,signal,verify,onStep})
+ });
+}
+
 function checksumAddress(value) {
   if (!value || !isAddress(value, { strict: false })) return null;
   try {
@@ -527,7 +538,7 @@ export async function resolveSmartAccount({ ownerAddress, storedAddress, salt = 
   }
 
   if(Number(chainId)===19480&&ownerAddress){
-    const accounts=await factoryDiscoveryCache(String(chainId)+':'+ownerAddress.toLowerCase(),()=>discoverFactoryAccounts({client:getPublicClient(chainId),factory:addrs.accountFactory,owner:ownerAddress,fromBlock:BigInt(CHAINS_CONFIG[chainId]?.hashBasedValidatorDeployBlock||0)}));
+    const accounts=await factoryDiscoveryCache(String(chainId)+':'+ownerAddress.toLowerCase(),()=>discoverFactoryAccounts({client:getPublicClient(chainId),factory:addrs.accountFactory,owner:ownerAddress,chainId,fromBlock:BigInt(CHAINS_CONFIG[chainId]?.hashBasedValidatorDeployBlock||0)}));
     for(const account of accounts)if(await checkIsAccountDeployed(account,chainId)&&accountUsesEntryPoint(await getAccountEntryPoint(account,chainId),addrs.entryPoint))return {address:account,deployed:true,source:'factory-log'};
   }
   if (ecdsaPredicted && (await checkIsAccountDeployed(ecdsaPredicted, chainId))) {
