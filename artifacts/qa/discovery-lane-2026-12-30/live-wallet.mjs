@@ -94,8 +94,12 @@ async function snapshot(session){
     loading:!!s.isAccountStateLoading,
     step:s.accountDiscoveryStep||'',
     discoveryText:discovery?discovery.innerText.replace(/\\s+/g,' ').trim():'',
+    stillChecking:/Still checking QMS Testnet history/i.test(discovery?discovery.innerText:''),
+    noAccount:/No account yet/i.test(discovery?discovery.innerText:''),
+    createWarn:/Creating now may make a second account/i.test(discovery?discovery.innerText:''),
+    progress:discovery?.querySelector('.qs-discovery-progress')?discovery.querySelector('.qs-discovery-progress').getAttribute('aria-valuenow'):'',
     toast,
-    stage:document.body?.innerText?.includes('No account yet')?'no-account':s.isAccountDeployed?'found':''
+    stage:s.isAccountDeployed?'found':/No account yet/i.test(discovery?discovery.innerText:'')?'no-account':/Still checking QMS Testnet history/i.test(discovery?discovery.innerText:'')?'still-checking':''
   };
  })()`);
 }
@@ -154,7 +158,7 @@ async function waitUntil(session,fn,timeoutMs){
  }
  return snapshot(session);
 }
-async function connectAndWatch(session,{timeoutMs=20000}={}){
+async function connectAndWatch(session,{timeoutMs=20000,onTick}={}){
  const startWait=Date.now();
  await waitUntil(session,s=>s.ready,8000);
  for(let i=0;i<8;i++){
@@ -163,30 +167,42 @@ async function connectAndWatch(session,{timeoutMs=20000}={}){
   await clickConnect(session);
   await new Promise(r=>setTimeout(r,400));
  }
- const connected=await waitUntil(session,s=>s.connected&&s.chain,8000);
+ await waitUntil(session,s=>s.connected&&s.chain,8000);
  const t0=performance.now();
- const early=await waitUntil(session,s=>s.deployed||s.notFound||(s.error&&!s.loading)||(s.discoveryText||'').includes('No account yet')||(s.discoveryText||'').includes('could not finish'),Math.min(timeoutMs,5000));
- const earlyMs=Math.round(performance.now()-t0);
- if(early.deployed||((early.discoveryText||'').includes('could not finish')&&!early.notFound))return {ms:earlyMs,earlyMs,connectMs:Date.now()-startWait,...early};
- const later=await waitUntil(session,s=>s.deployed||((s.error||'').length>0&&!s.notFound&&!s.loading),Math.max(8000,timeoutMs-5000));
- const ms=Math.round(performance.now()-t0);
- return {ms,earlyMs,connectMs:Date.now()-startWait,...later,earlyText:early.discoveryText,earlyNotFound:early.notFound};
+ let stillMs=null,noAccountMs=null,foundMs=null,last=null,earlyNotFound=false;
+ while(performance.now()-t0<timeoutMs){
+  last=await snapshot(session);
+  const elapsed=Math.round(performance.now()-t0);
+  if(stillMs==null&&last.stillChecking)stillMs=elapsed;
+  if(noAccountMs==null&&(last.noAccount||(last.notFound&&!last.loading)))noAccountMs=elapsed;
+  if(foundMs==null&&last.deployed)foundMs=elapsed;
+  if(!earlyNotFound&&elapsed<=4500&&(last.noAccount||last.notFound)&&!last.deployed)earlyNotFound=true;
+  onTick?.(last,{elapsed,stillMs,noAccountMs,foundMs});
+  if(last.deployed||noAccountMs!=null)break;
+  if(last.error&&!last.loading&&!last.notFound&&!last.stillChecking)break;
+  await new Promise(r=>setTimeout(r,150));
+ }
+ const ms=foundMs??noAccountMs??Math.round(performance.now()-t0);
+ return {ms,foundMs,stillMs,noAccountMs,earlyMs:stillMs??foundMs??ms,connectMs:Date.now()-startWait,earlyNotFound,...last};
 }
 function classify(snap){
  if(snap.deployed)return 'found';
- if((snap.discoveryText||'').includes('could not finish')||(snap.error&&!snap.notFound&&!snap.deployed&&!snap.loading))return 'rpc-failed';
- if(snap.notFound||(snap.discoveryText||'').includes('No account yet'))return 'no-account';
+ if((snap.discoveryText||'').includes('could not finish')||(snap.error&&!snap.notFound&&!snap.deployed&&!snap.loading&&!snap.stillChecking))return 'rpc-failed';
+ if(snap.noAccount||(snap.notFound&&!snap.loading))return 'no-account';
+ if(snap.stillChecking)return 'still-checking';
  if(snap.loading)return 'loading';
  return 'unknown';
 }
 
-const cases=[
+const allCases=[
  {id:'ecdsa',label:'v3 ECDSA',owner:'0x8c5b5b00c09ebe8006e2474aacdb37aafdf92874'},
  {id:'hybrid',label:'v3 Hybrid',owner:'0xcA096780936f642089a02365Cd56DB3CFe541D62',account:'0xd1aec86851c774f7f82216a287c93d4fec77fa22'},
  {id:'wots',label:'v3 W-OTS+',owner:'0xA21c861D2669ce499534e3Da31C10417bd5ABbC1'},
  {id:'v2',label:'v2',owner:'0x74229fc41281344A1e200603B9f5788a9671e8c3'},
  {id:'empty',label:'no-account',owner:'0x00000000000000000000000000000000000000A1'}
 ];
+const only=(process.env.QS_LIVE_IDS||'').split(',').map(s=>s.trim()).filter(Boolean);
+const cases=only.length?allCases.filter(row=>only.includes(row.id)):allCases;
 
 const results=[];
 async function runCase(row,mode,run,opts={}){
@@ -195,9 +211,9 @@ async function runCase(row,mode,run,opts={}){
  try{
   const first=await connectAndWatch(session,{timeoutMs:opts.timeoutMs||18000});
   const kind=classify(first);
-  const rec={mode,run,label:row.label,id:row.id,owner:row.owner,ms:first.ms,earlyMs:first.earlyMs,kind,source:first.step,account:first.account,protocol:first.protocol,validator:first.validator,notFound:first.notFound,earlyNotFound:first.earlyNotFound,error:first.error,discoveryText:first.discoveryText,earlyText:first.earlyText,toast:first.toast};
+  const rec={mode,run,label:row.label,id:row.id,owner:row.owner,ms:first.ms,foundMs:first.foundMs,stillMs:first.stillMs,noAccountMs:first.noAccountMs,kind,source:first.step,account:first.account,protocol:first.protocol,validator:first.validator,notFound:first.notFound,earlyNotFound:first.earlyNotFound,error:first.error,discoveryText:first.discoveryText,toast:first.toast,progress:first.progress};
   results.push(rec);
-  console.log([mode,run,row.label,first.ms+'ms',kind,first.account||'',first.protocol||'',(first.discoveryText||'').slice(0,80)].join('\t'));
+  console.log([mode,run,row.label,'found='+(first.foundMs??'-'),'still='+(first.stillMs??'-'),'none='+(first.noAccountMs??'-'),kind,first.account||'',(first.discoveryText||'').slice(0,90)].join('\t'));
   if(opts.shot){
    try{await screenshot(session,path.join(dir,opts.shot+'.png'));}catch(error){console.log('shot skipped',opts.shot,error.message);}
    if(opts.mobileShot){
@@ -235,14 +251,55 @@ const hybridOwner=cases.find(c=>c.id==='hybrid').owner;
 console.log('hybrid owner',hybridOwner);
 
 await mkdir(dir,{recursive:true});
-for(const mode of ['qmsscan','blocked']){
+const modes=(process.env.QS_LIVE_MODES||'qmsscan,blocked').split(',').map(s=>s.trim()).filter(Boolean);
+const skipShots=process.env.QS_LIVE_SKIP_SHOTS==='1';
+for(const mode of modes){
  for(const row of cases){
   for(const run of [1,2]){
-   const shot=run===1&&mode==='qmsscan'?row.id+'-desktop':null;
+   const shot=!skipShots&&run===1&&mode==='qmsscan'?row.id+'-desktop':null;
    const mobileShot=shot?row.id+'-390':null;
-   try{await runCase(row,mode,run,{shot,mobileShot,returnVisit:row.id==='ecdsa'&&run===1,returnShot:row.id==='ecdsa'&&run===1&&mode==='qmsscan'?'return-desktop':null,timeoutMs:row.id==='empty'?9000:28000});}catch(error){console.log([mode,run,row.label,'FAIL',error.message].join('\t'));results.push({mode,run,label:row.label,id:row.id,owner:row.owner,ms:null,kind:'fail',error:error.message});}
+   try{await runCase(row,mode,run,{shot,mobileShot,returnVisit:row.id==='ecdsa'&&run===1,returnShot:row.id==='ecdsa'&&run===1&&mode==='qmsscan'?'return-desktop':null,timeoutMs:row.id==='empty'?120000:40000});}catch(error){console.log([mode,run,row.label,'FAIL',error.message].join('\t'));results.push({mode,run,label:row.label,id:row.id,owner:row.owner,ms:null,kind:'fail',error:error.message});}
   }
  }
 }
+const shotDir=path.resolve(dir,'..');
+await mkdir(shotDir,{recursive:true});
+async function captureEmptyStates(){
+ const {child,ws,session}=await launch({owner:cases.find(c=>c.id==='empty').owner,blocked:true,width:1280,height:800});
+ try{
+  await waitUntil(session,s=>s.ready,8000);
+  for(let i=0;i<8;i++){const snap=await snapshot(session);if(snap.connected&&snap.chain)break;await clickConnect(session);await new Promise(r=>setTimeout(r,400));}
+  await waitUntil(session,s=>s.connected&&s.chain,8000);
+  const still=await waitUntil(session,s=>s.stillChecking||s.deployed||s.noAccount,12000);
+  if(still.stillChecking){
+   await screenshot(session,path.join(shotDir,'still-checking-desktop.png'));
+   await session.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true});
+   await new Promise(r=>setTimeout(r,400));
+   await screenshot(session,path.join(shotDir,'still-checking-390.png'));
+   await session.send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+   await new Promise(r=>setTimeout(r,300));
+   await session.evaluate(`document.querySelector('#qsDiscoveryCreate')?.click()`);
+   await new Promise(r=>setTimeout(r,400));
+   const warn=await snapshot(session);
+   if(warn.createWarn||(warn.discoveryText||'').includes('second account')){
+    await screenshot(session,path.join(shotDir,'create-anyway-desktop.png'));
+    await session.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true});
+    await new Promise(r=>setTimeout(r,400));
+    await screenshot(session,path.join(shotDir,'create-anyway-390.png'));
+    await session.send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+    await session.evaluate(`document.querySelector('#qsDiscoveryCreateCancel')?.click()`);
+   }
+  }
+  const done=await waitUntil(session,s=>s.noAccount||s.deployed,120000);
+  if(done.noAccount){
+   await screenshot(session,path.join(shotDir,'no-account-desktop.png'));
+   await session.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true});
+   await new Promise(r=>setTimeout(r,400));
+   await screenshot(session,path.join(shotDir,'no-account-390.png'));
+  }
+  console.log('empty-shots',JSON.stringify({still:still.stillChecking,progress:still.progress,warn:true,noAccount:done.noAccount,text:done.discoveryText}));
+ }finally{try{ws.close();}catch{}try{child.kill();}catch{}}
+}
+if(!skipShots&&cases.some(row=>row.id==='empty')){try{await captureEmptyStates();}catch(error){console.log('empty-shots FAIL',error.message);}}
 await writeFile(path.join(dir,'timings.json'),JSON.stringify({hybridOwner,results,at:new Date().toISOString()},null,2));
 console.log(JSON.stringify({hybridOwner,results},null,2));

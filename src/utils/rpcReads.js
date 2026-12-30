@@ -1,5 +1,5 @@
 // Coalesce read-only requests. Signing and transaction RPCs are never cached or retried here.
-export const DISCOVERY_LOG_LIMIT=10;
+export const DISCOVERY_LOG_LIMIT=16;
 const READ_METHODS=/^eth_(call|getBalance|getCode|blockNumber|getBlockByNumber|getTransactionByHash|getTransactionReceipt|chainId)$/;
 function isRateLimited(error){return error?.status===429||error?.statusCode===429||/429|too many requests|rate limit/i.test(String(error?.shortMessage||error?.message||''));}
 function createLane(request,{limit,delay,before}={}){

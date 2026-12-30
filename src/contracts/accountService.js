@@ -502,7 +502,7 @@ export async function discoverStartupAccount({ownerAddress,chainId=DEFAULT_CHAIN
  return discoverAccountFast({owner:ownerAddress,chainId,storage,storedAddress,signal,onStep,timeoutMs,verify,
   predict:async()=>{const results=await Promise.all(suites.flatMap(suite=>[...new Set([String(salt),'0'])].map(async salt=>({address:await client.readContract({address:suite.accountFactory,abi:QuantumSafeAccountFactoryABI,functionName:'getAddress',args:[suite.ecdsaValidator,encodeAbiParameters([{type:'address'}],[ownerAddress]),BigInt(salt)]}),salt,validator:suite.ecdsaValidator,suite}))));return results;},
   indexed:signal=>Number(chainId)===19480?ownerIndexedAccounts({owner:ownerAddress,chainId,suites,client,abi:QuantumSafeAccountFactoryABI,explorer:cfg.explorerUrl,signal}):null,
-  scan:signal=>scanFactoryAccountsFast({client,suites,owner:ownerAddress,chainId,storage,signal,verify,onStep})
+  scan:(signal,opts)=>scanFactoryAccountsFast({client,suites:opts?.v3Only?suites.filter(suite=>Number(suite.protocolVersion)>=3):suites,owner:ownerAddress,chainId,storage,signal,verify,onStep})
  });
 }
 

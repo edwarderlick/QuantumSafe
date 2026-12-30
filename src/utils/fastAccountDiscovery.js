@@ -1,11 +1,18 @@
 import {isAddress,decodeFunctionData,encodeAbiParameters,parseAbiItem} from 'viem';
 import {readDeployedAccount,writeDeployedAccount,accountDiscoveryKey,factoryTransactionOwner} from './accountDiscovery.js';
 export const DISCOVERY_SLOW_MS=6000,DISCOVERY_TIMEOUT_MS=15000,DISCOVERY_EARLY_MS=4000;
+export function scanProgressPercent(progress){
+ const total=Number(progress?.total||0),done=Number(progress?.done||0);
+ if(!total||total<0)return null;
+ return Math.max(0,Math.min(99,Math.round(100*Math.max(0,done)/total)));
+}
 export function discoveryView(state={},elapsed=0){
  if(state.isAccountDeployed&&state.smartAccountAddress)return {kind:'found',syncing:!!state.accountVerificationPending};
  if(state.accountLookupError&&!state.accountLookupNotFound)return {kind:'failed',title:"We couldn't find an account for this wallet",reason:'QMS Testnet could not finish the lookup. Your funds and keys are unchanged.'};
- if(state.accountLookupNotFound||elapsed>=DISCOVERY_EARLY_MS)return {kind:'failed',title:"We couldn't find an account for this wallet",reason:'No account yet. Check your owner wallet, restore a backup, or create a new account.'};
- return {kind:elapsed<400?'hidden':elapsed>=DISCOVERY_SLOW_MS||state.accountLookupSlow||(elapsed>=DISCOVERY_TIMEOUT_MS&&state.isAccountStateLoading)?'slow':'checking',title:'Finding your account'};
+ if(state.accountLookupNotFound&&!state.isAccountStateLoading)return {kind:'failed',title:"We couldn't find an account for this wallet",reason:'No account yet. Check your owner wallet, restore a backup, or create a new account.'};
+ const percent=scanProgressPercent(state.accountScanProgress);
+ if(elapsed>=DISCOVERY_EARLY_MS)return {kind:'still',title:'Still checking QMS Testnet history...',reason:percent==null?'Still checking QMS Testnet history...':'Still checking QMS Testnet history... '+percent+'%',percent};
+ return {kind:elapsed<400?'hidden':elapsed>=DISCOVERY_SLOW_MS||state.accountLookupSlow?'slow':'checking',title:'Finding your account'};
 }
 export async function withDiscoveryDeadline(work,{signal,timeoutMs=0}={}){
  const controller=new AbortController();let timer;const abort=()=>controller.abort(signal?.reason);signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
@@ -31,21 +38,23 @@ export async function discoverAccountFast({owner,chainId,storage,predict,indexed
  if(!isAddress(owner,{strict:false}))throw Error('Connect an owner wallet first.');
  return withDiscoveryDeadline(async signal=>{
   onStep?.('connected');const known=storedAddress||cachedDiscovery(owner,chainId,storage)?.address;
-  if(known){const found=await verify({address:known},signal);if(found){onStep?.('found');return {...found,source:'cache',previous:found.previous||[]};}writeDeployedAccount(owner,chainId,'',storage);}
+  if(known){const found=await verify({address:known},signal);if(found){const result={...found,source:'cache',previous:found.previous||[]};onStep?.('found',result);return result;}writeDeployedAccount(owner,chainId,'',storage);}
   const indexController=new AbortController();
   const stopIndex=()=>indexController.abort();
   signal.addEventListener('abort',stopIndex,{once:true});
   const indexPromise=Promise.resolve().then(()=>indexed?.(indexController.signal)).catch(error=>{onStep?.('index-unavailable',{reason:error.name+': '+error.message});return null;});
   let earlyTimer;const stopEarly=()=>clearTimeout(earlyTimer);
-  if(earlyMs>0)earlyTimer=setTimeout(()=>onStep?.('early-not-found'),earlyMs);
-  const accept=(hit,others,source)=>{stopEarly();stopIndex();writeDeployedAccount(owner,chainId,hit.address,storage);onStep?.('found');return finishDiscovery(hit,others,source);};
+  if(earlyMs>0)earlyTimer=setTimeout(()=>onStep?.('still-checking'),earlyMs);
+  const accept=(hit,others,source)=>{stopEarly();stopIndex();const result=finishDiscovery(hit,others,source);writeDeployedAccount(owner,chainId,result.address,storage);onStep?.('found',result);return result;};
+  const publish=(hit,others,source)=>{stopEarly();const result=finishDiscovery(hit,others,source);writeDeployedAccount(owner,chainId,result.address,storage);onStep?.('found',result);return result;};
   try{
    const predicted=await predict(signal);onStep?.('predictions');
    const checks=await Promise.all(predicted.map(row=>verify(row,signal)));const predictedHits=checks.filter(Boolean);
    const predictedV3=preferNewestAccount(predictedHits.filter(isV3Account));
-   // A deployed prediction is an account. Keep looking for a newer v3, but do not flash No account yet.
    if(predictedHits.length)stopEarly();
    if(predictedV3)return accept(predictedV3,predictedHits,'prediction');
+   let interim=null;
+   if(predictedHits.length)interim=publish(preferNewestAccount(predictedHits),predictedHits,'prediction');
    let indexTimer;const records=await Promise.race([indexPromise,new Promise(resolve=>{indexTimer=setTimeout(()=>resolve(null),indexTimeoutMs);})]).finally(()=>clearTimeout(indexTimer));
    if(signal.aborted)throw Error('Account lookup canceled');
    if(records!==null&&records!==undefined){
@@ -56,13 +65,15 @@ export async function discoverAccountFast({owner,chainId,storage,predict,indexed
     if(records.complete){
      stopIndex();
      if(preferred)return accept(preferred,predictedHits,indexedHits.some(row=>row.address.toLowerCase()===preferred.address.toLowerCase())?'owner-index':'prediction');
+     if(interim)return interim;
      stopEarly();onStep?.('not-found');return {address:predicted[0]?.address||'',deployed:false,source:'not-found',previous:[]};
     }
    }
    stopIndex();
-   const scanned=await scan(signal);
+   const scanned=await scan(signal,{v3Only:!!interim});
    const preferred=preferNewestAccount([scanned,...predictedHits].filter(Boolean));
    if(preferred)return accept(preferred,predictedHits,scanned&&preferred.address.toLowerCase()===scanned.address.toLowerCase()?'factory-log':'prediction');
+   if(interim)return interim;
    stopEarly();onStep?.('not-found');return {address:predicted[0]?.address||'',deployed:false,source:'not-found',previous:[]};
   }finally{stopEarly();signal.removeEventListener('abort',stopIndex);stopIndex();}
  },{signal,timeoutMs});
@@ -71,7 +82,7 @@ export async function discoverAccountFast({owner,chainId,storage,predict,indexed
 // fall back to RPC on 429 rather than retrying a throttled service during startup.
 async function explorerJson(fetcher,url,signal){
  const controller=new AbortController();const cancel=()=>controller.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();let timer;
- try{return await Promise.race([(async()=>{const response=await fetcher(url,{signal:controller.signal});if(!response.ok){const error=Error('Account index unavailable');error.status=response.status;throw error;}const data=await response.json();if(/too many requests|rate limit/i.test(String(data.message||data.error||''))){const error=Error('Account index unavailable');error.status=429;throw error;}return data;})(),new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('Account index unavailable'));},2500);})]);}finally{clearTimeout(timer);controller.abort();signal?.removeEventListener('abort',cancel);}
+ try{return await Promise.race([(async()=>{const response=await fetcher(url,{signal:controller.signal});if(!response.ok){const error=Error('Account index unavailable');error.status=response.status;throw error;}const data=await response.json();if(/too many requests|rate limit/i.test(String(data.message||data.error||''))){const error=Error('Account index unavailable');error.status=429;throw error;}return data;})(),new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();const error=Error('Account index unavailable');error.code='INDEX_TIMEOUT';reject(error);},800);})]);}finally{clearTimeout(timer);controller.abort();signal?.removeEventListener('abort',cancel);}
 }
 const indexReads=new Map();
 function isIndexRateLimited(error){return error?.status===429||error?.statusCode===429||/too many requests|rate limit/i.test(String(error?.message||''));}
@@ -87,7 +98,7 @@ export async function ownerIndexedAccounts({owner,chainId,suites,client,abi,expl
     for(const tx of matches){try{const decoded=decodeFunctionData({abi,data:tx.raw_input});if(decoded.functionName!=='createAccount')continue;const [validator,initData,salt]=decoded.args;const suite=suites.find(s=>s.accountFactory.toLowerCase()===tx.to.hash.toLowerCase());if(factoryTransactionOwner({to:tx.to.hash,input:tx.raw_input,from:tx.from?.hash||tx.from},suite.accountFactory,suite.hashBasedValidator).toLowerCase()!==owner.toLowerCase())continue;const address=await client.readContract({address:suite.accountFactory,abi,functionName:'getAddress',args:[validator,initData,salt]});rows.push({address,salt:String(salt),validator,suite,creationHash:tx.hash,blockNumber:tx.block_number});}catch(error){if(signal?.aborted)throw error;}}
     if(rows.length)break;if(!data.next_page_params){complete=true;break;}params=new URLSearchParams({...data.next_page_params,filter:'from'}).toString();
    }
-  }catch(error){if(signal?.aborted||isIndexRateLimited(error))throw error;if(rows.length){rows.sort((a,b)=>Number(b.blockNumber)-Number(a.blockNumber));return rows;}return factoryIndexedAccounts({owner,suites,client,explorer,signal,fetcher});}
+  }catch(error){if(signal?.aborted||isIndexRateLimited(error)||error?.code==='INDEX_TIMEOUT')throw error;if(rows.length){rows.sort((a,b)=>Number(b.blockNumber)-Number(a.blockNumber));return rows;}return factoryIndexedAccounts({owner,suites,client,explorer,signal,fetcher});}
   if(!rows.length)return factoryIndexedAccounts({owner,suites,client,explorer,signal,fetcher});
   rows.sort((a,b)=>Number(b.blockNumber)-Number(a.blockNumber));rows.complete=complete;return rows;
  })();const entry={promise,signal,settled:false,until:Date.now()+15000};indexReads.set(key,entry);promise.then(()=>{entry.settled=true;},()=>{});promise.catch(()=>{if(indexReads.get(key)?.promise===promise)indexReads.delete(key);});return promise;
@@ -109,6 +120,13 @@ export function uncoveredBlockRanges(first,tip,covered){
 export function contiguousScannedTo(first,covered){
  const start=BigInt(first);const hit=mergeBlockRanges(covered).find(r=>r.from<=start&&r.to>=start);
  return hit?hit.to:start-1n;
+}
+export function countScanChunks(first,tip,covered=[]){
+ let n=0;for(const h of uncoveredBlockRanges(first,tip,covered)){if(h.high<h.low)continue;n+=Number((h.high-h.low)/100n+1n);}
+ return n;
+}
+export function discoverySuiteGroups(suites=[]){
+ return {v3:suites.filter(suite=>isV3Account(suite)),legacy:suites.filter(suite=>!isV3Account(suite))};
 }
 export function readScanProgress(owner,chainId,factory,storage,first){
  try{const row=JSON.parse(storage?.getItem(scanProgressKey(owner,chainId,factory))||'null');if(!row||String(row.fromBlock)!==String(first)||!/^\d+$/.test(String(row.scannedTo||'')))return null;
@@ -140,16 +158,19 @@ async function rpcGetLogs(client,params,signal){
   }
  }
 }
-const SCAN_RANGES=24;
+const SCAN_RANGES=80;
 function takeScanChunks(holes,n){
  const ranges=[];
  const takeBack=()=>{const hole=holes[holes.length-1];if(!hole||hole.low>hole.high){if(hole)holes.pop();return null;}const toBlock=hole.high,fromBlock=toBlock>=hole.low+99n?toBlock-99n:hole.low;hole.high=fromBlock===0n?-1n:fromBlock-1n;if(hole.high<hole.low)holes.pop();return {fromBlock,toBlock,dir:'back'};};
  const takeFwd=()=>{const hole=holes[0];if(!hole||hole.low>hole.high){if(hole)holes.shift();return null;}const fromBlock=hole.low,toBlock=fromBlock+99n<hole.high?fromBlock+99n:hole.high;hole.low=toBlock+1n;if(hole.low>hole.high)holes.shift();return {fromBlock,toBlock,dir:'fwd'};};
- const back=takeBack();if(back)ranges.push(back);const fwd=takeFwd();if(fwd)ranges.push(fwd);
- while(ranges.length<n){const more=takeBack()||takeFwd();if(!more)break;ranges.push(more);}
+ while(ranges.length<n){
+  const backs=ranges.filter(r=>r.dir==='back').length,fwds=ranges.filter(r=>r.dir==='fwd').length;
+  const more=(fwds<=backs*2?takeFwd():takeBack())||takeBack()||takeFwd();
+  if(!more)break;ranges.push(more);
+ }
  return ranges;
 }
-async function scanOneFactory({client,suite,owner,signal,verify,fromBlocks,onStep,storage,scope,tip}){
+async function scanOneFactory({client,suite,owner,signal,verify,fromBlocks,onStep,storage,scope,tip,onChunk}){
  const factory=suite.accountFactory,first=BigInt(suite.factoryDeployBlock??fromBlocks[String(factory).toLowerCase()]??0);
  const cached=readScanProgress(owner,scope,factory,storage,first);
  const covered=[];
@@ -162,21 +183,37 @@ async function scanOneFactory({client,suite,owner,signal,verify,fromBlocks,onSte
   if(!holes.length)break;
   const ranges=takeScanChunks(holes,SCAN_RANGES);
   if(!ranges.length)break;
-  const hits=await Promise.all(ranges.map(async t=>{
-   const logs=await rpcGetLogs(client,factoryLogQuery(suite,owner,t.fromBlock,t.toBlock),signal);
-   const ordered=logs.slice().sort((a,b)=>Number(b.blockNumber)-Number(a.blockNumber)||Number(b.logIndex)-Number(a.logIndex));
-   const txs=await Promise.all(ordered.map(async log=>{if(signal?.aborted)throw Error('Account lookup canceled');return client.getTransaction({hash:log.transactionHash});}));
-   let found=null;
-   for(let i=0;i<ordered.length;i++){
-    if(signal?.aborted)throw Error('Account lookup canceled');
-    const log=ordered[i];
-    if(factoryTransactionOwner(txs[i],suite.accountFactory,suite.hashBasedValidator).toLowerCase()!==owner.toLowerCase())continue;
-    found=await verify({address:log.args.account,validator:log.args.validator,salt:String(log.args.salt),suite,blockNumber:Number(log.blockNumber),logIndex:Number(log.logIndex)},signal);
-    if(found)break;
-   }
-   if(!found){covered.push({from:t.fromBlock,to:t.toBlock});persist();}
-   return found;
-  }));
+  const wave=new AbortController();
+  const stopWave=()=>wave.abort();
+  signal.addEventListener('abort',stopWave,{once:true});
+  if(signal.aborted)wave.abort();
+  let hits=[];
+  try{
+   hits=await Promise.all(ranges.map(async t=>{
+    try{
+     if(wave.signal.aborted)return null;
+     const logs=await rpcGetLogs(client,factoryLogQuery(suite,owner,t.fromBlock,t.toBlock),wave.signal);
+     const ordered=logs.slice().sort((a,b)=>Number(b.blockNumber)-Number(a.blockNumber)||Number(b.logIndex)-Number(a.logIndex));
+     const txs=await Promise.all(ordered.map(async log=>{if(wave.signal.aborted)throw Error('Account lookup canceled');return client.getTransaction({hash:log.transactionHash});}));
+     let found=null;
+     for(let i=0;i<ordered.length;i++){
+      if(wave.signal.aborted)throw Error('Account lookup canceled');
+      const log=ordered[i];
+      if(factoryTransactionOwner(txs[i],suite.accountFactory,suite.hashBasedValidator).toLowerCase()!==owner.toLowerCase())continue;
+      found=await verify({address:log.args.account,validator:log.args.validator,salt:String(log.args.salt),suite,blockNumber:Number(log.blockNumber),logIndex:Number(log.logIndex)},signal);
+      if(found)break;
+     }
+     if(!found){covered.push({from:t.fromBlock,to:t.toBlock});persist();}
+     onChunk?.();
+     if(found)wave.abort();
+     return found;
+    }catch(error){
+     if(signal?.aborted)throw error;
+     if(wave.signal.aborted)return null;
+     throw error;
+    }
+   }));
+  }finally{signal.removeEventListener('abort',stopWave);}
   const preferred=preferNewestAccount(hits.filter(Boolean));
   if(preferred)return preferred;
   onStep?.('logs');
@@ -191,16 +228,34 @@ export async function scanFactoryAccountsFast({client,suites,owner,signal,verify
  signal?.addEventListener('abort',stop,{once:true});
  if(signal?.aborted)local.abort();
  try{
+  const {v3,legacy}=discoverySuiteGroups(suites);
+  const groups=[v3,legacy].filter(group=>group.length);
+  const factoryChunks=suite=>{
+   const factory=suite.accountFactory,first=BigInt(suite.factoryDeployBlock??fromBlocks[String(factory).toLowerCase()]??0);
+   const cached=readScanProgress(owner,scope,factory,storage,first);const covered=[];
+   if(cached&&cached.scannedTo>=first)covered.push({from:first,to:cached.scannedTo});
+   if(cached?.ranges?.length)covered.push(...cached.ranges);
+   return countScanChunks(first,tip,covered);
+  };
+  const total=groups.reduce((n,group)=>n+group.reduce((m,suite)=>m+factoryChunks(suite),0),0);
+  let done=0;
+  onStep?.('progress',{done:0,total,percent:0});
+  const markChunk=()=>{done++;onStep?.('progress',{done,total,percent:total?Math.min(99,Math.round(100*done/total)):0});};
   const hits=[];
-  await Promise.all(suites.map(async suite=>{
-   try{
-    const found=await scanOneFactory({client,suite,owner,signal:local.signal,verify,fromBlocks,onStep,storage,scope,tip});
-    if(found){hits.push({...found,suite:found.suite||suite});if(isV3Account(found)||isV3Account(suite))local.abort();}
-   }catch(error){
-    if(local.signal.aborted&&!signal?.aborted)return;
-    throw error;
-   }
-  }));
+  for(const group of groups){
+   if(local.signal.aborted&&!signal?.aborted)break;
+   await Promise.all(group.map(async suite=>{
+    try{
+     const found=await scanOneFactory({client,suite,owner,signal:local.signal,verify,fromBlocks,onStep,storage,scope,tip,onChunk:markChunk});
+     if(found){hits.push({...found,suite:found.suite||suite});if(isV3Account(found)||isV3Account(suite))local.abort();}
+    }catch(error){
+     if(local.signal.aborted&&!signal?.aborted)return;
+     throw error;
+    }
+   }));
+   const preferred=preferNewestAccount(hits);
+   if(preferred&&isV3Account(preferred))return preferred;
+  }
   return preferNewestAccount(hits);
  }finally{signal?.removeEventListener('abort',stop);}
 }

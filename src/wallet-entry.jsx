@@ -340,7 +340,7 @@ function WalletBridge() {
       isConnecting: !!w.isConnecting,
       isActionLoading: !!w.isActionLoading,
       isAccountStateLoading: !!w.isAccountStateLoading,
-      accountDiscoveryStep:w.accountDiscoveryStep,accountLookupNotFound:!!w.accountLookupNotFound,
+      accountDiscoveryStep:w.accountDiscoveryStep,accountLookupNotFound:!!w.accountLookupNotFound,accountScanProgress:w.accountScanProgress||null,
       accountLookupError: w.accountLookupError || '',
       accountLookupSlow: !!w.accountLookupSlow,
       accountVerificationPending: !!w.accountVerificationPending,

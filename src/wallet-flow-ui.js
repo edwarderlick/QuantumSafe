@@ -2593,28 +2593,36 @@ closeModal=function(){const closingPreparation=newAccountPreparation&&!newAccoun
 scheduleV3UpgradeNotice();
 
 // A scoped inline discovery surface. Timers change copy only; progress is real.
-let discoveryUiScope='',discoveryUiStarted=0,discoveryUiTimers=[],discoveryFoundScope='',discoverySetupIntent='';
+let discoveryUiScope='',discoveryUiStarted=0,discoveryUiTimers=[],discoveryFoundScope='',discoverySetupIntent='',discoveryCreateWarn='';
 function discoverySkeleton(){return '<div class="qs-discovery-skeleton" aria-hidden="true"><div class="qs-skeleton-balance"><i></i><b></b><i></i></div><div class="qs-skeleton-assets">'+Array.from({length:3},()=>'<div><i></i><span><b></b><em></em></span><strong></strong></div>').join('')+'</div></div>';}
 function paintDiscoveryCard(){
- const s=current(),view=$('#view');if(!view)return;if(!s?.ready||!s.isConnected||!s.isCorrectChain){$('#qsAccountDiscovery')?.remove();$('#qsAccountSync')?.remove();view.classList.remove('qs-is-discovering');view.classList.remove('qs-balances-pending');discoveryUiTimers.forEach(clearTimeout);discoveryUiScope='';return;}
+ const s=current(),view=$('#view');if(!view)return;if(!s?.ready||!s.isConnected||!s.isCorrectChain){$('#qsAccountDiscovery')?.remove();$('#qsAccountSync')?.remove();view.classList.remove('qs-is-discovering');view.classList.remove('qs-balances-pending');discoveryUiTimers.forEach(clearTimeout);discoveryUiScope='';discoveryCreateWarn='';return;}
  const scope=String(s.address).toLowerCase()+':'+s.activeChainId,found=!!(s.isAccountDeployed&&s.smartAccountAddress);
- if(scope!==discoveryUiScope){discoveryUiTimers.forEach(clearTimeout);discoveryUiScope=scope;discoveryUiStarted=Date.now();discoverySetupIntent='';discoveryUiTimers=[400,4000].map(ms=>setTimeout(()=>{if(discoveryUiScope===scope)paintDiscoveryCard();},ms));}
+ if(scope!==discoveryUiScope){discoveryUiTimers.forEach(clearTimeout);discoveryUiScope=scope;discoveryUiStarted=Date.now();discoverySetupIntent='';discoveryCreateWarn='';discoveryUiTimers=[400,4000].map(ms=>setTimeout(()=>{if(discoveryUiScope===scope)paintDiscoveryCard();},ms));}
  if(found){
   if(s.tokenBalancesLoading&&!s.balancesFromCache)view.classList.add('qs-balances-pending');else view.classList.remove('qs-balances-pending');
   const old=$('#qsAccountDiscovery');if(old){old.remove();view.classList.remove('qs-is-discovering');if(!prefersReducedMotion())view.animate?.([{opacity:.65},{opacity:1}],{duration:220});}
-  const foundToast=helpers().accountFoundToast?.(s);if(discoveryFoundScope!==scope&&foundToast){discoveryFoundScope=scope;toast(foundToast);}
+  const foundToast=helpers().accountFoundToast?.(s),toastKey=scope+':'+String(s.smartAccountAddress||'').toLowerCase();
+  if(discoveryFoundScope!==toastKey&&foundToast){discoveryFoundScope=toastKey;toast(foundToast);}
   let dot=$('#qsAccountSync');if((s.accountVerificationPending||s.balancesFromCache)&&!dot){const header=$('.topbar')||$('.top');if(header)header.insertAdjacentHTML('beforeend','<span id="qsAccountSync" class="qs-account-sync"><i></i>Syncing...</span>');}else if(!s.accountVerificationPending&&!s.balancesFromCache&&dot)dot.remove();
   return;
  }
  if(discoverySetupIntent===securityScope(s)){$('#qsAccountDiscovery')?.remove();view.classList.remove('qs-is-discovering');return;}
- const elapsed=Date.now()-discoveryUiStarted,rpcFailed=!!(s.accountLookupError&&!s.accountLookupNotFound),notFound=!!s.accountLookupNotFound,failed=notFound||rpcFailed,slow=elapsed>=6000||s.accountLookupSlow||(elapsed>=15000&&s.isAccountStateLoading);
+ const elapsed=Date.now()-discoveryUiStarted,rpcFailed=!!(s.accountLookupError&&!s.accountLookupNotFound),notFound=!!s.accountLookupNotFound&&!s.isAccountStateLoading,still=elapsed>=4000&&!notFound&&!rpcFailed,failed=notFound||rpcFailed,slow=elapsed>=6000||s.accountLookupSlow;
+ const progress=s.accountScanProgress,total=Number(progress?.total||0),done=Number(progress?.done||0),percent=total>0?Math.max(0,Math.min(99,Math.round(100*Math.max(0,done)/total))):null;
  view.classList.add('qs-is-discovering');let host=$('#qsAccountDiscovery');if(!host){view.insertAdjacentHTML('afterbegin','<section id="qsAccountDiscovery" class="qs-account-discovery" aria-live="polite"></section>');host=$('#qsAccountDiscovery');}
- if(elapsed<400&&!failed){host.innerHTML=discoverySkeleton();return;}
- const title=failed?"We couldn't find an account for this wallet":'Finding your account';
- const subtitle=failed?(notFound?'No account yet. Check your owner wallet, restore a backup, or create a new account.':'QMS Testnet could not finish the lookup. Your funds and keys are unchanged.'):slow?'Still checking QMS Testnet. The network is a bit slow.':'Looking up '+shortAddr(s.address)+' on QMS Testnet';
- host.innerHTML='<div class="qs-discovery-card"><span class="qs-discovery-icon '+(failed?'is-still':'')+'" aria-hidden="true">'+(failed?'&#128269;':'&#128269;')+'</span><div class="qs-discovery-copy"><h2>'+title+'</h2><p>'+esc(subtitle)+'</p></div>'+(!failed&&slow?'<button type="button" class="link" id="qsDiscoveryRetry">Retry</button>':'')+(!failed?'<ol class="qs-discovery-steps"><li class="is-done"><i>&#10003;</i><span>Wallet connected</span></li><li class="is-active"><i>2</i><span>Checking accounts</span></li><li><i>3</i><span>Loading balances</span></li></ol>':'<div class="qs-discovery-actions">'+actionButton('qsDiscoveryRetry','Retry')+actionButton('qsDiscoveryBackup','I have a backup',false)+actionButton('qsDiscoveryCreate','Create a new account',false)+'</div>')+'</div>'+(!failed?discoverySkeleton():'');
- const retry=$('#qsDiscoveryRetry');if(retry)retry.onclick=()=>{discoveryUiScope='';retryAccountLookup(retry);paintDiscoveryCard();};
+ if(elapsed<400&&!failed&&!still){host.innerHTML=discoverySkeleton();return;}
+ const title=failed?"We couldn't find an account for this wallet":still?'Still checking QMS Testnet history...':'Finding your account';
+ const subtitle=failed?(notFound?'No account yet. Check your owner wallet, restore a backup, or create a new account.':'QMS Testnet could not finish the lookup. Your funds and keys are unchanged.'):still?(percent==null?'Still checking QMS Testnet history...':'Still checking QMS Testnet history... '+percent+'%'):slow?'Still checking QMS Testnet. The network is a bit slow.':'Looking up '+shortAddr(s.address)+' on QMS Testnet';
+ const progressBar=still&&percent!=null?'<div class="qs-discovery-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+percent+'"><i style="width:'+percent+'%"></i></div>':'';
+ const warning=still&&discoveryCreateWarn===scope;
+ const actions=failed||still?(warning?'<div class="qs-discovery-warn"><p>We are still checking for an existing account. Creating now may make a second account.</p><div class="qs-discovery-actions">'+actionButton('qsDiscoveryCreateCancel','Cancel',false)+actionButton('qsDiscoveryCreateAnyway','Create anyway')+'</div></div>':'<div class="qs-discovery-actions">'+actionButton('qsDiscoveryRetry','Retry')+actionButton('qsDiscoveryBackup','I have a backup',false)+actionButton('qsDiscoveryCreate','Create a new account',false)+'</div>'):'<ol class="qs-discovery-steps"><li class="is-done"><i>&#10003;</i><span>Wallet connected</span></li><li class="is-active"><i>2</i><span>Checking accounts</span></li><li><i>3</i><span>Loading balances</span></li></ol>';
+ host.innerHTML='<div class="qs-discovery-card"><span class="qs-discovery-icon '+(failed||still?'is-still':'')+'" aria-hidden="true">&#128269;</span><div class="qs-discovery-copy"><h2>'+title+'</h2><p>'+esc(subtitle)+'</p>'+progressBar+'</div>'+actions+'</div>'+(!failed?discoverySkeleton():'');
+ const retry=$('#qsDiscoveryRetry');if(retry)retry.onclick=()=>{discoveryUiScope='';discoveryCreateWarn='';retryAccountLookup(retry);paintDiscoveryCard();};
  const backup=$('#qsDiscoveryBackup');if(backup)backup.onclick=()=>flowAction(backup,()=>getBridge().actions.restoreBackup(),()=>{toast('Backup restored. Checking the account recorded in your backup.');getBridge().actions.retryAccountLookup();});
- const create=$('#qsDiscoveryCreate');if(create)create.onclick=()=>{discoverySetupIntent=securityScope(current());getBridge().actions.beginAccountSetup();openOnboardingModal('create');};
+ const startCreate=()=>{discoverySetupIntent=securityScope(current());discoveryCreateWarn='';getBridge().actions.beginAccountSetup?.();openOnboardingModal('create');};
+ const create=$('#qsDiscoveryCreate');if(create)create.onclick=()=>{if(still){discoveryCreateWarn=scope;paintDiscoveryCard();return;}startCreate();};
+ const cancel=$('#qsDiscoveryCreateCancel');if(cancel)cancel.onclick=()=>{discoveryCreateWarn='';paintDiscoveryCard();};
+ const anyway=$('#qsDiscoveryCreateAnyway');if(anyway)anyway.onclick=startCreate;
 }
 const discoveryLiveView=enhancedLiveView;enhancedLiveView=function(){discoveryLiveView();paintDiscoveryCard();};
