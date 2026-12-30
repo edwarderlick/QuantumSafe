@@ -139,6 +139,18 @@ test('still-checking is signaled while the background scan continues, without a 
  releaseScan({address:other,deployed:true,suite});
  const found=await pending;assert.equal(found.address,other);assert.equal(found.source,'factory-log');assert.ok(steps.includes('found'));
 });
+test('cached v2 is shown immediately and still runs a one-shot v3 scan',async()=>{
+ const steps=[];let releaseScan;const o=setup();writeDeployedAccount(owner,19480,account,o.storage);
+ o.verify=async row=>row.address===account||row.address===other?{...row,deployed:true,suite:row.address===other?suite:{...suite,protocolVersion:2}}:null;
+ o.indexed=async()=>null;
+ o.scan=(signal,opts)=>{assert.equal(opts.v3Only,true);return new Promise(resolve=>{releaseScan=resolve;});};
+ const pending=discoverAccountFast({...o,onStep:(step,extra)=>steps.push({step,extra})});
+ await new Promise(resolve=>setTimeout(resolve,30));
+ const published=steps.find(row=>row.step==='found');
+ assert.equal(published?.extra?.address,account);assert.equal(published.extra.source,'cache');assert.equal(published.extra.suite.protocolVersion,2);
+ releaseScan({address:other,deployed:true,suite,blockNumber:9});
+ const found=await pending;assert.equal(found.address,other);assert.equal(found.source,'factory-log');assert.equal(found.previous[0].address,account);
+});
 test('a deployed v2 prediction is shown immediately while a newer v3 is scanned in the background',async()=>{
  const steps=[];let releaseScan;const o=setup();
  o.predict=async()=>[{address:account,suite:{...suite,protocolVersion:2}}];

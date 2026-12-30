@@ -38,13 +38,15 @@ export async function discoverAccountFast({owner,chainId,storage,predict,indexed
  if(!isAddress(owner,{strict:false}))throw Error('Connect an owner wallet first.');
  return withDiscoveryDeadline(async signal=>{
   onStep?.('connected');const known=storedAddress||cachedDiscovery(owner,chainId,storage)?.address;
-  if(known){const found=await verify({address:known},signal);if(found){const result={...found,source:'cache',previous:found.previous||[]};onStep?.('found',result);return result;}writeDeployedAccount(owner,chainId,'',storage);}
+  let cachedHit=null;
+  if(known){const found=await verify({address:known},signal);if(found){const result={...found,source:'cache',previous:found.previous||[]};onStep?.('found',result);if(isV3Account(found))return result;cachedHit=result;}else writeDeployedAccount(owner,chainId,'',storage);}
   const indexController=new AbortController();
   const stopIndex=()=>indexController.abort();
   signal.addEventListener('abort',stopIndex,{once:true});
   const indexPromise=Promise.resolve().then(()=>indexed?.(indexController.signal)).catch(error=>{onStep?.('index-unavailable',{reason:error.name+': '+error.message});return null;});
   let earlyTimer;const stopEarly=()=>clearTimeout(earlyTimer);
   if(earlyMs>0)earlyTimer=setTimeout(()=>onStep?.('still-checking'),earlyMs);
+  if(cachedHit)stopEarly();
   const accept=(hit,others,source)=>{stopEarly();stopIndex();const result=finishDiscovery(hit,others,source);writeDeployedAccount(owner,chainId,result.address,storage);onStep?.('found',result);return result;};
   const publish=(hit,others,source)=>{stopEarly();const result=finishDiscovery(hit,others,source);writeDeployedAccount(owner,chainId,result.address,storage);onStep?.('found',result);return result;};
   try{
@@ -52,16 +54,16 @@ export async function discoverAccountFast({owner,chainId,storage,predict,indexed
    const checks=await Promise.all(predicted.map(row=>verify(row,signal)));const predictedHits=checks.filter(Boolean);
    const predictedV3=preferNewestAccount(predictedHits.filter(isV3Account));
    if(predictedHits.length)stopEarly();
-   if(predictedV3)return accept(predictedV3,predictedHits,'prediction');
-   let interim=null;
-   if(predictedHits.length)interim=publish(preferNewestAccount(predictedHits),predictedHits,'prediction');
+   if(predictedV3)return accept(predictedV3,[...predictedHits,cachedHit].filter(Boolean),'prediction');
+   let interim=cachedHit;
+   if(predictedHits.length)interim=publish(preferNewestAccount([...predictedHits,cachedHit].filter(Boolean)),predictedHits,'prediction');
    let indexTimer;const records=await Promise.race([indexPromise,new Promise(resolve=>{indexTimer=setTimeout(()=>resolve(null),indexTimeoutMs);})]).finally(()=>clearTimeout(indexTimer));
    if(signal.aborted)throw Error('Account lookup canceled');
    if(records!==null&&records!==undefined){
     const indexedHits=[];
     for(const row of records){const found=await verify(row,signal);if(found)indexedHits.push(found);}
-    const preferred=preferNewestAccount([...indexedHits,...predictedHits]);
-    if(preferred&&isV3Account(preferred))return accept(preferred,[...indexedHits,...predictedHits],'owner-index');
+    const preferred=preferNewestAccount([...indexedHits,...predictedHits,cachedHit].filter(Boolean));
+    if(preferred&&isV3Account(preferred))return accept(preferred,[...indexedHits,...predictedHits,cachedHit].filter(Boolean),'owner-index');
     if(records.complete){
      stopIndex();
      if(preferred)return accept(preferred,predictedHits,indexedHits.some(row=>row.address.toLowerCase()===preferred.address.toLowerCase())?'owner-index':'prediction');
@@ -71,8 +73,8 @@ export async function discoverAccountFast({owner,chainId,storage,predict,indexed
    }
    stopIndex();
    const scanned=await scan(signal,{v3Only:!!interim});
-   const preferred=preferNewestAccount([scanned,...predictedHits].filter(Boolean));
-   if(preferred)return accept(preferred,predictedHits,scanned&&preferred.address.toLowerCase()===scanned.address.toLowerCase()?'factory-log':'prediction');
+   const preferred=preferNewestAccount([scanned,...predictedHits,cachedHit].filter(Boolean));
+   if(preferred)return accept(preferred,[...predictedHits,cachedHit].filter(Boolean),scanned&&preferred.address.toLowerCase()===scanned.address.toLowerCase()?'factory-log':'prediction');
    if(interim)return interim;
    stopEarly();onStep?.('not-found');return {address:predicted[0]?.address||'',deployed:false,source:'not-found',previous:[]};
   }finally{stopEarly();signal.removeEventListener('abort',stopIndex);stopIndex();}

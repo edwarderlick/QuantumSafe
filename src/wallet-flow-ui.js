@@ -2250,6 +2250,7 @@ function openSecurityDetails(id){
 }
 function validatorEngineLabel(engine){return ({pq:'W-OTS+',hybrid:'Hybrid',ecdsa:'ECDSA'})[engine]||'Validator';}
 function retryAccountLookup(button){
+  clearDiscoveryToast();
   if(button){button.disabled=true;button.textContent='Checking account...';}
   try { getBridge().actions.retryAccountLookup(); } catch(e){ if(button){button.disabled=false;button.textContent='Retry';} toast(liveError(e)); }
 }
@@ -2594,11 +2595,20 @@ scheduleV3UpgradeNotice();
 
 // A scoped inline discovery surface. Timers change copy only; progress is real.
 let discoveryUiScope='',discoveryUiStarted=0,discoveryUiTimers=[],discoveryFoundScope='',discoverySetupIntent='',discoveryCreateWarn='';
+function clearDiscoveryToast(){
+ discoveryFoundScope='';
+ const t=$('#toast');
+ if(!t)return;
+ if(String(t.textContent||'')&&!/^Account found/i.test(t.textContent))return;
+ t.classList.remove('show');
+ t.textContent='';
+ if(typeof toast==='function')clearTimeout(toast._t);
+}
 function discoverySkeleton(){return '<div class="qs-discovery-skeleton" aria-hidden="true"><div class="qs-skeleton-balance"><i></i><b></b><i></i></div><div class="qs-skeleton-assets">'+Array.from({length:3},()=>'<div><i></i><span><b></b><em></em></span><strong></strong></div>').join('')+'</div></div>';}
 function paintDiscoveryCard(){
- const s=current(),view=$('#view');if(!view)return;if(!s?.ready||!s.isConnected||!s.isCorrectChain){$('#qsAccountDiscovery')?.remove();$('#qsAccountSync')?.remove();view.classList.remove('qs-is-discovering');view.classList.remove('qs-balances-pending');discoveryUiTimers.forEach(clearTimeout);discoveryUiScope='';discoveryCreateWarn='';return;}
+ const s=current(),view=$('#view');if(!view)return;if(!s?.ready||!s.isConnected||!s.isCorrectChain){clearDiscoveryToast();$('#qsAccountDiscovery')?.remove();$('#qsAccountSync')?.remove();view.classList.remove('qs-is-discovering');view.classList.remove('qs-balances-pending');discoveryUiTimers.forEach(clearTimeout);discoveryUiScope='';discoveryCreateWarn='';return;}
  const scope=String(s.address).toLowerCase()+':'+s.activeChainId,found=!!(s.isAccountDeployed&&s.smartAccountAddress);
- if(scope!==discoveryUiScope){discoveryUiTimers.forEach(clearTimeout);discoveryUiScope=scope;discoveryUiStarted=Date.now();discoverySetupIntent='';discoveryCreateWarn='';discoveryUiTimers=[400,4000].map(ms=>setTimeout(()=>{if(discoveryUiScope===scope)paintDiscoveryCard();},ms));}
+ if(scope!==discoveryUiScope){if(discoveryUiScope)clearDiscoveryToast();discoveryUiTimers.forEach(clearTimeout);discoveryUiScope=scope;discoveryUiStarted=Date.now();discoverySetupIntent='';discoveryCreateWarn='';discoveryUiTimers=[400,4000].map(ms=>setTimeout(()=>{if(discoveryUiScope===scope)paintDiscoveryCard();},ms));}
  if(found){
   if(s.tokenBalancesLoading&&!s.balancesFromCache)view.classList.add('qs-balances-pending');else view.classList.remove('qs-balances-pending');
   const old=$('#qsAccountDiscovery');if(old){old.remove();view.classList.remove('qs-is-discovering');if(!prefersReducedMotion())view.animate?.([{opacity:.65},{opacity:1}],{duration:220});}

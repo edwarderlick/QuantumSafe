@@ -101,6 +101,22 @@ test('a stalled lookup keeps checking with retry while the RPC is still running'
 test('a lookup still running never shows No account yet and offers retry backup and a warned create',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountStateLoading:true,accountLookupNotFound:false,accountScanProgress:{done:2,total:8},address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint(4000);assert.match(h.discoveryHtml,/Still checking QMS Testnet history/);assert.match(h.discoveryHtml,/25%/);assert.doesNotMatch(h.discoveryHtml,/No account yet|could not finish/);for(const id of ['qsDiscoveryRetry','qsDiscoveryBackup','qsDiscoveryCreate'])assert.equal(typeof h.node(id).onclick,'function');assert.equal(h.open,false);h.node('qsDiscoveryCreate').onclick();assert.match(h.discoveryHtml,/We are still checking for an existing account. Creating now may make a second account./);assert.equal(h.open,false);let setup=0;h.bridge.actions.beginAccountSetup=()=>{setup++;};h.node('qsDiscoveryCreateCancel').onclick();assert.match(h.discoveryHtml,/Create a new account/);assert.equal(setup,0);h.node('qsDiscoveryCreate').onclick();h.node('qsDiscoveryCreateAnyway').onclick();assert.equal(setup,1);});
 test('a deployed prediction keeps Finding instead of flashing No account yet at 4s',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountStateLoading:true,isAccountDeployed:true,smartAccountAddress:'0x'+'22'.repeat(20),accountLookupNotFound:false,address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint(4000);assert.doesNotMatch(h.discoveryHtml,/No account yet|could not finish|Still checking QMS Testnet history/);});
 test('finished scan with no match is No account yet with retry backup and create',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountStateLoading:false,accountLookupNotFound:true,accountLookupError:'none',address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint(0);assert.match(h.discoveryHtml,/No account yet/);assert.doesNotMatch(h.discoveryHtml,/could not finish|still checking for an existing account/i);for(const id of ['qsDiscoveryRetry','qsDiscoveryBackup','qsDiscoveryCreate'])assert.equal(typeof h.node(id).onclick,'function');h.node('qsDiscoveryCreate').onclick();assert.doesNotMatch(h.discoveryHtml||'',/We are still checking/);});
+test('owner change disconnect and retry hide the previous Account found toast',()=>{
+ const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x'+'22'.repeat(20),protocolVersion:3,activeValidator:'ecdsa',address:'0x'+'11'.repeat(20),activeChainId:19480});
+ h.bridge.helpers.accountFoundToast=()=>'Account found · v3 ECDSA · 0x2222…2222';
+ const toast=h.node('toast');toast._show=false;toast.classList={add(name){if(name==='show')toast._show=true;},remove(name){if(name==='show')toast._show=false;},contains(name){return name==='show'&&toast._show;}};
+ const push=h.context.toast;h.context.toast=msg=>{push(msg);toast.textContent=msg;toast.classList.add('show');};
+ h.paint(0);assert.match(toast.textContent,/Account found/);assert.equal(toast._show,true);
+ Object.assign(h.bridge.state,{address:'0x'+'aa'.repeat(20),isAccountDeployed:false,smartAccountAddress:'',isAccountStateLoading:true});
+ h.paint(200);assert.equal(toast.textContent,'');assert.equal(toast._show,false);
+ Object.assign(h.bridge.state,{address:'0x'+'11'.repeat(20),isAccountDeployed:true,smartAccountAddress:'0x'+'22'.repeat(20)});
+ h.paint(0);assert.match(toast.textContent,/Account found/);
+ h.bridge.actions.retryAccountLookup=()=>{};
+ h.context.retryAccountLookup();assert.equal(toast.textContent,'');assert.equal(toast._show,false);
+ toast.textContent='Account found · leftover';toast.classList.add('show');
+ Object.assign(h.bridge.state,{isConnected:false,isAccountDeployed:false,smartAccountAddress:''});
+ h.paint(0);assert.equal(toast.textContent,'');assert.equal(toast._show,false);
+});
 
 test('finding your account stays inline across background updates',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountStateLoading:true,address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint();assert.match(h.discoveryHtml,/Finding your account/);assert.match(h.discoveryHtml,/Wallet connected/);h.events['qs:bridge-update']();assert.match(h.discoveryHtml,/Finding your account/);assert.equal(h.open,false);});
 
@@ -1445,6 +1461,8 @@ test('Light wallet dialogs pair light surfaces with readable semantic text, incl
  assert.match(css,/\[data-theme="light"\] \.modal\.qs-square-shell \.m-actions\{background:var\(--qs-light-surface\)/);
  assert.match(css,/\.modal\.qs-recv-square \.qs-recv-addr\{\s*background:var\(--qs-light-inset\);color:var\(--ink\)/);
  assert.match(css,/\[data-theme="light"\] \.modal \.btn\.ghost\{background:var\(--qs-light-inset\);color:var\(--ink-2\)/);
+ assert.match(css,/\.qs-discovery-warn p\{[^}]*color:var\(--ink,#eee\)/);
+ assert.match(css,/\[data-theme="light"\] \.qs-discovery-warn p\{color:var\(--ink,#282a26\)/);
 });
 test('Light wallet text palette meets WCAG AA contrast on both dialog surfaces',()=>{
  const css=fs.readFileSync(new URL('../wallet-flow.css',import.meta.url),'utf8');
