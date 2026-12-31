@@ -39,10 +39,10 @@ function getMenus(cfg) {
         tone: 'mist',
       },
       items: [
-        { t: 'How you actually use it', d: 'Connect, create, turn on Winternitz OTS, send.', to: '/#how', mark: 'use' },
+        { t: 'How you actually use it', d: 'Connect, choose protection, fund, send.', to: '/#how', mark: 'use' },
         { t: 'Winternitz OTS hash chains', d: 'keccak256 forward. Nobody goes back.', to: '/#wots', mark: 'spark' },
         { t: 'ECDSA vs Winternitz OTS', d: 'Gas, key reuse, and what breaks.', to: '/#compare', mark: 'layers' },
-        { t: 'Questions', d: 'Testnet, seeds, the 16-signature batch.', to: '/#faq', mark: 'rings' },
+        { t: 'Questions', d: 'Testnet, encrypted backups, and key batches.', to: '/#faq', mark: 'rings' },
       ],
     },
     {
@@ -62,8 +62,8 @@ function getMenus(cfg) {
         { t: 'Send', d: 'One Winternitz OTS key, one transfer.', to: '/send-transfer', mark: 'send' },
         { t: 'Swap', d: 'Trade tokens or wrap QMS with QWAP.', to: '/swap', mark: 'layers' },
         { t: 'Activity', d: 'Sends, deposits, and UserOps from this smart account.', to: '/history', mark: 'clock' },
-        { t: 'Turn on Winternitz OTS', d: 'ECDSA or Winternitz OTS. Same address either way.', to: '/validator-switch', mark: 'shield' },
-        { t: 'Keys & settings', d: 'Batches, owner wallet, reseed.', to: '/settings', mark: 'gear' },
+        { t: 'Signing protection', d: 'ECDSA, W-OTS+, or Hybrid. Review your account protection.', to: '/security', mark: 'shield' },
+        { t: 'Keys & backups', d: 'Signing-key batches and encrypted backups.', to: '/security', mark: 'gear' },
       ],
     },
     {
@@ -436,7 +436,7 @@ function WotsLeafPill({ className = '' }) {
 export function LandingWalletActions() {
   return <div className="landing-wallet-actions">
     <span className="landing-live-badge"><ChainLogo chainId={19480} size={18} className="landing-network-logo" /><span>QMS Testnet <small>LIVE</small></span></span>
-    <a className="btn btn-primary btn-sm landing-open-wallet" href="/dashboard">Open wallet</a>
+    <a className="btn btn-primary btn-sm no-arrow landing-open-wallet" href="/dashboard">Open wallet</a>
   </div>;
 }
 
@@ -688,7 +688,7 @@ export function Footer() {
           <button type="button" onClick={() => goTo('/#how', navigate, location.pathname)}>How it works</button>
           <button type="button" onClick={() => goTo('/#quantum', navigate, location.pathname)}>The quantum problem</button>
           <button type="button" onClick={() => goTo('/#wots', navigate, location.pathname)}>Winternitz OTS hash chains</button>
-          <button type="button" onClick={() => goToWalletApp(gate('/validator-switch'))}>Turn on Winternitz OTS</button>
+          <button type="button" onClick={() => goToWalletApp('/security')}>Signing protection &amp; backups</button>
         </div>
         <div className="footer-col">
           <h4>Network</h4>

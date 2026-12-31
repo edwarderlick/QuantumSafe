@@ -1739,6 +1739,9 @@ html.tab-hidden [data-qs-busy]:before{animation-play-state:paused}
 @media(max-width:600px){.home-screen .portfolio-actions{margin-top:16px}.home-screen .portfolio-actions .paired:first-child,.home-screen .portfolio-actions .paired:last-child{padding-inline:9px;font-size:11px}.home-screen .portfolio-shortcuts button{font-size:10px;padding-inline:5px;gap:5px}.qs-portfolio-estimate{font-size:9px}}
 @media(prefers-reduced-motion:reduce){.qs-balance-refresh,.qs-balance-refresh svg{animation:none!important;transition:none!important}}
 .tab-hidden .qs-balance-refresh svg{animation-play-state:paused}
+/* The landing header CTA is deliberately text-only, including shared pseudo icons. */
+.qs-nav .landing-open-wallet::before,.qs-nav .landing-open-wallet::after{content:none;display:none}
+.qs-nav .landing-open-wallet{justify-content:center;gap:0;padding-inline:20px;line-height:1;white-space:nowrap}
 .home-screen .portfolio-shortcuts button{text-align:center}
 .home-screen .portfolio-shortcuts button svg{box-sizing:content-box;width:15px;height:15px;padding:5px;border-radius:7px;flex:none;stroke:currentColor;background:var(--qs-home-action-face);color:var(--qs-home-action-ink)}
 @media(hover:hover) and (pointer:fine){.home-screen .portfolio-shortcuts button:hover{background:var(--qs-home-action-face);border-color:var(--qs-home-action-line);transform:translateY(-1px)}[data-theme] .home-screen .portfolio-actions .paired[data-go="send"]:hover{background:#a71f80}.home-screen .portfolio-actions #recvBtn:hover{border-color:color-mix(in srgb,var(--qs-home-action-ink) 32%,transparent)}.home-screen .portfolio-actions .plus:hover{transform:rotate(90deg)}}

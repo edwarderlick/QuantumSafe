@@ -103,7 +103,7 @@ const HeroVisual = React.memo(function HeroVisual() {
       </div>
       <div className="float-layer">
         <FloatChip style={{ top: '8%', left: '10%' }} delay={0.9} icon="shield" k="Signature" v="Winternitz OTS verified" keep />
-        <FloatChip style={{ bottom: '16%', left: '12%' }} delay={1.2} icon="key" k="One-time keys" v="16 per batch" />
+        <FloatChip style={{ bottom: '16%', left: '12%' }} delay={1.2} icon="key" k="One-time keys" v="64 per v3 batch" />
         <FloatChip style={{ top: '12%', right: '8%' }} delay={1.05} icon="bolt" k="Gas" v="Allowlisted or self-paid" />
         <FloatChip style={{ bottom: '10%', right: '10%' }} delay={1.4} icon="lock" k="Address" v="Same forever" className="wide-only" />
         <FloatChip style={{ top: '46%', left: '14%' }} delay={1.55} icon="swap" k="Switch" v="ECDSA ↔ Winternitz OTS" className="wide-only" />
@@ -464,7 +464,7 @@ function HashChain() {
               </div>
               <div>
                 <dt>One-time</dt>
-                <dd>Each key signs once. A batch is 16. Reseed when you run low.</dd>
+                <dd>Each key signs once. v3 batches have 64 keys. Refresh signing keys and save a new backup when you run low.</dd>
               </div>
               <div>
                 <dt>On-chain</dt>
@@ -485,10 +485,10 @@ function Steps() {
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.85', 'end 0.6'] });
   const scaleY = useSpring(scrollYProgress, { stiffness: 120, damping: 26 });
   const steps = [
-    { n: '01', t: 'Plug in the wallet you already have', d: 'MetaMask, Rabby, WalletConnect. That wallet deploys the account and later submits UserOps. No new seed phrase.', cta: 'Connect', go: () => goToWalletApp('/connect-wallet'), logos: true },
-    { n: '02', t: 'Create your smart account', d: 'One ERC-4337 account on QMS Testnet (19480). Base Sepolia and Arbitrum Sepolia are coming soon. The factory deploys with ECDSA so the address stays fixed.', cta: 'Create account', go: () => goToWalletApp('/create-account') },
-    { n: '03', t: 'Turn on Winternitz OTS', d: 'Set a passphrase, save one encrypted backup, then sign one UserOp. Your address stays the same.', cta: 'Turn on Winternitz OTS', go: () => goToWalletApp(guardPath('/validator-switch')) },
-    { n: '04', t: 'Send. One key, one signature.', d: 'The one-time Winternitz OTS key is used locally. EntryPoint posts the user operation. Address does not change.', cta: 'Send', go: () => goToWalletApp(guardPath('/send-transfer')) },
+    { n: '01', t: 'Connect the wallet you already use', d: 'Connect MetaMask, Rabby, or WalletConnect. QuantumSafe looks for your existing smart account before offering to create one.', cta: 'Connect wallet', go: () => goToWalletApp('/connect-wallet'), logos: true },
+    { n: '02', t: 'Choose your signing protection', d: 'Create a v3 account with ECDSA, W-OTS+, or Hybrid protection. Hybrid combines owner-wallet and one-time-key authorization.', cta: 'Create account', go: () => goToWalletApp('/create-account') },
+    { n: '03', t: 'Save your backup and add funds', d: 'W-OTS+ and Hybrid use encrypted keys in this browser. Save the backup and passphrase, then fund your smart account on QMS Testnet.', cta: 'Open your wallet', go: () => goToWalletApp('/dashboard') },
+    { n: '04', t: 'Review, then send or swap', d: 'See the outgoing tokens, minimum received, and estimated balance changes before signing. One-time-key modes consume one key per signed operation.', cta: 'Send tokens', go: () => goToWalletApp(guardPath('/send-transfer')) },
   ];
   return (
     <section className="section band band-pink" id="how">
@@ -496,7 +496,7 @@ function Steps() {
         <Reveal className="how-copy">
           <div className="eyebrow">The whole flow</div>
           <h2 className="mt-8">Four steps. Same address.</h2>
-          <p className="text-body">No CLI. No new mnemonic. After the hash-based validator is on, the browser seed controls the account. The owner wallet only submits transactions.</p>
+          <p className="text-body">Connect, choose protection, fund, and transact. Your signing mode determines which approvals you need; the wallet shows them before you confirm.</p>
         </Reveal>
         <div className="how-rail" ref={ref}>
           <span className="how-line"><motion.i style={{ scaleY }} /></span>
@@ -536,12 +536,12 @@ function BigStats({ telemetry }) {
               <div className="k">hash chains per signature</div>
             </div>
             <div>
-              <div className="v"><AnimatedNumber value={16} duration={1.4} /></div>
-              <div className="k">keys in a batch</div>
+              <div className="v"><AnimatedNumber value={64} duration={1.4} /></div>
+              <div className="k">one-time keys per v3 batch</div>
             </div>
             <div>
-              <div className="v"><AnimatedNumber value={3.4} decimals={1} suffix="×" duration={1.6} /></div>
-              <div className="k">gas vs ECDSA UserOp</div>
+              <div className="v"><AnimatedNumber value={3} duration={1.6} /></div>
+              <div className="k">signing protection modes</div>
             </div>
           </div>
         </div>
@@ -558,14 +558,14 @@ function Features() {
         <div className="bento">
           <Reveal className="bento-hero">
             <span className="eyebrow" style={{ color: '#ff7fcb' }}>The address does not move</span>
-            <h2>16 one-time keys. Then a new batch. Same account.</h2>
-            <p>Winternitz OTS keys are spent once. Reseed from Settings when you have a few left. The smart-account address on the selected chain stays put.</p>
-            <button type="button" className="link-btn" onClick={() => goToWalletApp('/settings')}>Keys &amp; batches →</button>
+            <h2>64 one-time keys. A fresh batch. The same account.</h2>
+            <p>v3 W-OTS+ and Hybrid accounts use 64-key batches. Refresh signing keys from Security before they run out, then save a fresh encrypted backup. Your account address stays the same.</p>
+            <button type="button" className="link-btn" onClick={() => goToWalletApp('/security')}>Keys &amp; backups →</button>
           </Reveal>
           <Reveal delay={0.08} className="bento-tile pink">
             <span className="eyebrow">Owner</span>
-            <h3>After the switch, the browser seed authorizes sends.</h3>
-            <p className="text-muted">The connected wallet deploys the account and later only submits UserOps. The factory keeps the same counterfactual address.</p>
+            <h3>Your signing mode decides how you approve.</h3>
+            <p className="text-muted">ECDSA uses your owner wallet. W-OTS+ uses a local one-time key. Hybrid requires both. The review screen explains the approvals for your account.</p>
             <div className="mt-8"><WalletLogoRow size={26} /></div>
           </Reveal>
           <Reveal delay={0.14} className="bento-tile gold">
@@ -607,9 +607,9 @@ export default function LandingPage() {
       <section className="section band band-violet" id="compare">
         <div className="container container-wide vs-wrap">
           <Reveal className="vs-copy">
-            <div className="eyebrow">Measured on-chain</div>
+            <div className="eyebrow">Reference gas estimates</div>
             <h2 className="mt-8">ECDSA next to Winternitz OTS</h2>
-            <p className="text-body">Numbers from Quantum Safe’s validators on QMS Testnet (19480). Base Sepolia (84532) and Arbitrum Sepolia (421614) support is coming soon.</p>
+            <p className="text-body">Reference UserOp estimates for QMS Testnet (19480). Actual gas depends on the account version, signing mode, and operation. Review the current estimate before confirming.</p>
           </Reveal>
           <Reveal className="vs-board">
             <div className="vs-col">
@@ -626,7 +626,7 @@ export default function LandingPage() {
               <ul>
                 <li><strong>Quantum</strong> Hash chains. No curve to solve.</li>
                 <li><strong>Gas</strong> {pq?.gasUnits || '~466,000'} (~3.4×)</li>
-                <li><strong>Reuse</strong> 16 per batch, then reseed</li>
+                <li><strong>Reuse</strong> 64 keys per v3 batch; 16 on v2</li>
               </ul>
             </div>
           </Reveal>
@@ -639,15 +639,15 @@ export default function LandingPage() {
           <Reveal className="faq-lede">
             <div className="eyebrow">Plain answers</div>
             <h2 className="mt-8">Before you click around</h2>
-            <p className="text-body">Testnet only. Browser storage. Sixteen signatures, then a reseed.</p>
+            <p className="text-body">Testnet tokens. Encrypted local keys. A backup you control.</p>
           </Reveal>
           <div className="faq-list">
             {[
               ['Is this real money?', <>No. Testnet only: live on QMS Testnet (19480), with Base Sepolia and Arbitrum Sepolia coming soon. Test tokens only. There is no bridge. <FaucetLink>Get them from the official faucet ↗</FaucetLink></>],
-              ['Do I need a new seed phrase?', 'No. Connect the wallet you already have. After you switch to Winternitz OTS, that wallet only submits transactions. The browser seed is what authorizes sends.'],
-              ['Where are the Winternitz OTS seeds?', 'In this prototype they live in browser storage so you can try the flow. Production would use a hardware enclave or a salted passphrase.'],
-              ['Who pays gas?', 'Your wallet pays the outer handleOps transaction. BasicPaymaster covers inner UserOp execution from its EntryPoint deposit. Creating the account is a factory transaction paid by your wallet.'],
-              ['What happens after 16 signatures?', 'That Winternitz OTS batch is spent. Reseed from Security or Settings. The account address does not change.'],
+              ['Do I need a new seed phrase?', 'No new owner-wallet mnemonic. Connect the wallet you already use. W-OTS+ and Hybrid create a separate signing-key vault: choose a passphrase and save its encrypted backup.'],
+              ['Where are my one-time signing keys?', 'The signing-key vault is encrypted in this browser with PBKDF2-SHA-256 and AES-256-GCM. Keep an encrypted backup and its passphrase. Clearing site data or changing browsers requires restoring that backup.'],
+              ['Who pays gas?', 'Your owner wallet pays the outer handleOps transaction and account deployment. Allowlisted accounts may receive sponsorship for inner UserOp execution; otherwise the smart account pays it. Review the gas estimate before signing.'],
+              ['What happens when a key batch runs low?', 'v3 W-OTS+ and Hybrid batches contain 64 one-time keys; older v2 accounts use 16. Refresh signing keys in Security before the batch runs out and save the new encrypted backup. Your account address stays the same.'],
             ].map(([q, a]) => (
               <details className="disclosure" key={q}>
                 <summary>{q}</summary>
@@ -665,7 +665,7 @@ export default function LandingPage() {
             <div className="cta-band">
               <span className="cta-orbit" />
               <span className="cta-orbit o2" />
-              <div className="eyebrow" style={{ color: '#ff7fcb' }}>QMS 19480 · Base 84532 · Arb 421614</div>
+              <div className="eyebrow" style={{ color: '#ff7fcb' }}>QMS Testnet 19480 · more networks coming soon</div>
               <h2 className="mt-8">Try it on testnet.</h2>
               <p>About a minute. No real funds.</p>
               <div className="hero-actions">
