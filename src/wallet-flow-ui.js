@@ -2057,6 +2057,34 @@ function paintSigningProtectionState(s,stage,cards){
   }}
 }
 let homePortfolioRefresh=null;
+let homePriceChangeJob=null;
+function cancelHomePriceChange(){homePriceChangeJob?.controller.abort();homePriceChangeJob=null;}
+function bindHomePriceChange(force=false){
+ const line=$('#qsPortfolio24h');if(!line)return;
+ const state=current(),scope=securityScope(state),tokens=Object.values(state?.tokens||{});
+ if(!state?.isConnected||!state?.isAccountDeployed){cancelHomePriceChange();line.hidden=true;return;}
+ line.hidden=false;
+ const paint=(text,tone='neutral')=>{line.textContent=text;line.dataset.tone=tone;line.title='Price movement of your current holdings over 24 hours. Excludes deposits and withdrawals. QMS Testnet estimates.';};
+ if(state.tokenError){cancelHomePriceChange();paint('24h price change unavailable');return;}
+ if(state.tokenBalancesLoading){cancelHomePriceChange();paint('Loading 24h price change…');return;}
+ const key=scope+JSON.stringify(tokens.map(t=>[t.address,t.balanceWei?.toString(),t.balanceExact,t.price]));
+ if(!force&&homePriceChangeJob?.key===key&&Date.now()-homePriceChangeJob.at<60000){paint(homePriceChangeJob.text||'Loading 24h price change…',homePriceChangeJob.tone);return;}
+ cancelHomePriceChange();
+ const action=getBridge()?.actions.loadPortfolio24h;
+ if(typeof action!=='function'){paint('24h price change unavailable');return;}
+ const job={key,at:Date.now(),controller:new AbortController()};homePriceChangeJob=job;
+ paint('Loading 24h price change…');
+ const valid=()=>homePriceChangeJob===job&&route==='home'&&securityScope(current())===scope;
+ const timer=setTimeout(()=>{if(!valid())return;job.controller.abort();job.text='24h price change unavailable';paint(job.text);},25000);
+ Promise.resolve().then(()=>action({signal:job.controller.signal})).then(result=>{
+  if(!valid()||job.controller.signal.aborted)return;
+  if(!Number.isFinite(result?.absolute)||!Number.isFinite(result?.percent))throw Error('Missing 24h prices');
+  const value=result.absolute,pct=result.percent,sign=value>0?'+':value<0?'−':'',pctSign=pct>0?'+':pct<0?'−':'';
+  const amount=Math.abs(value)>0&&Math.abs(value)<.01?'<$0.01':'$'+Math.abs(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const percent=Math.abs(pct)>0&&Math.abs(pct)<.01?'<0.01':Math.abs(pct).toFixed(2);
+  job.text=sign+amount+' ('+pctSign+percent+'%) · 24h';job.tone=value>0?'gain':value<0?'loss':'neutral';paint(job.text,job.tone);
+ }).catch(()=>{if(valid()){job.text='24h price change unavailable';job.tone='neutral';paint(job.text);}}).finally(()=>clearTimeout(timer));
+}
 function bindHomePortfolio(){
  const button=$('#qsRefreshPortfolio'),note=$('#qsPortfolioEstimate');if(!button)return;
  const state=current(),scope=securityScope(state),tokens=Object.values(state?.tokens||{});
@@ -2077,7 +2105,7 @@ function bindHomePortfolio(){
 }
 function enhancedLiveView(){
   const s=current(),stage=uiStage(),view=$('#view'),trade=$('#exact-trade-root')?.shadowRoot;
-  if(route==='home')bindHomePortfolio();
+  if(route==='home'){bindHomePortfolio();bindHomePriceChange();}
   paintNoticeBanners();
   bindDappConnect();
   paintSavedContactSuggestions();

@@ -7,7 +7,7 @@ import {detectValidatorMode} from './utils/hybridValidator.js';
 import {accountManifest} from './utils/premiumAccountState.js';
 import {actualSwapReceived,formatChartPrice,portionOfAmount} from './utils/premiumParity.js';
 import {submitReviewedMigration} from './utils/premiumMigration.js';
-import {readQwapChart,readQwapSpot,assetBalanceView,priceChange,chartPaths} from './utils/qwapChart.js';
+import {readQwapChart,readQwapSpot,readPortfolio24h,assetBalanceView,priceChange,chartPaths} from './utils/qwapChart.js';
 import {validateSpendingKeyForm,spendingKeySummary} from './utils/spendingKeyForm.js';
 import {createQuoridgeBridge,bridgeClients} from './utils/quoridgeBridge.js';
 import {activityMatchesFilter,gasPaymasterDisplay} from './utils/premiumWalletFlow.js';
@@ -436,6 +436,7 @@ function WalletBridge() {
       refreshPreviousFunds:()=>walletRef.current.refreshPreviousFunds(),
       async loadAssetChart(sym,range,options={}) { const token=tokens[sym];if(!token)throw new Error('Choose a supported asset.');return readQwapChart({client:getPublicClient(walletRef.current.activeChainId),chainId:walletRef.current.activeChainId,token,range,signal:options.signal}); },
       async loadAssetSpot(sym,options={}) { const token=tokens[sym];if(!token)throw new Error('Choose a supported asset.');return readQwapSpot({client:getPublicClient(walletRef.current.activeChainId),chainId:walletRef.current.activeChainId,token,signal:options.signal}); },
+      async loadPortfolio24h(options={}) { return readPortfolio24h({client:getPublicClient(walletRef.current.activeChainId),chainId:walletRef.current.activeChainId,tokens,signal:options.signal}); },
       dappSnapshot:()=>dappServiceRef.current.snapshot(),
       pairDapp:uri=>dappServiceRef.current.pair(uri),
       disconnectDapp:topic=>dappServiceRef.current.disconnect(topic),

@@ -1679,6 +1679,16 @@ test('Home renders exact truncated balances and sizes long numbers without chang
  }
 });
 
+test('Home dollar prefix appears only with an available connected USD estimate',()=>{
+ const source=fs.readFileSync(new URL('../wallet-controller.js',import.meta.url),'utf8'),start=source.indexOf('  function patchLiveNumbers()'),end=source.indexOf('// LIVE_FLOW_ENHANCEMENTS',start);
+ const currency={hidden:true},unit={},total={textContent:'',style:{setProperty(){}},parentElement:{querySelector:()=>unit}},state={isConnected:true};
+ const context={liveState:state,TOKENS:{QMS:{price:.5}},route:'home',activity:[],patchLiveView(){},getBridge:()=>({}),tradeEl:()=>null,totalUsd:()=>.21,fmt:n=>n.toFixed(2),$:selector=>selector==='#totalBig'?total:selector==='#qsPortfolioCurrency'?currency:null,$$:()=>[]};
+ vm.createContext(context);vm.runInContext(source.slice(start,end)+';patchLiveNumbers();',context);
+ assert.equal(total.textContent,'0.21');assert.equal(currency.hidden,false);assert.equal(unit.textContent,'USD');
+ state.isConnected=false;vm.runInContext('patchLiveNumbers()',context);assert.equal(currency.hidden,true);assert.equal(total.textContent,'\u2014');
+ state.isConnected=true;context.TOKENS.QMS.price=0;vm.runInContext('patchLiveNumbers()',context);assert.equal(currency.hidden,true);assert.equal(unit.textContent,'USD unavailable');
+});
+
 
 test('recovery commit refreshes configured state and replaces the waiting button',async()=>{
  const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,protocolVersion:3,address:'0x'+'11'.repeat(20),smartAccountAddress:'0x'+'22'.repeat(20),activeChainId:19480,recoveryState:{supported:true,configured:false}}),root='0x'+'ab'.repeat(32);
@@ -1731,6 +1741,7 @@ test('keys card never prints a null count and patchLiveView defines lookup ident
  const kn=el();kn.innerHTML='<b>null</b><span>of 16 available</span>';const kl=el();const keysCard=el();
  const st={isConnected:true,isAccountDeployed:true,isPq:true,activeValidator:'hybrid',signaturesLeft:null,keysPerBatch:64,keyDataLoading:false,accountGenerationLoading:false,validatorLoading:false};
  const context={liveState:st,route:'home',TOKENS:{},updateChrome(){},getBridge:()=>({helpers:{accountLookupIdentity:()=>({missing:false})}}),$:sel=>sel==='.keys'?keysCard:sel==='.keys-l'?kl:sel==='.keys-n'?kn:sel==='#totalBig'?null:el(),$$:()=>[],short:v=>v,emojiBadge:()=>'',openOnboardingModal(){}};
+ context.htmlEscape=value=>String(value);
  vm.createContext(context);vm.runInContext(source.slice(start,end)+';patchLiveView();',context);
  assert.match(kn.innerHTML,/Syncing keys/);assert.doesNotMatch(kn.innerHTML,/null/);
  st.signaturesLeft=62;st.keyDataLoading=false;vm.runInContext('patchLiveView()',context);
@@ -1828,3 +1839,25 @@ test('closing a local vault during a utility action never becomes a wallet rejec
 test('inline discovery has no title flicker under 400ms and offers a real retry when slow',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountStateLoading:true,address:'0x'+'11'.repeat(20),activeChainId:19480});h.paint(0);assert.doesNotMatch(h.discoveryHtml,/Finding your account|Setup account/);h.paint(4000);assert.match(h.discoveryHtml,/Still checking QMS Testnet history/);assert.doesNotMatch(h.discoveryHtml,/No account yet/);assert.equal(typeof h.node('qsDiscoveryRetry').onclick,'function');assert.equal(h.open,false);h.bridge.state.accountLookupNotFound=true;h.bridge.state.isAccountStateLoading=false;h.paint(8000);assert.match(h.discoveryHtml,/No account yet/);});
 test('failed discovery opens creation only after the explicit Create a new account choice',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountStateLoading:false,accountLookupNotFound:true,accountLookupError:'none',address:'0x'+'11'.repeat(20),activeChainId:19480,factoryPredictedAddress:'0x'+'22'.repeat(20)});let setup=0;h.bridge.actions.beginAccountSetup=()=>{setup++;Object.assign(h.bridge.state,{accountLookupNotFound:false,accountLookupError:'',mustCreate:true})};h.paint();assert.equal(h.open,false);h.node('qsDiscoveryCreate').onclick();assert.equal(setup,1);assert.match(h.html,/Create your smart account/);assert.ok(!h.calls.includes('deploy'));});
 test('found accounts keep first-read balance skeletons until real balances arrive, without hiding cached amounts',()=>{const h=inlineDiscoveryHarness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x'+'22'.repeat(20),address:'0x'+'11'.repeat(20),activeChainId:19480,tokenBalancesLoading:true});const classes=new Set();h.node('view').classList={add:v=>classes.add(v),remove:v=>classes.delete(v)};h.paint();assert.ok(classes.has('qs-balances-pending'));h.bridge.state.balancesFromCache=true;h.paint();assert.ok(!classes.has('qs-balances-pending'));h.bridge.state.balancesFromCache=false;h.bridge.state.tokenBalancesLoading=false;h.paint();assert.ok(!classes.has('qs-balances-pending'));assert.equal(h.open,false);});
+
+
+test('Home 24h change shows signed real returns and deduplicates reads',async()=>{
+ for(const [absolute,percent,text,tone] of [[.35,.09,'+$0.35 (+0.09%) \u00b7 24h','gain'],[-.35,-.09,'\u2212$0.35 (\u22120.09%) \u00b7 24h','loss'],[0,0,'$0.00 (0.00%) \u00b7 24h','neutral']]){
+  const h=harness({isConnected:true,isAccountDeployed:true}),line=h.node('qsPortfolio24h');let calls=0;
+  h.bridge.actions.loadPortfolio24h=async()=>{calls++;return {absolute,percent};};
+  h.context.bindHomePriceChange();h.context.bindHomePriceChange();assert.match(line.textContent,/Loading/);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(line.textContent,text);assert.equal(line.dataset.tone,tone);assert.equal(calls,1);
+  h.context.bindHomePriceChange();assert.equal(calls,1);
+ }
+});
+test('Home 24h change handles missing history, disconnects and obsolete account results',async()=>{
+ const h=harness({isConnected:true,isAccountDeployed:true,address:'0x1111'}),line=h.node('qsPortfolio24h');let finish;
+ h.bridge.actions.loadPortfolio24h=()=>new Promise(resolve=>{finish=resolve;});
+ h.context.bindHomePriceChange();await Promise.resolve();
+ h.bridge.state.address='0x2222';finish({absolute:100,percent:50});await new Promise(resolve=>setImmediate(resolve));
+ assert.doesNotMatch(line.textContent,/100/);
+ h.bridge.actions.loadPortfolio24h=async()=>{throw Error('Archive missing');};h.context.bindHomePriceChange();
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(line.textContent,'24h price change unavailable');assert.equal(line.dataset.tone,'neutral');
+ h.bridge.state.isConnected=false;h.context.bindHomePriceChange();assert.equal(line.hidden,true);
+});

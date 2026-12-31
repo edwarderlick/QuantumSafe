@@ -1,8 +1,29 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {truncateAssetBalance,assetBalanceView,priceChange,normalizeChartPoints,parseQwapApiHistory,chartPaths,poolPriceUsd,parsePoolChartEvents,readQwapChart,readQwapSpot} from './qwapChart.js';
+import {truncateAssetBalance,assetBalanceView,priceChange,normalizeChartPoints,parseQwapApiHistory,chartPaths,poolPriceUsd,parsePoolChartEvents,readQwapChart,readQwapSpot,readPortfolio24h} from './qwapChart.js';
 import {QWAP,QWAP_TOKENS} from './qwapConfig.js';
 const token={address:QWAP.wqms,decimals:18},quoteToken={address:QWAP.usdc,decimals:6};
 const state={token0:QWAP.wqms,reserve0:2n*10n**18n,reserve1:1000000n};
+test('24h change revalues current holdings at the historical cutoff, without scanning logs',async()=>{
+ const pair='0x'+'66'.repeat(20),reads=[];
+ const client={getBlock:async({blockNumber=10000n}={})=>({number:blockNumber,timestamp:blockNumber*10n}),getLogs:()=>assert.fail('No log scanning'),readContract:async args=>{
+  if(args.functionName==='getPair')return pair;
+  if(args.functionName==='token0')return QWAP.wqms;
+  reads.push(args.blockNumber);return [2n*10n**18n,1000000n,0];
+ }};
+ const holding={...token,balanceWei:2n*10n**18n,price:.75};
+ let result=await readPortfolio24h({client,tokens:{QMS:holding}});
+ assert.equal(result.absolute,.5);assert.equal(result.percent,50);assert.deepEqual(reads,[1360n]);
+ // More tokens increase the dollar movement, but do not change the market return.
+ result=await readPortfolio24h({client,tokens:{QMS:{...holding,balanceWei:4n*10n**18n}}});
+ assert.equal(result.absolute,1);assert.equal(result.percent,50);
+ result=await readPortfolio24h({client,tokens:{QMS:{...holding,price:.25}}});assert.equal(result.absolute,-.5);assert.equal(result.percent,-50);
+ result=await readPortfolio24h({client,tokens:{QMS:{...holding,price:.5}}});assert.equal(result.absolute,0);assert.equal(result.percent,0);
+ await assert.rejects(readPortfolio24h({client,tokens:{QMS:{...holding,price:0}}}),/current prices/);
+ await assert.rejects(readPortfolio24h({client:{...client,readContract:async a=>a.functionName==='getReserves'?Promise.reject(Error('Archive unavailable')):client.readContract(a)},tokens:{QMS:holding}}),/Archive unavailable/);
+ await assert.rejects(readPortfolio24h({client:{...client,getBlock:async()=>({number:100n,timestamp:1000n})},tokens:{QMS:holding}}),/24h history unavailable/);
+ const controller=new AbortController();controller.abort();await assert.rejects(readPortfolio24h({client,tokens:{QMS:holding},signal:controller.signal}),{name:'AbortError'});
+ assert.deepEqual(await readPortfolio24h({client,tokens:{}}),{absolute:0,percent:0});
+});
 test('current QWAP price reads current reserves without scanning logs or old blocks',async()=>{
  const calls=[],pair='0x'+'55'.repeat(20),client={getBlock:async args=>{assert.equal(args,undefined);calls.push('head');return {number:500n,timestamp:5000n};},getLogs:()=>assert.fail('Spot prices never need logs'),readContract:async args=>{calls.push(args.functionName);if(args.functionName==='getPair')return pair;if(args.functionName==='token0')return QWAP.wqms;assert.equal(args.blockNumber,500n);return [2n*10n**18n,1000000n,0];}};
  const result=await readQwapSpot({client,token});assert.equal(result.price,.5);assert.equal(result.asOf,5000000);assert.equal(result.source,'QWAP reserves');assert.deepEqual(calls.sort(),['getPair','getReserves','head','token0'].sort());

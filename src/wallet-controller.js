@@ -396,8 +396,7 @@
       const chg = $('.portfolio-change');
       if (chg) {
         if (!st?.isConnected) chg.innerHTML = '<span>Connect your wallet to see live balances on QMS Testnet.</span>';
-        else if (st.mustCreate) chg.innerHTML = '<span>Owner wallet: ' + (st.ownerBalance || '0 QMS') + ' · Deploy smart account to start</span>';
-        else chg.innerHTML = '<span>Owner wallet: ' + (st.ownerBalance || '0 QMS') + ' · QMS Testnet</span>';
+        else chg.innerHTML = '<span class="qs-owner-wallet-label">Owner wallet</span><strong class="qs-owner-wallet-value">' + htmlEscape(st.ownerBalance || '0 QMS') + '</strong>'+(st.mustCreate?'<span class="qs-owner-wallet-hint">Create an account to start</span>':'');
       }
       const sub = $('.tokens .h-row .sub');
       if (sub) {
@@ -512,6 +511,8 @@
     if (totalEl) {
       const priced = Object.values(TOKENS).some((t) => Number(t.price) > 0);
       const unit = totalEl.parentElement?.querySelector('.unit');
+      const currency = $('#qsPortfolioCurrency');
+      if(currency)currency.hidden=!st?.isConnected||!priced;
       if (!st?.isConnected || !priced) {
         totalEl.textContent = '—';
         if (unit) unit.textContent = 'USD unavailable';
@@ -520,7 +521,8 @@
         if (unit) unit.textContent = 'USD';
       }
     }
-    if(totalEl)totalEl.style.setProperty('--qs-number-length',String(totalEl.textContent.length));
+    if(totalEl){totalEl.style.setProperty('--qs-number-length',String(totalEl.textContent.length));totalEl.parentElement?.style?.setProperty('--qs-number-length',String(totalEl.textContent.length+1));}
+    if(route==='home'&&typeof bindHomePriceChange==='function')bindHomePriceChange();
     $$('.asset-grid .tok, .tokens .tok').forEach((card) => {
       const sym = $('.nm small', card)?.textContent?.trim();
       const t = TOKENS[sym];
@@ -593,6 +595,7 @@
   go = function(r) {
     const target=titles[r]?r:'home';
     if(target!=='swap'&&typeof cancelSwapMarketHistory==='function')cancelSwapMarketHistory();
+    if(target!=='home'&&typeof cancelHomePriceChange==='function')cancelHomePriceChange();
     if(target!==route&&!flowBusy&&overlay.classList.contains('open'))closeModal();
     const url=walletRouteUrl(target,location.search);
     if(location.pathname+location.search+location.hash!==url){

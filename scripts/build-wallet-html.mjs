@@ -24,7 +24,9 @@ const swapScreenPattern = /PAGES\.swap = \(\) => \{[\s\S]*?\n\};/;
 if (!swapScreenPattern.test(html)) throw new Error('Swap screen anchor missing; wallet build stopped.');
 html = html.replace(swapScreenPattern, () => readEmbed(path.join(root, 'src/wallet/swap-screen.js')));
 html = html.replace('<div class="portfolio-value"><span class="big" id="totalBig">0.00</span><span class="unit">USD</span></div>', '<div class="portfolio-value"><span class="big" id="totalBig">0.00</span><span class="unit">USD</span><button type="button" class="qs-balance-refresh" id="qsRefreshPortfolio" aria-label="Refresh balances and prices" title="Refresh balances and prices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 18 17"/></svg></button></div><p id="qsPortfolioEstimate" class="qs-portfolio-estimate" role="status">Estimated asset value · QMS Testnet</p>');
+html = html.replace('<div class="portfolio-value"><span class="big" id="totalBig">', '<div class="portfolio-value"><span class="qs-portfolio-currency" id="qsPortfolioCurrency" aria-hidden="true" hidden>$</span><span class="big" id="totalBig">');
 // Wallet metadata CSP needs the destination RPCs used by the verified bridge route.
+html=html.replace('<p id="qsPortfolioEstimate"', '<p id="qsPortfolio24h" class="qs-portfolio-24h" role="status" hidden></p><p id="qsPortfolioEstimate"');
 html=html.replaceAll("connect-src 'self'", "connect-src 'self' https://ethereum-sepolia-rpc.publicnode.com https://sepolia.drpc.org https://sepolia.gateway.tenderly.co");
 
 html=html.replaceAll('from your set of 16.', 'from your current key batch.').replaceAll('16 keys per set','Keys per batch depend on account version');

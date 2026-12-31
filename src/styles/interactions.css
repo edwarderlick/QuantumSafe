@@ -68,18 +68,30 @@ html.tab-hidden [data-qs-busy]:before{animation-play-state:paused}
 .portfolio-actions .paired:active,.portfolio-shortcuts button:active{transform:translateY(1px) scale(.98)}
 @media(prefers-reduced-motion:reduce){.portfolio-actions .paired,.portfolio-shortcuts button,.portfolio-shortcuts button svg,.portfolio-actions .paired svg,.nav a .ni svg{transition:none!important;transform:none!important}}
 @media(prefers-reduced-motion:reduce){.btn,.btn:before,.btn:after,.btn .btn-arrow,.btn .btn-arrow svg,.qs-copy,.qs-copy:before,.fbtn,#modal .x,.qs-flow-wcard .traces{transition:none!important;animation:none!important}.btn:hover,.btn:active,.qs-copy:hover,.qs-copy:active,.fbtn:hover,.fbtn:active,.btn:hover:before,.btn:hover:after,.btn:hover .btn-arrow svg,#modal.qs-acct-square .qs-flow-wcard:hover .traces{transform:none!important}#modal.qs-square-shell,#modal.qs-square-out,.modal-backdrop .modal,.qs-route-enter .page>*{animation:none!important;transform:none!important}}
-.home-screen .portfolio-caption{font-size:12px;color:var(--muted);font-weight:500}
-.home-screen .portfolio-value{gap:9px;align-items:center;flex-wrap:nowrap;margin-top:9px}
-.home-screen .portfolio-value .unit{font-size:11px;line-height:1;border:1px solid var(--line);border-radius:7px;padding:6px 7px;margin-top:12px;letter-spacing:normal;color:var(--muted)}
-.home-screen #totalBig{font-size:clamp(38px,calc(165cqi / var(--qs-number-length,4)),68px);font-variant-numeric:tabular-nums;line-height:1.05}
-.qs-balance-refresh{flex:none;display:grid;place-items:center;width:33px;height:33px;border:1px solid var(--line);border-radius:10px;background:var(--qs-control-face);color:var(--muted);margin:11px 0 0 4px;box-shadow:inset 0 1px 0 var(--qs-control-highlight);transition:transform .16s ease-out}
+.home-screen .portfolio-caption{font:500 11px/1.5 "Instrument Sans",var(--display),sans-serif;color:var(--muted)}
+.home-screen .portfolio-value{--qs-value-size:clamp(36px,calc(150cqi / var(--qs-number-length,5)),64px);gap:0;align-items:baseline;flex-wrap:nowrap;margin-top:10px}
+.home-screen .qs-portfolio-currency{font:550 var(--qs-value-size)/1 "Instrument Sans",var(--display),sans-serif;color:var(--ink);letter-spacing:-.04em}
+.home-screen .qs-portfolio-currency[hidden]{display:none}
+.home-screen .portfolio-value .unit{font:500 11px/1 "Instrument Sans",var(--display),sans-serif;border:0;border-radius:0;padding:0;margin:0 0 0 5px;letter-spacing:normal;color:var(--muted);white-space:nowrap}
+.home-screen #totalBig{font-family:"Instrument Sans",var(--display),sans-serif;font-size:var(--qs-value-size);font-weight:550;font-variant-numeric:tabular-nums;line-height:1}
+.qs-balance-refresh{flex:none;display:grid;place-items:center;align-self:center;width:36px;height:36px;border:1px solid var(--line);border-radius:50%;background:transparent;color:var(--muted);margin:0 0 0 10px;box-shadow:none;transition:transform .16s ease-out,opacity .16s ease-out}
 .qs-balance-refresh svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .qs-balance-refresh:not(:disabled):hover{color:var(--pink);transform:translateY(-1px)}.qs-balance-refresh:not(:disabled):active{transform:scale(.94)}.qs-balance-refresh:disabled{opacity:.45;cursor:default}
 .qs-balance-refresh[aria-busy="true"] svg{animation:qsControlBusy 1s linear infinite}
 .qs-balance-refresh:focus-visible{outline:2px solid var(--pink);outline-offset:3px}
-.qs-portfolio-estimate{font-size:10px;line-height:1.5;margin:9px 0 0;color:var(--muted);max-width:44ch}
-.home-screen .qs-portfolio-estimate{grid-column:1;grid-row:3}
-.home-screen .portfolio-change{grid-row:4;font-size:10px;margin-top:6px;color:var(--muted)}
+.qs-portfolio-estimate{font:10px/1.5 "Instrument Sans",var(--display),sans-serif;margin:8px 0 0;color:var(--muted);max-width:44ch}
+.home-screen .qs-portfolio-estimate{grid-column:1;grid-row:4}
+.home-screen .qs-portfolio-24h{grid-column:1;grid-row:3;margin:9px 0 0;font:600 13px/1.5 "Instrument Sans",var(--display),sans-serif;font-variant-numeric:tabular-nums;color:var(--muted)}
+.home-screen .qs-portfolio-24h[hidden]{display:none}
+.home-screen .qs-portfolio-24h[data-tone="gain"]{color:#24823f}
+.home-screen .qs-portfolio-24h[data-tone="loss"]{color:#bc3547}
+[data-theme="dark"] .home-screen .qs-portfolio-24h[data-tone="gain"]{color:#a4e85b}
+[data-theme="dark"] .home-screen .qs-portfolio-24h[data-tone="loss"]{color:#ff8797}
+.home-screen .portfolio-change{display:flex;align-items:baseline;flex-wrap:wrap;grid-row:5;width:fit-content;max-width:100%;gap:6px 12px;font-size:10px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);color:var(--muted)}
+.home-screen .portfolio-change[hidden]{display:none}
+.home-screen .portfolio-change .qs-owner-wallet-label{font:10px/1.5 "Instrument Sans",var(--display),sans-serif;color:var(--muted)}
+.home-screen .portfolio-change .qs-owner-wallet-value{font:550 11px/1.5 "Instrument Sans",var(--display),sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
+.home-screen .qs-owner-wallet-hint{flex-basis:100%;font-size:10px;color:var(--muted)}
 .home-screen{--qs-home-pink:#b8238d;--qs-home-action-face:#faf9f8;--qs-home-action-ink:#302b30;--qs-home-action-line:#ded9dd;--qs-home-tray:#f2efF1}
 [data-theme="dark"] .home-screen{--qs-home-action-face:#242325;--qs-home-action-ink:#f0edef;--qs-home-action-line:#ffffff1c;--qs-home-tray:#19181a}
 .home-screen .portfolio-actions{grid-template-columns:minmax(0,1fr) 42px minmax(0,1fr);gap:9px;width:min(440px,100%);margin-top:20px}
@@ -88,12 +100,12 @@ html.tab-hidden [data-qs-busy]:before{animation-play-state:paused}
 .home-screen .portfolio-actions #recvBtn{background:var(--qs-home-action-face);color:var(--qs-home-action-ink);border:1px solid var(--qs-home-action-line);box-shadow:inset 0 1px 0 var(--qs-control-highlight),0 3px 8px #00000010}
 .home-screen .portfolio-actions #recvBtn svg{width:18px;height:18px}
 [data-theme] .home-screen .portfolio-actions .plus{width:42px;height:42px;border-radius:50%;border:1px solid var(--qs-home-action-line);background:var(--qs-home-action-face);color:var(--qs-home-action-ink);box-shadow:inset 0 1px 0 var(--qs-control-highlight);margin:0}
-.home-screen .portfolio-shortcuts{display:grid;grid-row:3/5;align-self:center;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;width:min(440px,100%);margin-top:13px;padding:4px;border:1px solid var(--qs-home-action-line);border-radius:15px;background:var(--qs-home-tray)}
+.home-screen .portfolio-shortcuts{display:grid;grid-row:3/6;align-self:center;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;width:min(440px,100%);margin-top:13px;padding:4px;border:1px solid var(--qs-home-action-line);border-radius:15px;background:var(--qs-home-tray)}
 .home-screen .portfolio-shortcuts button{justify-content:center;min-height:40px;border-radius:10px;font-size:11px;font-weight:550;padding:7px 9px;background:transparent;border:1px solid transparent;box-shadow:none;color:var(--qs-home-action-ink)}
 .home-screen .portfolio-shortcuts [data-go="swap"]{color:var(--qs-home-action-ink);border-color:transparent;background:transparent}
 [data-theme] .home-screen .portfolio .portfolio-shortcuts button{color:var(--qs-home-action-ink)}
 .home-screen .portfolio-shortcuts button svg{width:14px;height:14px}
-@media(min-width:1001px) and (max-width:1250px){.home-screen .portfolio-actions{grid-column:1;grid-row:5;width:100%}.home-screen .portfolio-shortcuts{grid-column:1;grid-row:6;width:100%}}
+@media(min-width:1001px) and (max-width:1250px){.home-screen .portfolio-actions{grid-column:1;grid-row:6;width:100%}.home-screen .portfolio-shortcuts{grid-column:1;grid-row:7;width:100%}}
 @media(max-width:600px){.home-screen .portfolio-actions{margin-top:16px}.home-screen .portfolio-actions .paired:first-child,.home-screen .portfolio-actions .paired:last-child{padding-inline:9px;font-size:11px}.home-screen .portfolio-shortcuts button{font-size:10px;padding-inline:5px;gap:5px}.qs-portfolio-estimate{font-size:9px}}
 @media(prefers-reduced-motion:reduce){.qs-balance-refresh,.qs-balance-refresh svg{animation:none!important;transition:none!important}}
 .tab-hidden .qs-balance-refresh svg{animation-play-state:paused}

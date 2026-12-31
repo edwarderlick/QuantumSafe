@@ -140,6 +140,39 @@ async function loadHistory({client,token,range,signal}){
  abort();return {points:normalizeChartPoints(prices),volumes,volumeAvailable:volumeComplete&&volumeRows.length>0,sampled:!full||!volumeComplete,pair:basePair,source:'QWAP on-chain',asOf:Number(head.timestamp)*1000};
 }
 const spotCache=new Map();
+/** Revalue today's holdings at yesterday's prices; transfers are not market returns. */
+export async function readPortfolio24h({client,tokens,chainId=19480,signal}){
+ if(Number(chainId)!==19480)throw Error('24h prices are available on QMS Testnet only.');
+ const abort=()=>signal?.throwIfAborted();abort();
+ const holdings=Object.values(tokens||{}).map(token=>({...token,amount:Number(assetBalanceView(token).exact)})).filter(t=>t.amount>0);
+ if(!holdings.length)return {absolute:0,percent:0};
+ if(holdings.some(t=>!(Number(t.price)>0)))throw Error('Some current prices are unavailable.');
+ const head=await client.getBlock(),cutoff=head.timestamp-86400n;
+ let lo=0n,hi=head.number;
+ if(cutoff<0n||(await client.getBlock({blockNumber:0n})).timestamp>cutoff)throw Error('24h history unavailable.');
+ // Find the final block at or before the cutoff, without scanning pool event logs.
+ while(lo<hi){abort();const mid=(lo+hi+1n)/2n;const block=await client.getBlock({blockNumber:mid});if(block.timestamp<=cutoff)lo=mid;else hi=mid-1n;}
+ const baseline=await client.getBlock({blockNumber:lo});
+ if(cutoff-baseline.timestamp>300n)throw Error('24h history unavailable.');
+ const rows=await mapLimit(holdings,3,async token=>{
+  abort();const address=token.address==='native'?QWAP.wqms:token.address;
+  if(!isAddress(address||'',{strict:false}))throw Error('24h history unavailable.');
+  const meta={...token,address:getAddress(address.toLowerCase()),decimals:token.decimals??18};
+  const pools=await resolveQwapPools({client,token:meta,signal});abort();
+  const states=await Promise.all(pools.pairs.map(async address=>{
+   const [reserve0,reserve1]=await client.readContract({address,abi:PAIR_ABI,functionName:'getReserves',blockNumber:lo});
+   return {...pools.metadata.get(address),reserve0,reserve1};
+  }));abort();
+  const state=address=>states[pools.pairs.indexOf(address)];
+  const price=poolPriceUsd({baseState:state(pools.basePair),quoteState:state(pools.quotePair),bridgeState:pools.bridgePair?state(pools.bridgePair):null,token:meta,quoteToken:pools.quoteToken,bridgeQuoteToken:pools.bridgeQuoteToken});
+  if(!(price>0))throw Error('24h history unavailable.');
+  return {before:token.amount*price,now:token.amount*Number(token.price)};
+ });abort();
+ const before=rows.reduce((sum,r)=>sum+r.before,0),now=rows.reduce((sum,r)=>sum+r.now,0);
+ if(!Number.isFinite(before)||!Number.isFinite(now)||!(before>0))throw Error('24h history unavailable.');
+ const absolute=now-before;
+ return {absolute,percent:absolute/before*100,asOf:Number(head.timestamp)*1000};
+}
 export async function readQwapSpot({client,token,chainId=19480,signal}){
  if(Number(chainId)!==19480)throw Error('QWAP prices are available on QMS Testnet only.');
  const address=token.address==='native'?QWAP.wqms:token.address;
