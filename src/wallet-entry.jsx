@@ -436,7 +436,7 @@ function WalletBridge() {
       refreshPreviousFunds:()=>walletRef.current.refreshPreviousFunds(),
       async loadAssetChart(sym,range,options={}) { const token=tokens[sym];if(!token)throw new Error('Choose a supported asset.');return readQwapChart({client:getPublicClient(walletRef.current.activeChainId),chainId:walletRef.current.activeChainId,token,range,signal:options.signal}); },
       async loadAssetSpot(sym,options={}) { const token=tokens[sym];if(!token)throw new Error('Choose a supported asset.');return readQwapSpot({client:getPublicClient(walletRef.current.activeChainId),chainId:walletRef.current.activeChainId,token,signal:options.signal}); },
-      async loadPortfolio24h(options={}) { return readPortfolio24h({client:getPublicClient(walletRef.current.activeChainId),chainId:walletRef.current.activeChainId,tokens,signal:options.signal}); },
+      async loadPortfolio24h(options={}) { return readPortfolio24h({client:getPublicClient(walletRef.current.activeChainId),chainId:walletRef.current.activeChainId,tokens,signal:options.signal,storage:localStorage}); },
       dappSnapshot:()=>dappServiceRef.current.snapshot(),
       pairDapp:uri=>dappServiceRef.current.pair(uri),
       disconnectDapp:topic=>dappServiceRef.current.disconnect(topic),

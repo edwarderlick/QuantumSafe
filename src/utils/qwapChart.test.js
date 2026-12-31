@@ -4,8 +4,8 @@ import {QWAP,QWAP_TOKENS} from './qwapConfig.js';
 const token={address:QWAP.wqms,decimals:18},quoteToken={address:QWAP.usdc,decimals:6};
 const state={token0:QWAP.wqms,reserve0:2n*10n**18n,reserve1:1000000n};
 test('24h change revalues current holdings at the historical cutoff, without scanning logs',async()=>{
- const pair='0x'+'66'.repeat(20),reads=[];
- const client={getBlock:async({blockNumber=10000n}={})=>({number:blockNumber,timestamp:blockNumber*10n}),getLogs:()=>assert.fail('No log scanning'),readContract:async args=>{
+ const pair='0x'+'66'.repeat(20),reads=[];let blocks=0;
+ const client={getBlock:async({blockNumber=10000n}={})=>{blocks++;return {number:blockNumber,timestamp:blockNumber*10n};},getLogs:()=>assert.fail('No log scanning'),readContract:async args=>{
   if(args.functionName==='getPair')return pair;
   if(args.functionName==='token0')return QWAP.wqms;
   reads.push(args.blockNumber);return [2n*10n**18n,1000000n,0];
@@ -13,9 +13,11 @@ test('24h change revalues current holdings at the historical cutoff, without sca
  const holding={...token,balanceWei:2n*10n**18n,price:.75};
  let result=await readPortfolio24h({client,tokens:{QMS:holding}});
  assert.equal(result.absolute,.5);assert.equal(result.percent,50);assert.deepEqual(reads,[1360n]);
+ assert.ok(blocks<=4,'Regular block times should need at most four block reads');const firstBlocks=blocks;
  // More tokens increase the dollar movement, but do not change the market return.
  result=await readPortfolio24h({client,tokens:{QMS:{...holding,balanceWei:4n*10n**18n}}});
  assert.equal(result.absolute,1);assert.equal(result.percent,50);
+ assert.equal(blocks,firstBlocks);assert.equal(reads.length,1,'Balance changes reuse historical prices');
  result=await readPortfolio24h({client,tokens:{QMS:{...holding,price:.25}}});assert.equal(result.absolute,-.5);assert.equal(result.percent,-50);
  result=await readPortfolio24h({client,tokens:{QMS:{...holding,price:.5}}});assert.equal(result.absolute,0);assert.equal(result.percent,0);
  await assert.rejects(readPortfolio24h({client,tokens:{QMS:{...holding,price:0}}}),/current prices/);
@@ -28,6 +30,33 @@ test('current QWAP price reads current reserves without scanning logs or old blo
  const calls=[],pair='0x'+'55'.repeat(20),client={getBlock:async args=>{assert.equal(args,undefined);calls.push('head');return {number:500n,timestamp:5000n};},getLogs:()=>assert.fail('Spot prices never need logs'),readContract:async args=>{calls.push(args.functionName);if(args.functionName==='getPair')return pair;if(args.functionName==='token0')return QWAP.wqms;assert.equal(args.blockNumber,500n);return [2n*10n**18n,1000000n,0];}};
  const result=await readQwapSpot({client,token});assert.equal(result.price,.5);assert.equal(result.asOf,5000000);assert.equal(result.source,'QWAP reserves');assert.deepEqual(calls.sort(),['getPair','getReserves','head','token0'].sort());
  const aborted=new AbortController();aborted.abort();await assert.rejects(readQwapSpot({client,token,signal:aborted.signal}),{name:'AbortError'});
+});
+
+test('24h history coalesces native/wrapped reads and persists only reusable prices',async()=>{
+ const rows=new Map(),storage={getItem:key=>rows.get(key)||null,setItem:(key,value)=>rows.set(key,value)};
+ const pair='0x'+'77'.repeat(20);let reserves=0,blocks=0;
+ const client={getBlock:async({blockNumber=10000n}={})=>{blocks++;return {number:blockNumber,timestamp:blockNumber*10n};},readContract:async args=>{
+  if(args.functionName==='getPair')return pair;if(args.functionName==='token0')return QWAP.wqms;reserves++;return [2n*10n**18n,1000000n,0];
+ }};
+ const holdings={QMS:{...token,address:'native',balanceExact:'2',price:.75},WQMS:{...token,balanceExact:'2',price:.75}};
+ const [first,second]=await Promise.all([readPortfolio24h({client,tokens:holdings,storage}),readPortfolio24h({client,tokens:holdings,storage})]);
+ assert.equal(first.absolute,1);assert.deepEqual(first,second);assert.equal(reserves,1);assert.ok(blocks<=4);assert.equal(rows.size,1);
+ const coldClient={getBlock:()=>assert.fail('Fresh persisted prices avoid another block search'),readContract:()=>assert.fail('Fresh persisted prices avoid reserve reads')};
+ const restored=await readPortfolio24h({client:coldClient,tokens:{QMS:{...holdings.QMS,balanceExact:'4',price:1}},storage});
+ assert.equal(restored.absolute,2);assert.equal(restored.percent,100);
+ const serialized=[...rows.values()][0];assert.doesNotMatch(serialized,/balance|amount|owner/);
+ const expired=JSON.parse(serialized);expired.at=Date.now()-61000;rows.set([...rows.keys()][0],JSON.stringify(expired));
+ const freshClient={...client};await readPortfolio24h({client:freshClient,tokens:holdings,storage});assert.equal(reserves,2);
+});
+
+test('24h cutoff remains correct when block intervals change',async()=>{
+ const stamp=n=>n<=1000n?n*4n:4000n+(n-1000n)*10n;
+ const pair='0x'+'88'.repeat(20);let historicalBlock;
+ const client={getBlock:async({blockNumber=10000n}={})=>({number:blockNumber,timestamp:stamp(blockNumber)}),readContract:async args=>{
+  if(args.functionName==='getPair')return pair;if(args.functionName==='token0')return QWAP.wqms;historicalBlock=args.blockNumber;return [2n*10n**18n,1000000n,0];
+ }};
+ await readPortfolio24h({client,tokens:{QMS:{...token,balanceExact:'2',price:.75}}});
+ const cutoff=stamp(10000n)-86400n;assert.ok(stamp(historicalBlock)<=cutoff);assert.ok(stamp(historicalBlock+1n)>cutoff);
 });
 test('token balance truncation never rounds up and preserves an exact bigint tooltip',()=>{
  for(const [a,b]of [['2.299998999999999999','2.299998'],['0.000000999','0'],['1.999999999','1.999999'],['10000000000000000000.123456789','10000000000000000000.123456'],['0.1','0.1'],['15.000000','15']])assert.equal(truncateAssetBalance(a),b);

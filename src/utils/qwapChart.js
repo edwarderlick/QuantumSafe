@@ -140,38 +140,78 @@ async function loadHistory({client,token,range,signal}){
  abort();return {points:normalizeChartPoints(prices),volumes,volumeAvailable:volumeComplete&&volumeRows.length>0,sampled:!full||!volumeComplete,pair:basePair,source:'QWAP on-chain',asOf:Number(head.timestamp)*1000};
 }
 const spotCache=new Map();
+const portfolioHistoryCache=new WeakMap();
+function portfolioHistory(client){
+ if(!portfolioHistoryCache.has(client))portfolioHistoryCache.set(client,{prices:new Map()});
+ return portfolioHistoryCache.get(client);
+}
+async function portfolioBaseline(client,cache){
+ if(cache.baseline&&Date.now()-cache.baseline.at<60000)return cache.baseline.pending;
+ const entry={at:Date.now()};cache.baseline=entry;
+ entry.pending=(async()=>{
+  const head=await client.getBlock(),cutoff=head.timestamp-86400n;
+  if(cutoff<0n)throw Error('24h history unavailable.');
+  let low=await client.getBlock({blockNumber:0n}),high=head;
+  if(low.timestamp>cutoff)throw Error('24h history unavailable.');
+  // Timestamp interpolation normally locates yesterday in one probe. Every estimate
+  // is checked against its next block; irregular block times fall back to bisection.
+  for(let round=0;high.number-low.number>1n;round++){
+   const span=high.number-low.number,elapsed=high.timestamp-low.timestamp;
+   let offset=round<4&&elapsed>0n?(cutoff-low.timestamp)*span/elapsed:span/2n;
+   if(offset<1n)offset=1n;if(offset>=span)offset=span-1n;
+   const number=low.number+offset;
+   const [block,next]=await Promise.all([client.getBlock({blockNumber:number}),number+1n===high.number?high:client.getBlock({blockNumber:number+1n})]);
+   if(block.timestamp<=cutoff){low=block;if(next.timestamp>cutoff){high=next;break;}low=next;}
+   else high=block;
+  }
+  if(cutoff-low.timestamp>300n)throw Error('24h history unavailable.');
+  return {number:low.number,asOf:Number(head.timestamp)*1000};
+ })();
+ try{return await entry.pending;}catch(error){if(cache.baseline===entry)cache.baseline=null;throw error;}
+}
+async function portfolioHistoricalPrice(client,token,cache,storage){
+ const address=token.address==='native'?QWAP.wqms:token.address;
+ if(!isAddress(address||'',{strict:false}))throw Error('24h history unavailable.');
+ const meta={...token,address:getAddress(address.toLowerCase()),decimals:token.decimals??18};
+ // USDC is QWAP's USD quotation unit, rather than an independently priced asset.
+ if(same(meta.address,QWAP.usdc))return {price:1};
+ const key=meta.address.toLowerCase()+':'+meta.decimals,storedKey='qs:qwap:24h:v1:19480:'+key;
+ const fresh=row=>Number.isFinite(row?.price)&&row.price>0&&Date.now()-row.at>=0&&Date.now()-row.at<60000;
+ let hit=cache.prices.get(key);
+ if(hit&&Date.now()-hit.at<60000)return hit.pending;
+ try{const row=JSON.parse(storage?.getItem(storedKey)||'null');if(fresh(row))return row;}catch{/* Storage is optional. */}
+ const entry={at:Date.now()};cache.prices.set(key,entry);
+ entry.pending=(async()=>{
+  const [baseline,pools]=await Promise.all([portfolioBaseline(client,cache),resolveQwapPools({client,token:meta})]);
+  const states=await Promise.all(pools.pairs.map(async address=>{
+   const [reserve0,reserve1]=await client.readContract({address,abi:PAIR_ABI,functionName:'getReserves',blockNumber:baseline.number});
+   return {...pools.metadata.get(address),reserve0,reserve1};
+  }));
+  const state=address=>states[pools.pairs.indexOf(address)];
+  const price=poolPriceUsd({baseState:state(pools.basePair),quoteState:state(pools.quotePair),bridgeState:pools.bridgePair?state(pools.bridgePair):null,token:meta,quoteToken:pools.quoteToken,bridgeQuoteToken:pools.bridgeQuoteToken});
+  if(!(price>0))throw Error('24h history unavailable.');
+  const row={price,asOf:baseline.asOf,at:Date.now()};
+  try{storage?.setItem(storedKey,JSON.stringify(row));}catch{/* Storage is optional. */}
+  return row;
+ })();
+ try{return await entry.pending;}catch(error){if(cache.prices.get(key)===entry)cache.prices.delete(key);throw error;}
+}
 /** Revalue today's holdings at yesterday's prices; transfers are not market returns. */
-export async function readPortfolio24h({client,tokens,chainId=19480,signal}){
+export async function readPortfolio24h({client,tokens,chainId=19480,signal,storage}){
  if(Number(chainId)!==19480)throw Error('24h prices are available on QMS Testnet only.');
  const abort=()=>signal?.throwIfAborted();abort();
  const holdings=Object.values(tokens||{}).map(token=>({...token,amount:Number(assetBalanceView(token).exact)})).filter(t=>t.amount>0);
  if(!holdings.length)return {absolute:0,percent:0};
  if(holdings.some(t=>!(Number(t.price)>0)))throw Error('Some current prices are unavailable.');
- const head=await client.getBlock(),cutoff=head.timestamp-86400n;
- let lo=0n,hi=head.number;
- if(cutoff<0n||(await client.getBlock({blockNumber:0n})).timestamp>cutoff)throw Error('24h history unavailable.');
- // Find the final block at or before the cutoff, without scanning pool event logs.
- while(lo<hi){abort();const mid=(lo+hi+1n)/2n;const block=await client.getBlock({blockNumber:mid});if(block.timestamp<=cutoff)lo=mid;else hi=mid-1n;}
- const baseline=await client.getBlock({blockNumber:lo});
- if(cutoff-baseline.timestamp>300n)throw Error('24h history unavailable.');
+ const cache=portfolioHistory(client);
  const rows=await mapLimit(holdings,3,async token=>{
-  abort();const address=token.address==='native'?QWAP.wqms:token.address;
-  if(!isAddress(address||'',{strict:false}))throw Error('24h history unavailable.');
-  const meta={...token,address:getAddress(address.toLowerCase()),decimals:token.decimals??18};
-  const pools=await resolveQwapPools({client,token:meta,signal});abort();
-  const states=await Promise.all(pools.pairs.map(async address=>{
-   const [reserve0,reserve1]=await client.readContract({address,abi:PAIR_ABI,functionName:'getReserves',blockNumber:lo});
-   return {...pools.metadata.get(address),reserve0,reserve1};
-  }));abort();
-  const state=address=>states[pools.pairs.indexOf(address)];
-  const price=poolPriceUsd({baseState:state(pools.basePair),quoteState:state(pools.quotePair),bridgeState:pools.bridgePair?state(pools.bridgePair):null,token:meta,quoteToken:pools.quoteToken,bridgeQuoteToken:pools.bridgeQuoteToken});
-  if(!(price>0))throw Error('24h history unavailable.');
+  abort();const {price}=await portfolioHistoricalPrice(client,token,cache,storage);abort();
   return {before:token.amount*price,now:token.amount*Number(token.price)};
  });abort();
  const before=rows.reduce((sum,r)=>sum+r.before,0),now=rows.reduce((sum,r)=>sum+r.now,0);
  if(!Number.isFinite(before)||!Number.isFinite(now)||!(before>0))throw Error('24h history unavailable.');
  const absolute=now-before;
- return {absolute,percent:absolute/before*100,asOf:Number(head.timestamp)*1000};
+ return {absolute,percent:absolute/before*100};
 }
 export async function readQwapSpot({client,token,chainId=19480,signal}){
  if(Number(chainId)!==19480)throw Error('QWAP prices are available on QMS Testnet only.');

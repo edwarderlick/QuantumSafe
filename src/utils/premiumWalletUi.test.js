@@ -1882,3 +1882,13 @@ test('Home 24h change handles missing history, disconnects and obsolete account 
  await new Promise(resolve=>setImmediate(resolve));assert.equal(line.textContent,'24h price change unavailable');assert.equal(line.dataset.tone,'neutral');
  h.bridge.state.isConnected=false;h.context.bindHomePriceChange();assert.equal(line.hidden,true);
 });
+
+test('background polling preserves the 24h result and in-flight lookup',async()=>{
+ const h=harness({isConnected:true,isAccountDeployed:true}),line=h.node('qsPortfolio24h');let finish,calls=0;
+ h.bridge.actions.loadPortfolio24h=()=>{calls++;return new Promise(resolve=>{finish=resolve;});};
+ h.context.bindHomePriceChange();await Promise.resolve();
+ h.bridge.state.tokenBalancesLoading=true;h.context.bindHomePriceChange();
+ h.bridge.state.tokenBalancesLoading=false;h.context.bindHomePriceChange();assert.equal(calls,1);
+ finish({absolute:.35,percent:.09});await new Promise(resolve=>setImmediate(resolve));const text=line.textContent;
+ h.bridge.state.tokenBalancesLoading=true;h.context.bindHomePriceChange();assert.equal(line.textContent,text);assert.equal(line.dataset.tone,'gain');
+});

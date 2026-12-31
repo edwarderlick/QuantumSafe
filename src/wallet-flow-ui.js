@@ -2066,13 +2066,16 @@ function bindHomePriceChange(force=false){
  line.hidden=false;
  const paint=(text,tone='neutral')=>{line.textContent=text;line.dataset.tone=tone;line.title='Price movement of your current holdings over 24 hours. Excludes deposits and withdrawals. QMS Testnet estimates.';};
  if(state.tokenError){cancelHomePriceChange();paint('24h price change unavailable');return;}
- if(state.tokenBalancesLoading){cancelHomePriceChange();paint('Loading 24h price change…');return;}
+ if(state.tokenBalancesLoading){
+  if(homePriceChangeJob?.scope!==scope)cancelHomePriceChange();
+  paint(homePriceChangeJob?.text||'Loading 24h price change…',homePriceChangeJob?.tone);return;
+ }
  const key=scope+JSON.stringify(tokens.map(t=>[t.address,t.balanceWei?.toString(),t.balanceExact,t.price]));
  if(!force&&homePriceChangeJob?.key===key&&Date.now()-homePriceChangeJob.at<60000){paint(homePriceChangeJob.text||'Loading 24h price change…',homePriceChangeJob.tone);return;}
  cancelHomePriceChange();
  const action=getBridge()?.actions.loadPortfolio24h;
  if(typeof action!=='function'){paint('24h price change unavailable');return;}
- const job={key,at:Date.now(),controller:new AbortController()};homePriceChangeJob=job;
+ const job={key,scope,at:Date.now(),controller:new AbortController()};homePriceChangeJob=job;
  paint('Loading 24h price change…');
  const valid=()=>homePriceChangeJob===job&&route==='home'&&securityScope(current())===scope;
  const timer=setTimeout(()=>{if(!valid())return;job.controller.abort();job.text='24h price change unavailable';paint(job.text);},25000);
