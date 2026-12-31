@@ -318,7 +318,7 @@ describe('standalone-wallet landing navigation',()=>{
   for(const isConnected of [false,true]){
    navContext.__qaNavbarWallet={chainConfig:{chainId:19480,name:'QMS Testnet',shortName:'QMS',contracts:getContractAddresses(19480)},isConnected,isAccountDeployed:true,isCorrectChain:true,address:'0x1111111111111111111111111111111111111111',shortAddress:'0x111...111'};
    const html=renderToStaticMarkup(React.createElement(StaticRouter,{location:'/'},React.createElement(navModule.exports.NavBar)));
-   assert.match(html,/QMS Testnet/);assert.match(html,/LIVE/);assert.match(html,/href="\/wallet.html#home"/);
+   assert.match(html,/QMS Testnet/);assert.match(html,/LIVE/);assert.match(html,/href="\/dashboard"/);
    assert.equal((html.match(/>Open wallet</g)||[]).length,1);assert.doesNotMatch(html,/header-direct-disconnect-btn|0x111/);
   }
  });

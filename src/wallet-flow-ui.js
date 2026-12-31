@@ -66,6 +66,7 @@ function invalidateStaleWork() {
 }
 function applyModalShell(shell) {
   try{
+    modal.classList.remove('qs-detail-shell','qs-token-detail');
     modal.classList.remove('qs-intro-shell','qs-flow-shell','qs-square-shell','qs-acct-square','qs-recv-square','qs-tx-square','qs-asset-square','qs-review-square','qs-create-square','qs-deposit-square','qs-security-square','qs-network-square','qs-updates-square','qs-compact-shell','qs-utility-shell','qs-recovery-square','qs-result-square','qs-swap-result','qs-square-out');
     overlay.classList.remove('qs-square-closing');
     String(shell||'').split(/\s+/).forEach(c=>{if(c)modal.classList.add(c);});
@@ -263,8 +264,8 @@ function showIntroShell(html){
   applyModalShell('qs-intro-shell');
   $$('[data-close]',modal).forEach(b=>b.onclick=closeModal);
 }
-function copyAddressButton(id,value){
-  return '<button type="button" class="qs-copy" id="'+id+'" data-copy-addr="'+esc(value)+'" aria-label="Copy address">Copy</button>';
+function copyAddressButton(id,value,label='address'){
+  return '<button type="button" class="qs-copy" id="'+id+'" data-copy-addr="'+esc(value)+'" aria-label="Copy '+esc(label.toLowerCase())+'">Copy</button>';
 }
 function bindCopy(id){
   const b=$(id.startsWith('#')?id:'#'+id);if(!b)return;
@@ -278,7 +279,7 @@ function bindCopy(id){
 function hashChip(label,value,copyId,href){
   if(!value)return '';
   const open=href?'<a class="qs-hash-open" href="'+esc(href)+'" target="_blank" rel="noreferrer" aria-label="Open in explorer">↗</a>':'';
-  return '<div class="qs-hash-row"><div class="qs-hash-copy"><small>'+esc(label)+'</small><b class="mono">'+esc(shortAddr(value))+'</b></div><div class="qs-hash-ops">'+copyAddressButton(copyId,value)+open+'</div></div>';
+  return '<div class="qs-hash-row"><div class="qs-hash-copy"><small>'+esc(label)+'</small><b class="mono" title="'+esc(value)+'">'+esc(shortAddr(value))+'</b></div><div class="qs-hash-ops">'+copyAddressButton(copyId,value,label)+open+'</div></div>';
 }
 function explorerLink(hash){
   if(!hash)return '';
@@ -1018,7 +1019,12 @@ function paintActivityEmpty(list, ctaId='qsActCta', useFilter=true) {
   const rows=Array.isArray(activity)?activity.filter(a=>activityMatchesLiveFilter(a,filter)):[];
   if(rows.length)return;
   const model=(helpers().activityEmptyState||(()=>({title:'No transactions yet',body:'Connect your wallet to see activity.',cta:'Connect wallet',action:'onboard'})))({stage,filter,syncing:!!s?.activitySyncing,error:s?.activityError||'',accountLookupError:s?.accountLookupError||'',accountLookupSlow:!!s?.accountLookupSlow});
-  list.innerHTML='<div class="qs-act-empty">'+ICON.clock.replace('<svg','<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8"')+'<h4>'+esc(model.title)+'</h4><p>'+esc(model.body)+'</p>'+(model.action==='none'||!model.cta?'':actionButton(ctaId,model.cta))+'</div>';
+  const html='<div class="qs-act-empty">'+ICON.clock.replace('<svg','<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8"')+'<h4>'+esc(model.title)+'</h4><p>'+esc(model.body)+'</p>'+(model.action==='none'||!model.cta?'':actionButton(ctaId,model.cta))+'</div>';
+  const renderKey=model.action+'|'+html;
+  if(list.__qsActivitySource===renderKey&&list.__qsActivityRendered===list.innerHTML)return;
+  list.innerHTML=html;
+  list.__qsActivitySource=renderKey;
+  list.__qsActivityRendered=list.innerHTML;
   $('#'+ctaId)?.addEventListener('click',()=>{
     if(model.action==='receive'){if(!requireFlow())return;openReceive();}
     else if(model.action==='lookup')retryAccountLookup($('#'+ctaId));
@@ -1455,6 +1461,14 @@ function syncSwapTokenChips(trade){
   if(!trade||!swapState)return;
   syncTokenChip(tradeSwapEl(trade,'swapFrom'),swapState.from);
   syncTokenChip(tradeSwapEl(trade,'swapTo'),swapState.to);
+  // Token selection can update in place without remounting the trade screen.
+  for(const [id,sym] of [['swapFromEcho',swapState.from],['swapToEcho',swapState.to]]){
+    const echo=tradeSwapEl(trade,id);
+    if(echo&&echo.dataset?.qsSymbol!==sym){
+      echo.innerHTML=typeof tlogo==='function'?tlogo(sym):'';
+      if(echo.dataset)echo.dataset.qsSymbol=sym;
+    }
+  }
   const pair=tradeSwapEl(trade,'swapPair')||trade.querySelector?.('.chart-card h3')||trade.querySelector?.('h3');
   if(pair&&swapState.from&&swapState.to)pair.textContent='QWAP · '+swapState.from+' / '+swapState.to;
 }
@@ -1481,18 +1495,20 @@ function applySwapPairLogos(row,pair,item){
   try{row.classList?.add?.('qs-swap-recent-row');}catch{}
 }
 function swapPreviewRow(sym,delta,before,after){
-  const t=(typeof TOKENS==='object'&&TOKENS&&TOKENS[sym])||{};
+  const t=current()?.tokens?.[sym]||(typeof TOKENS==='object'&&TOKENS&&TOKENS[sym])||{};
   const d=6;
   // Derive live previews from base units, just like the final Review panel.
   const decimals=Number(t.decimals??18), change=parseCompactDecimal(String(delta));
-  if(t.balanceWei!=null && change && change.frac.length<=decimals){
+  const stored=t.balanceExact!=null?parseCompactDecimal(String(t.balanceExact)):null;
+  const balance=t.balanceWei!=null?BigInt(t.balanceWei):stored&&stored.frac.length<=decimals?BigInt(stored.intPart+stored.frac.padEnd(decimals,'0')):null;
+  if(balance!=null && change && change.frac.length<=decimals){
     const units=BigInt(change.intPart+change.frac.padEnd(decimals,'0'))*(change.neg?-1n:1n);
-    before=tokenUnitsText(BigInt(t.balanceWei),decimals);
-    after=tokenUnitsText(BigInt(t.balanceWei)+units,decimals);
+    before=tokenUnitsText(balance,decimals);
+    after=tokenUnitsText(balance+units,decimals);
   }else before=t.balanceExact??before;
-  if(Number(after)<0)return '<div class="live-row" role="status">'+tlogo(sym)+'<b>Not enough balance</b></div>';
+  if(Number(after)<0)return '<div class="live-row qs-swap-shortfall" role="status">'+tlogo(sym)+'<div class="live-meta"><b>'+esc(sym)+'</b><small>Available '+esc(displayReviewAmt(before,d))+'</small></div><span class="neg">Insufficient '+esc(sym)+'</span></div>';
   const chg=Number(delta);
-  const chgTxt=Number.isFinite(chg)?((chg<0?'−':'+')+displayReviewAmt(Math.abs(chg),d)):'';
+  const chgTxt=change?((change.neg?'−':'+')+displayReviewAmt(String(delta).replace(/^[-+]/,''),d)):Number.isFinite(chg)?((chg<0?'−':'+')+displayReviewAmt(Math.abs(chg),d)):'';
   return '<div class="live-row">'+tlogo(sym)+'<div class="live-meta"><b>'+esc(sym)+'</b><small class="qs-live-balances"><span>'+esc(displayReviewAmt(before,d))+'</span><span class="qs-live-arrow" aria-hidden="true">&#8594;</span><span>'+esc(displayReviewAmt(after,d))+'</span></small></div><span class="'+(chg<0?'neg':'pos')+'">'+chgTxt+'</span></div>';
 }
 function recentSwapRowHtml(item,idx){
@@ -1538,17 +1554,19 @@ function paintRecentSwaps(trade){
   if(!trade)return;
   injectSwapShadowStyles(trade);
   const liveActs=(()=>{try{const a=getBridge()?.state?.activity;return Array.isArray(a)?a:[];}catch{return [];}})();
-  const src=liveActs.length?liveActs:activity;
+  const src=Array.isArray(getBridge()?.state?.activity)?liveActs:activity;
   const swaps=src.filter(a=>a&&(a.type==='swap'||a.type==='wrap'||a.type==='unwrap'||swapPairFromActivity(a)));
   let recent=null;
   try{
     const cards=[...(trade.querySelectorAll?.('aside .card, aside section')||[])];
     recent=cards.find(c=>/Recent swaps/i.test((c.querySelector?.('h3')?.textContent||'')+' '+(c.textContent||'')));
   }catch{}
-  if(recent&&swaps.length){
-    recent.innerHTML='<div class="h-row"><h3>Recent swaps</h3></div><div class="qs-swap-recent-list">'+swaps.slice(0,6).map(a=>recentSwapRowHtml(a,src.indexOf(a))).join('')+'</div>';
+  if(recent){
+    const markup='<div class="h-row"><h3>Recent swaps <small>'+swaps.length+'</small></h3><button type="button" class="qs-swap-all-activity" data-go="activity">View all ↗</button></div>'+(swaps.length?'<div class="qs-swap-recent-list">'+swaps.slice(0,4).map(a=>recentSwapRowHtml(a,src.indexOf(a))).join('')+'</div>':'<div class="empty-state">No swaps recorded for this account yet.</div>');
+    if(recent.innerHTML!==markup)recent.innerHTML=markup;
+    const all=recent.querySelector?.('[data-go="activity"]');if(all)all.onclick=()=>go('activity');
     recent.querySelectorAll?.('[data-act]').forEach(b=>{
-      b.onclick=()=>{if(typeof inspectActivity==='function')inspectActivity(Number(b.getAttribute('data-act')));};
+      b.onclick=()=>{const record=src[Number(b.getAttribute('data-act'))];const idx=activity.findIndex(a=>a===record||(record?.txHash&&a.txHash===record.txHash));if(idx>=0&&typeof inspectActivity==='function')inspectActivity(idx);else toast('Activity is syncing. Try again shortly.');};
     });
   }
   paintSwapActivityRows(trade);
@@ -1575,11 +1593,33 @@ function syncLiveSwapAmount(trade){
   return raw;
 }
 function liveSwapQuoteRequest(){
-  return [String(swapState?.from||''),String(swapState?.to||''),String(swapState?.amt||'').trim(),String(swapState?.slippageBps??100),walletIdentity()].join('|');
+  return [String(swapState?.from||''),String(swapState?.to||''),String(swapState?.amt||'').trim(),String(swapState?.slippageBps??100),String(!!swapState?.slippageInvalid),walletIdentity()].join('|');
 }
 function tradeSwapEl(trade,id){return trade?.querySelector?.('#'+id)||trade?.getElementById?.(id)||null;}
+function paintSwapProjection(trade,quote){
+  if(!trade||!quote)return;
+  const preview=tradeSwapEl(trade,'swapLive'),caption=tradeSwapEl(trade,'swapBalanceCaption');
+  const from=swapState?.from,to=swapState?.to;
+  const f=current()?.tokens?.[from]||TOKENS?.[from],t=current()?.tokens?.[to]||TOKENS?.[to];
+  if(!preview||!f||!t)return;
+  const input=quote.amountInWei!=null?tokenUnitsText(BigInt(quote.amountInWei),f.decimals??18):String(swapState.amt);
+  const minimum=quote.amountOutMin!=null?tokenUnitsText(BigInt(quote.amountOutMin),t.decimals??18):String(quote.minOutNum??quote.outNum??'');
+  const blocked=updateSwapReviewBalance(trade);
+  if(caption)caption.textContent=blocked?'Quote only · input balance is insufficient.':'Minimum received, before network fees.';
+  const markup=swapPreviewRow(from,'-'+input,f.bal??0,Number(f.bal??0)-Number(input))+swapPreviewRow(to,minimum,t.bal??0,Number(t.bal??0)+Number(minimum));
+  if(preview.innerHTML!==markup)preview.innerHTML=markup;
+}
+function refreshSwapProjection(trade){
+  if(trade?.__qsLastQuote?.request===liveSwapQuoteRequest())paintSwapProjection(trade,trade.__qsLastQuote.quote);
+}
 function paintLiveSwapQuoteUi(trade,kind,data){
   if(!trade)return;
+  // Cosmetic state follows the real quote lifecycle; no timers or fake prices.
+  trade.host?.setAttribute('data-swap-quote',kind==='ok'?'ready':kind);
+  const quoteState=tradeSwapEl(trade,'swapQuoteState');
+  const quoteStateText={idle:'Enter an amount to get a quote',quoting:'Finding your quote',error:'Quote needs attention',ok:'Quote ready · review before signing'}[kind]||'';
+  if(quoteState&&quoteState.textContent!==quoteStateText)quoteState.textContent=quoteStateText;
+  if(kind!=='ok'){const routeLabel=tradeSwapEl(trade,'routeTxt');if(routeLabel)routeLabel.textContent=kind==='quoting'?'Checking route':'—';}
   syncSwapTokenChips(trade);
   const output=tradeSwapEl(trade,'swapOut');
   const rate=tradeSwapEl(trade,'rateTxt');
@@ -1597,6 +1637,7 @@ function paintLiveSwapQuoteUi(trade,kind,data){
   const hideErr=()=>{if(updateSwapReviewBalance(trade))return;if(!err)return;err.textContent='';try{err.classList.remove('show');}catch{}};
   const showErr=(msg)=>{if(updateSwapReviewBalance(trade))return;if(!err)return;err.textContent=msg||'';try{if(msg)err.classList.add('show');else err.classList.remove('show');}catch{}};
   if(kind==='idle'){
+    trade.__qsLastQuote=null;
     if(output){output.value='';output.placeholder='0.00';}
     if(rate)rate.textContent='—';
     if(min)min.textContent='—';
@@ -1607,6 +1648,7 @@ function paintLiveSwapQuoteUi(trade,kind,data){
     return;
   }
   if(kind==='quoting'){
+    trade.__qsLastQuote=null;
     if(output){output.value='';output.placeholder='…';}
     if(rate)rate.textContent='Fetching live QWAP quote…';
     if(min)min.textContent='…';
@@ -1616,6 +1658,7 @@ function paintLiveSwapQuoteUi(trade,kind,data){
     return;
   }
   if(kind==='error'){
+    trade.__qsLastQuote=null;
     if(output){output.value='';output.placeholder='—';}
     if(rate)rate.textContent='Quote unavailable';
     if(min)min.textContent='—';
@@ -1645,13 +1688,8 @@ function paintLiveSwapQuoteUi(trade,kind,data){
     if(/Slippage/i.test(label)){row.hidden=quote.mode==='wrap'||quote.mode==='unwrap';value.textContent=(Number(quote.slippageBps??swapState.slippageBps??100)/100)+'% maximum';}
     if(/^Route$/i.test(label.trim()))value.textContent=routeLabel;
   });
-  if(preview){
-    if(fromTok&&toTok){
-      preview.innerHTML=swapPreviewRow(swapState.from,-amt,fromTok.bal,fromTok.bal-amt)+swapPreviewRow(swapState.to,quote.minOutNum,toTok.bal,toTok.bal+quote.minOutNum);
-    }else{
-      preview.textContent='Pay '+formatSwapAmt(amt,fromTok?.dec)+' '+swapState.from+' · receive at least '+minStr+' '+swapState.to;
-    }
-  }
+  trade.__qsLastQuote={request:liveSwapQuoteRequest(),quote};
+  paintSwapProjection(trade,quote);
 }
 function isLiveAddr(value){
   if(typeof isAddr==='function')return isAddr(value);
@@ -1699,8 +1737,78 @@ function wrapShadowSwapPickers(trade){
     };
   });
 }
+let previousSwapMotionPair='';
+let swapMarketJob=null;
+function cancelSwapMarketHistory(){swapMarketJob?.controller.abort();swapMarketJob=null;}
+function bindSwapMarketHistory(trade,force=false){
+  const chart=tradeSwapEl(trade,'swapChart');
+  if(!trade?.host||!chart||route!=='swap')return;
+  const sym=swapState.from;
+  let selectedRange=window.__QS_SWAP_MARKET_RANGE__||'1D';if(!['1H','1D','1W','1M','All'].includes(selectedRange))selectedRange='1D';window.__QS_SWAP_MARKET_RANGE__=selectedRange;
+  const range=selectedRange,key=[current()?.activeChainId,sym,swapState.to,range].join('|');
+  trade.querySelectorAll?.('#swapRanges [data-r]').forEach(button=>{button.setAttribute('aria-pressed',String(button.dataset.r===range));button.classList.toggle('on',button.dataset.r===range);button.onclick=()=>{window.__QS_SWAP_MARKET_RANGE__=button.dataset.r;bindSwapMarketHistory(trade,true);};});
+  if(!force&&swapMarketJob?.trade===trade&&swapMarketJob.key===key&&(swapMarketJob.pending||Date.now()-swapMarketJob.at<60000))return;
+  const keep=swapMarketJob?.trade===trade&&swapMarketJob.key===key&&swapMarketJob.loaded;
+  cancelSwapMarketHistory();
+  const job={trade,key,controller:new AbortController(),pending:true,at:Date.now(),loaded:!!keep};swapMarketJob=job;
+  const el=id=>tradeSwapEl(trade,id),text=(id,value)=>{const n=el(id);if(n)n.textContent=value;};
+  const valid=()=>swapMarketJob===job&&!job.controller.signal.aborted&&trade.host.isConnected!==false&&route==='swap'&&swapState.from===sym&&window.__QS_SWAP_MARKET_RANGE__===range;
+  const formatPrice=value=>helpers().formatChartPrice?helpers().formatChartPrice(value):new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumSignificantDigits:6}).format(value);
+  text('swapMarketUnit',sym+' price · USD quote units');
+  text('swapMarketSource',keep?'Updating QWAP pool history…':'Reading QWAP pool observations…');
+  chart.setAttribute?.('aria-busy','true');
+  if(!keep){text('swapMarketPrice','—');text('swapMarketChange','—');chart.innerHTML='<div class="qs-swap-chart-loading"><span></span><p>Loading on-chain history</p></div>';}
+  const available=Number(current()?.tokens?.[sym]?.price);
+  if(available>0){job.walletPrice=available;text('swapMarketPrice',formatPrice(available));text('swapMarketFreshness','Latest available price · updating reserves');}
+  const spot=getBridge()?.actions.loadAssetSpot;
+  if(typeof spot==='function')Promise.resolve().then(()=>spot(sym,{signal:job.controller.signal})).then(data=>{
+    if(!valid()||!(Number(data?.price)>0))return;
+    job.spot=data;text('swapMarketPrice',formatPrice(data.price));text('swapMarketFreshness','Pool reserves · '+new Date(data.asOf).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}));
+    if(job.firstHistory>0){const percent=(data.price/job.firstHistory-1)*100;text('swapMarketChange',(percent>0?'+':'')+percent.toFixed(2)+'%');const node=el('swapMarketChange');if(node?.dataset)node.dataset.tone=percent<0?'down':percent>0?'up':'neutral';}
+  }).catch(()=>{if(valid())text('swapMarketFreshness',job.walletPrice?'Last available price · reserves unavailable':'Waiting for verified pool history');});
+  const fail=()=>{
+    if(!valid())return;
+    chart.innerHTML='<div class="qs-swap-chart-empty"><b>History unavailable</b><span>No verified pool history was returned for '+esc(sym)+'.</span><button type="button" id="swapChartRetry">Retry history ↻</button></div>';
+    if(!job.spot&&!job.walletPrice)text('swapMarketPrice','—');text('swapMarketChange','—');text('swapMarketSource','History unavailable · current price is independent');
+    const retry=el('swapChartRetry');if(retry)retry.onclick=()=>bindSwapMarketHistory(trade,true);
+  };
+  const load=getBridge()?.actions.loadAssetChart;
+  if(typeof load!=='function'){fail();job.pending=false;chart.setAttribute?.('aria-busy','false');return;}
+  Promise.resolve().then(()=>load(sym,range,{signal:job.controller.signal})).then(data=>{
+    if(!valid())return;
+    const points=(data?.points||[]).filter(p=>Number.isFinite(p.time)&&Number.isFinite(p.price)&&p.price>0).sort((a,b)=>a.time-b.time);
+    if(!points.length)throw new Error('No history');
+    const paths=helpers().chartPaths(points),change=helpers().priceChange(points);
+    const price=value=>helpers().formatChartPrice?helpers().formatChartPrice(value):new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumSignificantDigits:6}).format(value);
+    job.firstHistory=points.length>1?points[0].price:null;
+    const latest=job.spot&&Number(job.spot.asOf)>=Number(data.asOf||0)?job.spot.price:change.current;
+    const percent=job.firstHistory>0?(latest/job.firstHistory-1)*100:null;
+    text('swapMarketPrice',price(latest));if(!job.spot)text('swapMarketFreshness','Latest history observation');
+    text('swapMarketChange',percent==null?'One observation':(percent>0?'+':'')+percent.toFixed(2)+'%');
+    const delta=el('swapMarketChange');if(delta?.dataset)delta.dataset.tone=percent==null?'neutral':percent<0?'down':percent>0?'up':'neutral';
+    chart.innerHTML='<svg viewBox="0 0 520 136" role="img" aria-label="'+esc(sym+' price history in USD quote units from QWAP')+'"><path class="qs-swap-chart-grid" d="M8 12H512M8 68H512M8 124H512"/>'+(paths.area?'<path class="qs-swap-chart-area" d="'+paths.area+'"/>':'')+'<path class="qs-swap-chart-line" d="'+paths.line+'"/>'+(paths.point?'<circle cx="'+paths.point[0]+'" cy="'+paths.point[1]+'" r="3" fill="var(--swap-accent)"/>':'')+'<title>'+esc(sym+' · '+range+' · '+price(change.current)+' · '+points.length+' pool observations')+'</title></svg><div class="qs-swap-chart-times"><span>'+esc(new Date(points[0].time).toLocaleDateString(undefined,{month:'short',day:'numeric'}))+'</span><span>'+esc(new Date(points.at(-1).time).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}))+'</span></div>';
+    const stamp=Number(data.asOf);text('swapMarketSource',(data.sampled?'Sampled pool history':'On-chain pool history')+' · '+points.length+' observations'+(Number.isFinite(stamp)?' · '+new Date(stamp).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}):'')+' · testnet prices');
+    job.loaded=true;
+  }).catch(error=>{if(!job.controller.signal.aborted)fail();}).finally(()=>{if(valid()){job.pending=false;job.at=Date.now();chart.setAttribute?.('aria-busy','false');}});
+}
+function bindSwapPresentationMotion(trade){
+  if(!trade?.host||!swapState)return;
+  const pair=swapState.from+'|'+swapState.to;
+  if(previousSwapMotionPair&&previousSwapMotionPair!==pair){
+    const reversed=previousSwapMotionPair.split('|').reverse().join('|')===pair;
+    trade.host.setAttribute('data-swap-motion',reversed?'flip':'pair');
+  }
+  previousSwapMotionPair=pair;
+  if(trade.__qsMotionBound)return;
+  trade.__qsMotionBound=true;
+  trade.addEventListener('animationend',event=>{
+    if(event.animationName==='qsSwapReceiveIn')trade.host.removeAttribute('data-swap-motion');
+  });
+}
 function bindLiveSwapQuote(trade){
   if(!trade||route!=='swap')return;
+  bindSwapMarketHistory(trade);
+  bindSwapPresentationMotion(trade);
   watchSwapState();
   syncSwapTokenChips(trade);
   paintSwapFormBals(trade);
@@ -1712,10 +1820,10 @@ function bindLiveSwapQuote(trade){
     if(title)title.textContent='QWAP · '+(swapState?.from||'QMS')+' / '+(swapState?.to||'USDC');
     let note=card.querySelector('p.note');
     if(!note){
-      try{card.insertAdjacentHTML('beforeend','<p class="note">Live QWAP quote as you type. Review re-checks the same route before you sign.</p>');}
+      try{if(!tradeSwapEl(trade,'swapMarketSource'))card.insertAdjacentHTML('beforeend','<p class="note">On-chain QWAP market history.</p>');}
       catch{}
     }else if(!note.dataset.qsLive){
-      note.textContent='Live QWAP quote as you type. Review re-checks the same route before you sign.';
+      if(!tradeSwapEl(trade,'swapMarketSource'))note.textContent='On-chain QWAP market history.';
       try{note.dataset.qsLive='1';}catch{}
     }
   }
@@ -1847,6 +1955,7 @@ async function fetchLiveSwapQuote(){
   trade.__qsPendingQuote=req;
   const amt=parseFloat(String(swapState?.amt||'').replace(/[^0-9.]/g,''))||0;
   const from=swapState?.from,to=swapState?.to;
+  if(swapState?.slippageInvalid){paintLiveSwapQuoteUi(trade,'error','Choose slippage from 0.1% to 10%.');trade.__qsPendingQuote='';return;}
   if(!from||!to||from===to||!(amt>0)){
     paintLiveSwapQuoteUi(trade,'idle');
     trade.__qsPaintedQuote=req;
@@ -1947,8 +2056,28 @@ function paintSigningProtectionState(s,stage,cards){
     keysCard.innerHTML='<div class="h-row"><h3>How your keys work</h3><span class="tag n">'+(unknown?'Checking protection':pq?count+' keys per batch':'ECDSA')+'</span></div><div class="sec-how" id="qsHowKeys"><p>'+(unknown?'Your protection and signing keys are loading.':pq?'Each send, swap or batch uses one signing key. Refresh before your last key and save an encrypted backup.':'ECDSA does not consume one-time keys. Your owner wallet signs. W-OTS+ and Hybrid add one-time signing keys.')+'</p></div>';if(keysCard.dataset)keysCard.dataset.qsKeyKind=kind;
   }}
 }
+let homePortfolioRefresh=null;
+function bindHomePortfolio(){
+ const button=$('#qsRefreshPortfolio'),note=$('#qsPortfolioEstimate');if(!button)return;
+ const state=current(),scope=securityScope(state),tokens=Object.values(state?.tokens||{});
+ const ownerLine=$('.portfolio-change');if(ownerLine)ownerLine.hidden=!state?.isConnected;
+ if(homePortfolioRefresh&&homePortfolioRefresh.scope!==scope)homePortfolioRefresh=null;
+ const busy=!!homePortfolioRefresh||!!state?.tokenBalancesLoading;
+ button.disabled=busy||!state?.isConnected||!state?.isAccountDeployed;
+ button.setAttribute?.('aria-busy',String(busy));
+ button.setAttribute?.('title',busy?'Refreshing balances and prices':'Refresh balances and prices');
+ const missing=tokens.filter(t=>Number(t.bal??t.balanceExact)>0&&!(Number(t.price)>0)).length;
+ if(note)note.textContent=homePortfolioRefresh?'Refreshing balances and QWAP prices…':state?.tokenError?'Some balances could not refresh. Try again.':!state?.isConnected?'Connect a wallet to see your asset value.':'USD estimate · QMS Testnet'+(missing?' · '+missing+' unpriced asset'+(missing===1?'':'s'):'');
+ button.onclick=async()=>{
+   if(button.disabled||homePortfolioRefresh)return;
+   const job={scope};homePortfolioRefresh=job;bindHomePortfolio();
+   try{const action=getBridge()?.actions.refreshPortfolio;if(typeof action!=='function')throw Error('Refresh is unavailable in this session.');const result=await action();if(homePortfolioRefresh!==job||securityScope(current())!==scope)return;homePortfolioRefresh=null;bindHomePortfolio();if(result?.partial&&note)note.textContent='Partially refreshed · some network reads failed. Try again.';else if(!result?.stale&&note)note.textContent='Updated just now · USD estimate · QMS Testnet';}
+   catch(error){if(homePortfolioRefresh===job){homePortfolioRefresh=null;bindHomePortfolio();if(note)note.textContent='Refresh failed. Your last balances are still shown.';}}
+ };
+}
 function enhancedLiveView(){
   const s=current(),stage=uiStage(),view=$('#view'),trade=$('#exact-trade-root')?.shadowRoot;
+  if(route==='home')bindHomePortfolio();
   paintNoticeBanners();
   bindDappConnect();
   paintSavedContactSuggestions();
@@ -2084,31 +2213,40 @@ function enhancedLiveView(){
   const network=$('.top .qs-network-chip');if(network)network.onclick=openNetworkDetails;
 }
 let assetChartController=null;
+function assetHistoryLoading(){return '<div class="qs-chart-loading"><div class="qs-chart-guides" aria-hidden="true"><i></i><i></i><i></i></div><span class="qs-chart-loading-label"><i aria-hidden="true"></i>Loading pool history</span></div>';}
 inspectAsset=function(sym){
   const token=current()?.tokens?.[sym];if(!token)return;
   assetChartController?.abort();
   const balance=helpers().assetBalanceView(token);
   const usdValue=price=>{const n=Number(balance.exact)*Number(price);return Number.isFinite(n)&&price>0?(n>0&&n<.01?'Less than $0.01':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2}).format(n)):Number(balance.exact)===0?'$0.00':'USD estimate unavailable';};
-  showFlow('Your '+esc(sym),
+  showFlow('Asset details',
     '<div class="qs-asset-heading">'+tlogo(sym)+'<div><h3>'+esc(token.name||sym)+'</h3><p>QMS Testnet</p></div><span class="tag n">'+esc(sym)+'</span></div>'+
+    '<div class="qs-detail-holding"><span class="qs-detail-eyebrow">Your balance</span>'+
     '<button type="button" class="qs-asset-balance" style="--qs-number-length:'+String(balance.display.length)+'" id="qsAssetCopyBalance" title="'+esc(balance.exact+' '+sym)+'" aria-label="Copy exact balance: '+esc(balance.exact+' '+sym)+'"><span>'+esc(balance.display)+'</span><small>'+esc(sym)+'</small></button>'+
-    '<p class="qs-asset-usd" id="qsAssetUsd">'+esc(usdValue(token.price))+'</p>'+
-    '<section class="qs-asset-market" aria-label="QWAP token price history"><div class="qs-market-top"><div><small id="qsAssetMetric">QWAP price</small><strong id="qsAssetPrice"><span class="qs-price-skeleton" aria-label="Loading price"></span></strong><span id="qsAssetChange"></span></div><div class="qs-market-toggle" id="qsAssetMetricToggle" hidden><button type="button" id="qsAssetPriceMode" aria-pressed="true">Price</button><button type="button" id="qsAssetVolumeMode" aria-pressed="false">Volume</button></div></div>'+
-    '<div class="qs-asset-chart" id="qsAssetChart" role="status" aria-live="polite"><div class="qs-chart-skeleton"><span></span><span></span><span></span></div></div>'+
+    '<p class="qs-asset-valuation"><strong id="qsAssetUsd">'+esc(usdValue(token.price))+'</strong><span>estimated value</span></p></div>'+
+    '<section class="qs-asset-market" aria-label="QWAP token price history"><div class="qs-market-toolbar"><span class="qs-detail-eyebrow">Market / QWAP</span><button type="button" class="qs-detail-refresh" id="qsAssetMarketRefresh" aria-label="Refresh asset price and history" title="Refresh price and history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 18 17"/></svg></button></div><div class="qs-market-top"><div><small id="qsAssetMetric">QWAP price</small><strong id="qsAssetPrice"><span class="qs-price-skeleton" aria-label="Loading price"></span></strong><span id="qsAssetChange"></span></div><div class="qs-market-toggle" id="qsAssetMetricToggle" hidden><button type="button" id="qsAssetPriceMode" aria-pressed="true">Price</button><button type="button" id="qsAssetVolumeMode" aria-pressed="false">Volume</button></div></div>'+
+    '<p class="qs-market-freshness" id="qsAssetFreshness">'+(token.price>0?'Wallet estimate':'Checking current reserves')+'</p>'+
+    '<div class="qs-asset-chart" id="qsAssetChart" role="status" aria-live="polite">'+assetHistoryLoading()+'</div>'+
     '<div class="qs-chart-ranges" role="group" aria-label="Chart range">'+['1H','1D','1W','1M','All'].map(r=>'<button type="button" data-asset-range="'+r+'" aria-pressed="'+String(r==='1D')+'">'+r+'</button>').join('')+'</div>'+
-    '<p class="qs-chart-source" id="qsAssetChartSource">Reading QWAP pool events...</p></section><p class="qs-asset-disclaimer">Testnet prices from QWAP, no real value</p>',
+    '<p class="qs-chart-source" id="qsAssetChartSource">Reading QWAP pool events...</p></section><p class="qs-asset-disclaimer"><span aria-hidden="true">&#9675;</span> QMS Testnet &middot; prices are estimates, tokens have no real value.</p>',
     actionButton('qsAssetSend','Send')+actionButton('qsAssetSwap','Swap',false)+actionButton('qsAssetReceive','Receive',false),
-    'qs-square-shell qs-asset-square qs-token-detail');
-  const chart=$('#qsAssetChart');let data=null,metric='price',range='1D',activeRequest=null;
+    'qs-square-shell qs-asset-square qs-token-detail qs-detail-shell');
+  modal.dataset.qsDetailKey='asset:'+sym;
+  const chart=$('#qsAssetChart'),viewController=new AbortController(),scope=walletIdentity();assetChartController=viewController;
+  let data=null,metric='price',range='1D',activeRequest=null,spotRequest=null,spot=null;
+  const isCurrent=()=>!viewController.signal.aborted&&chart.isConnected&&walletIdentity()===scope;
+  viewController.signal.addEventListener('abort',()=>{activeRequest?.abort();spotRequest?.abort();},{once:true});
   const formatPrice=value=>helpers().formatChartPrice?helpers().formatChartPrice(value):new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:Math.abs(value)>=1?2:0,maximumFractionDigits:Math.abs(value)>=1?2:6}).format(value);
   const paint=()=>{
-    if(!chart.isConnected||!data)return;
+    if(!isCurrent()||!data)return;
     const change=helpers().priceChange(data.points),value=$('#qsAssetPrice'),delta=$('#qsAssetChange');
-    value.textContent=metric==='volume'?formatPrice(data.volumes.reduce((sum,p)=>sum+p.volume,0)):change.current!=null?formatPrice(change.current):'Unavailable';
+    const latest=spot?.price>0&&Number(spot.asOf)>=Number(data.points.at(-1)?.time||0)?spot.price:change.current;
+    const firstPrice=data.points[0]?.price,absolute=latest!=null&&firstPrice>0?latest-firstPrice:change.absolute,percent=firstPrice>0&&latest!=null?(latest/firstPrice-1)*100:change.percent;
+    value.textContent=metric==='volume'?formatPrice((data.volumes||[]).reduce((sum,p)=>sum+p.volume,0)):latest!=null?formatPrice(latest):'Unavailable';
     $('#qsAssetMetric').textContent=metric==='volume'?'Selected pool volume':'QWAP price';
-    delta.textContent=metric==='volume'?'Real Swap events':change.absolute==null?'No change data':(change.absolute>0?'+':change.absolute<0?'\u2212':'')+formatPrice(Math.abs(change.absolute))+' ('+(change.percent>0?'+':'')+change.percent.toFixed(2)+'%)';
-    delta.dataset.tone=metric==='volume'||change.absolute==null||change.absolute===0?'neutral':change.absolute>0?'up':'down';
-    $('#qsAssetUsd').textContent=usdValue(change.current||token.price);
+    delta.textContent=metric==='volume'?'Real Swap events':absolute==null?'No change data':(absolute>0?'+':absolute<0?'\u2212':'')+formatPrice(Math.abs(absolute))+' ('+(percent>0?'+':'')+Number(percent||0).toFixed(2)+'%)';
+    delta.dataset.tone=metric==='volume'||absolute==null||absolute===0?'neutral':absolute>0?'up':'down';
+    $('#qsAssetUsd').textContent=usdValue(latest||token.price);
     $('#qsAssetMetricToggle').hidden=!data.volumeAvailable;
     $('#qsAssetPriceMode').setAttribute('aria-pressed',String(metric==='price'));$('#qsAssetVolumeMode').setAttribute('aria-pressed',String(metric==='volume'));
     const color=metric==='volume'?'var(--pink)':change.absolute<0?'var(--red)':'var(--green)';
@@ -2117,26 +2255,36 @@ inspectAsset=function(sym){
       chart.innerHTML='<svg viewBox="0 0 520 136" role="img" aria-label="On-chain QWAP pool volume in USD quote units">'+rows.map((p,i)=>'<rect x="'+(10+i*w).toFixed(2)+'" y="'+(126-p.volume/max*112).toFixed(2)+'" width="'+Math.max(2,w-3).toFixed(2)+'" height="'+(p.volume/max*112).toFixed(2)+'" rx="2" fill="var(--pink)" opacity=".65"><title>'+esc(new Date(p.time).toLocaleString()+' \u00b7 '+formatPrice(p.volume))+'</title></rect>').join('')+'</svg>';
     }else{
       const paths=helpers().chartPaths(data.points);
-      chart.innerHTML='<svg viewBox="0 0 520 136" role="img" aria-label="'+esc(sym+' QWAP price history in USD quote units')+'"><defs><linearGradient id="qsAssetGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="'+color+'" stop-opacity=".22"/><stop offset="100%" stop-color="'+color+'" stop-opacity="0"/></linearGradient></defs>'+(paths.area?'<path d="'+paths.area+'" fill="url(#qsAssetGradient)"/>':'')+'<path d="'+paths.line+'" fill="none" stroke="'+color+'" stroke-width="2.2" stroke-linecap="round" vector-effect="non-scaling-stroke"/>'+(paths.point?'<circle cx="'+paths.point[0]+'" cy="'+paths.point[1]+'" r="3" fill="'+color+'"/>':'')+'</svg>';
+      chart.innerHTML='<svg viewBox="0 0 520 136" role="img" aria-label="'+esc(sym+' QWAP price history in USD quote units')+'"><path d="M0 34H520M0 68H520M0 102H520" stroke="var(--qs-detail-line)" stroke-width="1"/><path d="'+paths.line+'" fill="none" stroke="'+color+'" stroke-width="2.2" stroke-linecap="round" vector-effect="non-scaling-stroke"/>'+(paths.point?'<circle cx="'+paths.point[0]+'" cy="'+paths.point[1]+'" r="3" fill="'+color+'"/>':'')+'</svg>';
     }
     const first=data.points[0],last=data.points.at(-1);if(first&&last)chart.insertAdjacentHTML('beforeend','<div class="qs-chart-times"><span>'+esc(new Date(first.time).toLocaleDateString(undefined,{month:'short',day:'numeric'}))+'</span><span>'+esc(new Date(last.time).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}))+'</span></div>');
     chart.setAttribute('aria-busy','false');$('#qsAssetChartSource').textContent=(data.sampled?'Sampled on-chain pool history':'On-chain Sync and Swap events')+' \u00b7 QWAP';
   };
-  const load=async selected=>{
-    range=selected;metric='price';data=null;assetChartController?.abort();const request=new AbortController();assetChartController=request;activeRequest=request;
-    $$('[data-asset-range]',modal).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.assetRange===range)));
-    chart.setAttribute('aria-busy','true');chart.innerHTML='<div class="qs-chart-skeleton" aria-label="Loading real QWAP history"><span></span><span></span><span></span></div>';
-    $('#qsAssetPrice').innerHTML=token.price>0?esc(formatPrice(token.price)):'<span class="qs-price-skeleton" aria-label="Loading price"></span>';$('#qsAssetChange').textContent='';$('#qsAssetMetricToggle').hidden=true;$('#qsAssetChartSource').textContent='Reading QWAP pool events...';
-    try{const result=await getBridge().actions.loadAssetChart(sym,range,{signal:request.signal});if(request.signal.aborted||!chart.isConnected)return;data=result;paint();}
-    catch(error){if(request.signal.aborted||!chart.isConnected)return;chart.setAttribute('aria-busy','false');chart.innerHTML='<p class="qs-chart-empty">No QWAP price history for this token yet</p>';$('#qsAssetPrice').textContent=token.price>0?formatPrice(token.price):'Unavailable';$('#qsAssetChartSource').textContent='Historical data unavailable \u00b7 try another range';}
+  const paintSpot=()=>{if(!isCurrent()||!spot)return;if(data)paint();else{$('#qsAssetPrice').textContent=formatPrice(spot.price);$('#qsAssetUsd').textContent=usdValue(spot.price);}$('#qsAssetFreshness').textContent='Current reserves'+(spot.asOf?' \u00b7 '+new Date(spot.asOf).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}):'');};
+  const loadSpot=async()=>{
+    const action=getBridge()?.actions.loadAssetSpot;if(typeof action!=='function')return;
+    spotRequest?.abort();const request=new AbortController();spotRequest=request;
+    try{const result=await action(sym,{signal:request.signal});if(!isCurrent()||request.signal.aborted||spotRequest!==request||!(result?.price>0))return;spot=result;paintSpot();}
+    catch{if(isCurrent()&&!request.signal.aborted&&!spot)$('#qsAssetFreshness').textContent=token.price>0?'Wallet estimate \u00b7 live price unavailable':'Current reserve price unavailable';}
   };
-  const close=()=>{activeRequest?.abort();closeModal();};
+  const load=async selected=>{
+    range=selected;metric='price';data=null;activeRequest?.abort();const request=new AbortController();activeRequest=request;
+    $$('[data-asset-range]',modal).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.assetRange===range)));
+    chart.setAttribute('aria-busy','true');chart.innerHTML=assetHistoryLoading();
+    const refresh=$('#qsAssetMarketRefresh');refresh.disabled=true;refresh.setAttribute('aria-busy','true');
+    $('#qsAssetPrice').innerHTML=spot?.price>0?esc(formatPrice(spot.price)):token.price>0?esc(formatPrice(token.price)):'<span class="qs-price-skeleton" aria-label="Loading price"></span>';$('#qsAssetChange').textContent='';$('#qsAssetMetricToggle').hidden=true;$('#qsAssetChartSource').textContent='Reading QWAP pool events...';
+    try{const result=await getBridge().actions.loadAssetChart(sym,range,{signal:request.signal});if(request.signal.aborted||!isCurrent()||activeRequest!==request)return;data=result;paint();}
+    catch(error){if(request.signal.aborted||!isCurrent()||activeRequest!==request)return;chart.setAttribute('aria-busy','false');chart.innerHTML='<div class="qs-chart-empty"><strong>No QWAP price history for this token yet</strong><span>The pool may be new or the network may be busy.</span><button type="button" id="qsAssetHistoryRetry">Retry history <span aria-hidden="true">&#8594;</span></button></div>';$('#qsAssetHistoryRetry').onclick=()=>load(range);$('#qsAssetPrice').textContent=spot?.price>0?formatPrice(spot.price):token.price>0?formatPrice(token.price):'Unavailable';$('#qsAssetChartSource').textContent='Historical data unavailable \u00b7 try another range';}
+    finally{if(isCurrent()&&activeRequest===request){refresh.disabled=false;refresh.setAttribute('aria-busy','false');}}
+  };
+  const close=()=>{viewController.abort();closeModal();};
+  $('#qsAssetMarketRefresh').onclick=()=>{loadSpot();load(range);};
   $('#qsAssetCopyBalance').onclick=async()=>{try{await navigator.clipboard.writeText(balance.exact);toast('Exact balance copied');}catch{toast('Copy unavailable. The exact balance is in the tooltip.');}};
   $('#qsAssetSend').onclick=()=>{sendState.sym=sym;close();go('send');};$('#qsAssetSwap').onclick=()=>{swapState.from=sym;if(swapState.to===sym)swapState.to=sym==='QMS'?'USDC':'QMS';close();go('swap');};$('#qsAssetReceive').onclick=()=>{close();openReceive();};
   $$('[data-asset-range]',modal).forEach(b=>b.onclick=()=>load(b.dataset.assetRange));
   $('#qsAssetPriceMode').onclick=()=>{metric='price';paint();};$('#qsAssetVolumeMode').onclick=()=>{if(data?.volumeAvailable){metric='volume';paint();}};
-  const observer=new MutationObserver(()=>{if(!chart.isConnected||!overlay.classList.contains('open')){activeRequest?.abort();observer.disconnect();}});observer.observe(modal,{childList:true});observer.observe(overlay,{attributes:true,attributeFilter:['class']});
-  load('1D');
+  const observer=new MutationObserver(()=>{if(!chart.isConnected||!overlay.classList.contains('open')){viewController.abort();observer.disconnect();}});observer.observe(modal,{childList:true});observer.observe(overlay,{attributes:true,attributeFilter:['class']});
+  loadSpot();load('1D');
 };
 
 sparkline=function(){return '<span class="qs-live-asset-label">QMS Testnet</span>';};
@@ -2148,11 +2296,11 @@ inspectActivity=function(index){
   const receiptUrl=item.txHash?(getBridge()?.actions.getExplorerTxUrl?.(item.txHash)||('https://testnet.qmsscan.io/tx/'+item.txHash)):'';
   showFlow('Transaction details',
     '<div class="qs-tx-body">'+
-      '<span class="tag n qs-receipt-status">'+emojiBadge(status==='Confirmed'?'success':status==='Reverted'?'warning':status==='Pending'?'timelock':'info','qs-emoji-small')+esc(status)+'</span>'+
-      '<div class="qs-tx-amount">'+esc(item.val||'')+'</div>'+
+      '<div class="qs-receipt-top"><span class="qs-detail-eyebrow">QMS Testnet / Receipt</span><span class="tag n qs-receipt-status" data-status="'+(status==='Confirmed'?'confirmed':status==='Pending'?'pending':status==='Reverted'?'reverted':'local')+'"><span class="qs-receipt-dot" aria-hidden="true"></span>'+esc(status)+'</span></div>'+
+      '<div class="qs-receipt-hero">'+(item.val?'<span class="qs-detail-eyebrow">Balance change</span>':'')+'<div class="qs-tx-amount">'+esc(item.val||'')+'</div>'+
       (item.val2?'<p class="qs-tx-received pos">'+esc(item.val2)+'</p>':'')+
       '<h3>'+esc(item.title||'Transfer')+'</h3>'+
-      '<p class="m-sub">'+esc(item.sub||'QMS Testnet')+'</p>'+
+      '<p class="m-sub">'+esc(item.sub||'QMS Testnet')+'</p></div>'+
       activityBatchDetails(item)+
       '<div class="qs-hash-stack">'+
         hashChip('Smart account',account,'qsCopyTxAcct')+
@@ -2162,7 +2310,8 @@ inspectActivity=function(index){
       (item.txHash?'':'<p class="m-sub">No on-chain receipt for this record yet.</p>')+
     '</div>',
     (receiptUrl?'<a class="btn ghost" href="'+esc(receiptUrl)+'" target="_blank" rel="noreferrer">QMS Scan</a>':'')+'<button type="button" class="btn primary" data-close>Done</button>',
-    'qs-square-shell qs-tx-square');
+    'qs-square-shell qs-tx-square qs-detail-shell');
+  modal.dataset.qsDetailKey='receipt:'+(item.txHash||item.userOpHash||index);
   bindCopy('qsCopyTxAcct');bindCopy('qsCopyTxHash');bindCopy('qsCopyTxUserOp');
 };
 window.addEventListener('focus',()=>{if(!overlay.classList.contains('open')&&typeof patchLiveNumbers==='function')patchLiveNumbers();});
@@ -2451,11 +2600,22 @@ function paintTradeParity(trade){
  const chart=trade.querySelector('.chart-card');if(chart)chart.hidden=!!direct;
  const sub=trade.querySelector('.page-head .sub');if(sub)sub.textContent=direct?'Direct 1:1 conversion on QMS Testnet.':'Trade tokens on QMS Testnet.';
  const body=trade.querySelector('.form-grid > :first-child');
- if(body&&!trade.querySelector('#qsSwapPreferences'))body.insertAdjacentHTML('beforeend','<div id="qsSwapPreferences" class="qs-parity-settings"><span>Max slippage</span><div class="qs-parity-chips">'+[['50','0.5%'],['100','1%'],['200','2%'],['custom','Custom']].map(([value,label])=>'<button type="button" data-qs-slippage="'+value+'">'+label+'</button>').join('')+'<input id="qsCustomSlippage" type="number" min="0.1" max="10" step="0.01" aria-label="Custom slippage percent" hidden><button type="button" id="qsRefreshSwapQuote">Refresh quote</button></div></div>');
+ const preferencesTarget=trade.querySelector('#qsSwapPreferencesSlot')||body;
+ if(body&&!trade.querySelector('#qsSwapPreferences'))preferencesTarget.insertAdjacentHTML('beforeend','<div id="qsSwapPreferences" class="qs-parity-settings"><span>Max slippage <small>Price movement you accept</small></span><div class="qs-parity-chips" role="group" aria-label="Maximum slippage">'+[['50','0.5%'],['100','1%'],['200','2%'],['custom','Custom']].map(([value,label])=>'<button type="button" data-qs-slippage="'+value+'">'+label+'</button>').join('')+'<label class="qs-custom-slippage" id="qsCustomSlippageWrap" hidden><input id="qsCustomSlippage" type="number" min="0.1" max="10" step="0.01" aria-label="Custom slippage percent" aria-describedby="qsSlippageError"><span aria-hidden="true">%</span></label><button type="button" id="qsRefreshSwapQuote" title="Refresh quote">Refresh quote</button></div><p id="qsSlippageError" class="qs-slippage-error" role="alert" hidden>Choose a value from 0.1% to 10%.</p></div>');
  const preferences=trade.querySelector('#qsSwapPreferences');if(!preferences)return;preferences.hidden=!!direct;
  const refresh=()=>{trade.__qsPaintedQuote='';trade.__qsPendingQuote='';scheduleLiveSwapQuote();};
- trade.querySelectorAll('[data-qs-slippage]').forEach(button=>{button.setAttribute('aria-pressed',String(Number(button.dataset.qsSlippage)===Number(swapState.slippageBps??100)));button.onclick=()=>{const custom=trade.querySelector('#qsCustomSlippage');custom.hidden=button.dataset.qsSlippage!=='custom';if(!custom.hidden){custom.value=String(Number(swapState.slippageBps??100)/100);custom.focus();return;}swapState.slippageInvalid=false;swapState.slippageBps=Number(button.dataset.qsSlippage);refresh();paintTradeParity(trade);};});
- trade.querySelector('#qsCustomSlippage').oninput=e=>{const n=Number(e.target.value);swapState.slippageInvalid=!(n>=0.1&&n<=10);e.target.setCustomValidity(!swapState.slippageInvalid?'':'Choose slippage from 0.1% to 10%.');e.target.reportValidity();const review=tradeSwapEl(trade,'reviewSwap');if(review)review.disabled=swapState.slippageInvalid;if(!swapState.slippageInvalid){swapState.slippageBps=Math.round(n*100);refresh();}};
+ const custom=trade.querySelector('#qsCustomSlippage'),wrap=trade.querySelector('#qsCustomSlippageWrap'),error=trade.querySelector('#qsSlippageError');
+ const isCustom=swapState.slippageCustom===true||![50,100,200].includes(Number(swapState.slippageBps??100));
+ if(wrap)wrap.hidden=!isCustom;
+ if(custom&&!custom.__qsInitialized){custom.value=String(Number(swapState.slippageBps??100)/100);custom.__qsInitialized=true;}
+ const validation=()=>{if(error)error.hidden=!swapState.slippageInvalid;custom?.setAttribute?.('aria-invalid',String(!!swapState.slippageInvalid));updateSwapReviewBalance(trade);};
+ trade.querySelectorAll('[data-qs-slippage]').forEach(button=>{
+   const selected=button.dataset.qsSlippage==='custom'?isCustom:!isCustom&&Number(button.dataset.qsSlippage)===Number(swapState.slippageBps??100);
+   button.setAttribute('aria-pressed',String(selected));
+   button.onclick=()=>{swapState.slippageCustom=button.dataset.qsSlippage==='custom';if(swapState.slippageCustom){if(wrap)wrap.hidden=false;paintTradeParity(trade);custom?.focus();return;}swapState.slippageInvalid=false;swapState.slippageBps=Number(button.dataset.qsSlippage);custom?.setCustomValidity?.('');validation();refresh();paintTradeParity(trade);};
+ });
+ if(custom)custom.oninput=e=>{const n=Number(e.target.value);swapState.slippageCustom=true;swapState.slippageInvalid=!(n>=0.1&&n<=10);e.target.setCustomValidity?.(!swapState.slippageInvalid?'':'Choose slippage from 0.1% to 10%.');if(!swapState.slippageInvalid)swapState.slippageBps=Math.round(n*100);validation();refresh();};
+ validation();
  trade.querySelector('#qsRefreshSwapQuote').onclick=refresh;
 }
 function paintParityTools(){
@@ -2495,7 +2655,19 @@ window.addEventListener('click',event=>{if(event.target?.closest?.('.nav [data-r
 
 // Bridge is unavailable until a verified cross-network route is ready.
 function bridgeComingSoonPage(){
- return '<div class="page-head"><div><h1>Bridge</h1><p class="sub">Cross-network transfers</p></div><span class="tag p">Coming soon</span></div><section class="sheet qs-bridge-coming-soon"><div class="qs-bridge-coming-icon" aria-hidden="true">'+ICON.bridge+'</div><span class="tag p">Coming soon</span><h2>Your next network, soon.</h2><p>Bridging is not available on QMS Testnet yet. We will open transfers when a verified route is ready.</p><p class="qs-bridge-coming-note">You can still receive, send and swap tokens on QMS Testnet.</p><div class="qs-bridge-coming-actions"><button type="button" class="btn" data-route="home">Back to Home</button><button type="button" class="btn primary" data-route="swap">Swap tokens</button></div></section>';
+ return '<div class="qs-bridge-page"><div class="page-head"><h1>Bridge</h1></div><section class="qs-bridge-station" aria-labelledby="qsBridgeTitle">'+
+  '<header class="qs-bridge-station-head"><span>QUANTUMSAFE / CROSS-NETWORK</span><span class="qs-bridge-status"><i aria-hidden="true"></i>Coming soon</span></header>'+
+  '<div class="qs-bridge-station-body"><figure class="qs-bridge-map"><svg viewBox="0 0 480 280" fill="none" aria-hidden="true" focusable="false">'+
+  '<g class="qs-bridge-grid"><path d="M20 156 240 36 460 156 240 276 20 156Z"/><path d="m64 132 220 120M108 108l220 120M152 84l220 120M196 60l220 120M64 180 284 60M108 204 328 84M152 228l220-120M196 252l220-120"/></g>'+
+  '<path class="qs-bridge-floor" d="m72 180 60 33 60-33-60-33-60 33Zm216 0 60 33 60-33-60-33-60 33Z"/>'+
+  '<g class="qs-bridge-origin"><path class="qs-bridge-platform-side" d="m52 140 80 44v17l-80-44v-17Zm80 44 80-44v17l-80 44v-17Z"/><path class="qs-bridge-platform-top" d="m52 140 80-44 80 44-80 44-80-44Z"/><path class="qs-bridge-platform-edge" d="m52 140 80 44 80-44"/>'+
+  '<rect class="qs-bridge-source-tile" x="101" y="86" width="62" height="62" rx="18"/><image href="/tokens/qms.png" x="113" y="98" width="38" height="38"/><path class="qs-bridge-tile-line" d="M111 157h42m-32 7h22"/></g>'+
+  '<g class="qs-bridge-destination"><path class="qs-bridge-platform-side" d="m268 140 80 44v17l-80-44v-17Zm80 44 80-44v17l-80 44v-17Z"/><path class="qs-bridge-platform-top" d="m268 140 80-44 80 44-80 44-80-44Z"/><path class="qs-bridge-platform-edge" d="m268 140 80 44 80-44"/>'+
+  '<rect class="qs-bridge-destination-tile" x="317" y="86" width="62" height="62" rx="18"/><path class="qs-bridge-destination-glyph" d="m348 101 16 9v18l-16 9-16-9v-18l16-9Zm0 0v18m16-9-16 9-16-9m16 9v18"/><path class="qs-bridge-tile-line" d="M327 157h42m-32 7h22"/></g>'+
+  '<g class="qs-bridge-track"><path d="M181 119h30m58 0h30M181 130h30m58 0h30"/><path class="qs-bridge-track-accent" d="M181 119h18m82 11h18"/><circle class="qs-bridge-gap" cx="240" cy="125" r="15"/><path class="qs-bridge-gap-slash" d="m235 130 10-10"/></g>'+
+  '<path class="qs-bridge-coordinate" d="M23 215v9h16m402 0h16v-9"/></svg><figcaption><div><span class="qs-bridge-source-dot" aria-hidden="true"></span><span><b>QMS Testnet</b><small>Source network</small></span></div><span class="qs-bridge-map-divider" aria-hidden="true"></span><div><span class="qs-bridge-target-dot" aria-hidden="true"></span><span><b>Next network</b><small>To be announced</small></span></div></figcaption></figure>'+
+  '<div class="qs-bridge-copy"><h2 id="qsBridgeTitle">Beyond<br> <span>QMS Testnet.</span></h2><p>Cross-network transfers aren’t available yet. Bridging will open when a verified route is ready.</p><div class="qs-bridge-coming-actions"><button type="button" class="btn primary" data-route="swap">Swap on QMS</button><button type="button" class="qs-bridge-home" data-route="home">Back to wallet <span aria-hidden="true">↗</span></button></div></div></div>'+
+  '<footer class="qs-bridge-station-foot"><span>'+ICON.bridge+'<span>No bridge route available</span></span><span>Send, receive & swap on QMS Testnet</span></footer></section></div>';
 }
 if(typeof PAGES!=='undefined'&&typeof AFTER!=='undefined'){
  PAGES.bridge=bridgeComingSoonPage;
@@ -2532,7 +2704,17 @@ function clearUnsubmittedWalletOperation(){
 function paintNewAccountPreparation(job,stage='discovery',progress){
  if(newAccountPreparation!==job||job.controller.signal.aborted)return;
  const checking=stage==='discovery',percent=progress?.total?Math.min(100,Math.max(0,Number(progress.percent)||0)):null;
- showFlow(checking?'Finding a fresh account address':'Preparing your new keys','<div class="qs-account-preparation" role="status" aria-live="polite"><span class="qs-operation-spinner" aria-hidden="true"></span><div><b>'+(checking?'Checking previous account records':'Creating your private key batch')+'</b><p>'+(checking?'QMS Testnet returns small batches of records. Successful pages are saved so retries continue from the last check.':'Your old keys stay intact. Next, choose a new passphrase and save your encrypted backup.')+'</p></div></div>'+(checking&&percent!==null?'<div class="qs-discovery-progress" role="progressbar" aria-label="Account records checked" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+percent+'"><i style="width:'+percent+'%"></i></div><p class="qs-field-hint">'+percent+'% checked</p>':'')+'<p class="qs-field-hint">No wallet approval or transaction has been requested.</p>',actionButton('qsNewPreparationCancel','Cancel preparation',false),'qs-square-shell qs-compact-shell');
+ if(job.preparationMounted&&$('#qsPreparationMark')){
+   const title=$('.m-head h2',modal);if(title)title.textContent=checking?'Finding a fresh account address':'Preparing your new keys';
+   $('#qsPreparationTitle').textContent=checking?'Checking previous account records':'Creating your private key batch';
+   $('#qsPreparationDescription').textContent=checking?'QMS Testnet returns small batches of records. Successful pages are saved so retries continue from the last check.':'Your old keys stay intact. Next, choose a new passphrase and save your encrypted backup.';
+   const bar=$('#qsPreparationProgress'),label=$('#qsPreparationPercent');
+   if(bar){bar.hidden=!checking||percent===null;bar.setAttribute('aria-valuenow',String(percent??0));const fill=bar.querySelector?.('i');if(fill)fill.style.width=String(percent??0)+'%';}
+   if(label){label.hidden=!checking||percent===null;label.textContent=percent===null?'':percent+'% checked';}
+   return;
+ }
+ showFlow(checking?'Finding a fresh account address':'Preparing your new keys','<div class="qs-account-preparation" role="status" aria-live="polite"><span class="qs-operation-spinner" id="qsPreparationMark" aria-hidden="true"></span><div><b id="qsPreparationTitle">'+(checking?'Checking previous account records':'Creating your private key batch')+'</b><p id="qsPreparationDescription">'+(checking?'QMS Testnet returns small batches of records. Successful pages are saved so retries continue from the last check.':'Your old keys stay intact. Next, choose a new passphrase and save your encrypted backup.')+'</p></div></div><div id="qsPreparationProgress" class="qs-discovery-progress" role="progressbar" aria-label="Account records checked" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+(percent??0)+'"'+(checking&&percent!==null?'':' hidden')+'><i style="width:'+(percent??0)+'%"></i></div><p class="qs-field-hint" id="qsPreparationPercent"'+(checking&&percent!==null?'':' hidden')+'>'+(percent!==null?percent+'% checked':'')+'</p><p class="qs-field-hint">No wallet approval or transaction has been requested.</p>',actionButton('qsNewPreparationCancel','Cancel preparation',false),'qs-square-shell qs-compact-shell');
+ job.preparationMounted=true;
  $('#qsNewPreparationCancel').onclick=()=>{job.controller.abort();flowBusy=false;newAccountPreparation=null;closeModal();};
 }
 function openNewAccountSignup(options,detail,moveFirst){

@@ -8,6 +8,10 @@ import { WalletProvider } from './context/WalletContext';
 import App from './App';
 import './styles/theme.css';
 import './styles/workspace.css';
+import './styles/interactions.css';
+import { installActionPresentation } from './utils/actionPresentation.js';
+
+installActionPresentation(document, window);
 
 const onVis = () => document.documentElement.classList.toggle('tab-hidden', document.hidden);
 onVis();

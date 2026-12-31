@@ -287,6 +287,67 @@ function liveSwapHarness(state={}){
  h.context.document={querySelector:()=>null,querySelectorAll:()=>[]};
  return h;
 }
+test('swap motion follows pair changes once and never invokes wallet actions',()=>{
+ const h=liveSwapHarness(),attrs=new Map();
+ h.trade.host={setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)};
+ h.context.bindSwapPresentationMotion(h.trade);
+ assert.equal(attrs.has('data-swap-motion'),false);
+ h.context.swapState={from:'USDC',to:'QMS',amt:'0.1'};
+ h.context.bindSwapPresentationMotion(h.trade);
+ assert.equal(attrs.get('data-swap-motion'),'flip');
+ h.trade.handlers.animationend({animationName:'qsSwapReceiveIn'});
+ assert.equal(attrs.has('data-swap-motion'),false);
+ h.context.bindSwapPresentationMotion(h.trade);
+ assert.equal(attrs.has('data-swap-motion'),false);
+ assert.equal(h.trade.listeners.animationend,1);
+ h.context.swapState={from:'USDT',to:'QMS',amt:'0.1'};
+ h.context.bindSwapPresentationMotion(h.trade);
+ assert.equal(attrs.get('data-swap-motion'),'pair');
+ assert.deepEqual(h.calls,[]);
+});
+test('swap market uses real history, preserves stable renders, and discards a late pair response',async()=>{
+ const h=liveSwapHarness();h.trade.host={isConnected:true};h.context.route='swap';let resolveOld,calls=0;
+ h.bridge.actions.loadAssetChart=(sym,range,{signal})=>{calls++;assert.equal(range,'1W');if(sym==='QMS')return new Promise(r=>{resolveOld=r;});return Promise.resolve({points:[{time:1000,price:1},{time:2000,price:1.1}],sampled:true,asOf:2000});};
+ h.context.window.__QS_SWAP_MARKET_RANGE__='1W';h.context.bindSwapMarketHistory(h.trade);h.context.bindSwapMarketHistory(h.trade);await Promise.resolve();assert.equal(calls,1);
+ h.context.swapState.from='USDT';h.context.bindSwapMarketHistory(h.trade);await new Promise(r=>setImmediate(r));
+ assert.match(h.trade.els.swapChart.innerHTML,/USDT price history/);assert.match(h.trade.els.swapMarketSource.textContent,/Sampled pool history/);assert.match(h.trade.els.swapMarketPrice.textContent,/1\.1/);
+ const markup=h.trade.els.swapChart.innerHTML;resolveOld({points:[{time:1000,price:99}]});await new Promise(r=>setImmediate(r));assert.equal(h.trade.els.swapChart.innerHTML,markup);assert.equal(calls,2);
+ h.context.bindSwapMarketHistory(h.trade);await Promise.resolve();assert.equal(calls,2);h.context.cancelSwapMarketHistory();
+});
+test('swap market errors never draw a placeholder curve and retry calls the loader',async()=>{
+ const h=liveSwapHarness();h.trade.host={isConnected:true};h.context.route='swap';h.context.window.__QS_SWAP_MARKET_RANGE__='1D';let calls=0;
+ h.bridge.actions.loadAssetChart=async()=>{calls++;throw Error('RPC unavailable');};h.context.bindSwapMarketHistory(h.trade);await new Promise(r=>setImmediate(r));
+ assert.match(h.trade.els.swapChart.innerHTML,/History unavailable/);assert.doesNotMatch(h.trade.els.swapChart.innerHTML,/<svg|<path/);assert.equal(h.trade.els.swapMarketPrice.textContent,'—');
+ h.trade.els.swapChartRetry.onclick();await new Promise(r=>setImmediate(r));assert.equal(calls,2);
+});
+test('current reserve price appears while the historical chart is still pending',async()=>{
+ const h=liveSwapHarness();h.trade.host={isConnected:true};h.context.route='swap';h.context.window.__QS_SWAP_MARKET_RANGE__='1D';let finish;
+ h.bridge.actions.loadAssetChart=()=>new Promise(r=>finish=r);h.bridge.actions.loadAssetSpot=async()=>({price:.6,asOf:5000});h.context.bindSwapMarketHistory(h.trade);await new Promise(r=>setImmediate(r));
+ assert.match(h.trade.els.swapMarketPrice.textContent,/0\.6/);assert.match(h.trade.els.swapMarketFreshness.textContent,/Pool reserves/);assert.match(h.trade.els.swapChart.innerHTML,/Loading on-chain history/);
+ finish({points:[{time:1000,price:.4},{time:2000,price:.5}],asOf:2000});await new Promise(r=>setImmediate(r));assert.match(h.trade.els.swapMarketPrice.textContent,/0\.6/);assert.equal(h.trade.els.swapMarketChange.textContent,'+50.00%');
+});
+test('portfolio refresh waits for actual reads and ignores completion after an account switch',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:'0x'+'22'.repeat(20),address:'0x'+'11'.repeat(20),activeChainId:19480});
+ const b=h.node('qsRefreshPortfolio'),note=h.node('qsPortfolioEstimate');let finish,calls=0;h.bridge.actions.refreshPortfolio=()=>{calls++;return new Promise(r=>finish=r);};
+ h.context.bindHomePortfolio();const pending=b.onclick();assert.equal(b.disabled,true);assert.match(note.textContent,/Refreshing/);await b.onclick();assert.equal(calls,1);finish({partial:false});await pending;assert.equal(b.disabled,false);assert.match(note.textContent,/Updated just now/);
+ const next=b.onclick();h.bridge.state.smartAccountAddress='0x'+'33'.repeat(20);h.context.bindHomePortfolio();const text=note.textContent;finish({partial:false});await next;assert.equal(note.textContent,text);
+});
+test('account preparation patches progress without replacing the spinner node',()=>{
+ const h=harness(),job={controller:new AbortController()};h.context.testJob=job;vm.runInContext('newAccountPreparation=testJob',h.context);
+ h.context.paintNewAccountPreparation(job,'discovery',{total:100,percent:30});const spinner=h.node('qsPreparationMark'),shell=h.html;
+ h.context.paintNewAccountPreparation(job,'discovery',{total:100,percent:39});assert.equal(h.node('qsPreparationMark'),spinner);assert.equal(h.html,shell);assert.equal(h.node('qsPreparationPercent').textContent,'39% checked');
+ h.context.paintNewAccountPreparation(job,'keygen');assert.equal(h.node('qsPreparationMark'),spinner);assert.equal(h.node('qsPreparationTitle').textContent,'Creating your private key batch');assert.equal(h.node('qsPreparationProgress').hidden,true);
+});
+test('balance projections preserve base-unit precision and refresh when live balances change',()=>{
+ const h=liveSwapHarness({tokens:{QMS:{sym:'QMS',decimals:18,balanceWei:1000000000000000001n},USDC:{sym:'USDC',decimals:6,balanceWei:999999n}}});
+ const q={amountInWei:1000000000000000000n,amountOutMin:123456n,outNum:.124,minOutNum:.123456,rate:.124};h.context.route='swap';h.context.swapState.amt='1';h.context.paintLiveSwapQuoteUi(h.trade,'ok',q);
+ assert.match(h.trade.els.swapLive.innerHTML,/&lt;0\.000001|<0\.000001/);assert.match(h.trade.els.swapLive.innerHTML,/1\.123455/);assert.match(h.trade.els.swapLive.innerHTML,/\+0\.123456/);
+ h.bridge.state.tokens.USDC.balanceWei=2000000n;h.context.refreshSwapProjection(h.trade);assert.match(h.trade.els.swapLive.innerHTML,/2\.123456/);
+ h.context.swapState.amt='2';const old=h.trade.els.swapLive.innerHTML;h.context.refreshSwapProjection(h.trade);assert.equal(h.trade.els.swapLive.innerHTML,old);
+});
+test('invalid custom slippage never reaches the quote provider',async()=>{
+ const h=liveSwapHarness();h.context.route='swap';h.context.swapState.slippageInvalid=true;let calls=0;h.bridge.actions.quoteSwap=async()=>{calls++;};await h.context.fetchLiveSwapQuote();assert.equal(calls,0);assert.match(h.trade.els.swapErr.textContent,/slippage/);
+});
 test('swap quote labels bind a single input listener',()=>{
  const h=liveSwapHarness();
  h.context.route='swap';
@@ -308,6 +369,7 @@ test('live swap paints a QWAP quote into receive amount, rate, min, and balance 
  h.context.route='swap';
  h.context.enhancedLiveView();
  assert.equal(h.trade.els.swapOut.placeholder,'…');
+ assert.equal(h.trade.els.swapQuoteState.textContent,'Finding your quote');
  await settleQuote(h);
  assert.equal(h.trade.els.swapOut.value,'0.049');
  assert.match(h.trade.els.rateTxt.textContent,/1 QMS = 0\.49 USDC/);
@@ -316,6 +378,7 @@ test('live swap paints a QWAP quote into receive amount, rate, min, and balance 
  assert.match(h.trade.els.swapLive.innerHTML,/0\.04851/);
  assert.match(h.trade.els.swapLive.innerHTML,/USDC/);
  assert.equal(h.trade.els.swapErr.textContent,'');
+ assert.equal(h.trade.els.swapQuoteState.textContent,'Quote ready · review before signing');
 });
 test('empty swap amount clears the live quote instead of calling QWAP',async()=>{
  const h=liveSwapHarness();
@@ -330,6 +393,7 @@ test('empty swap amount clears the live quote instead of calling QWAP',async()=>
  assert.equal(h.trade.els.swapOut.value,'');
  assert.equal(h.trade.els.rateTxt.textContent,'—');
  assert.match(h.trade.els.swapLive.textContent,/Choose an amount/);
+ assert.equal(h.trade.els.swapQuoteState.textContent,'Enter an amount to get a quote');
 });
 test('a late live swap quote is discarded after the amount changes',async()=>{
  const h=liveSwapHarness();
@@ -862,20 +926,29 @@ test('activity details use a square card with short hashes and copy chips',()=>{
 });
 test('picking USDT updates the receive chip, chart pair, and quote labels without remounting',async()=>{
  const h=liveSwapHarness();
+ h.trade.querySelector('#swapFromEcho').dataset={qsSymbol:''};
+ h.trade.querySelector('#swapToEcho').dataset={qsSymbol:''};
  h.bridge.actions.quoteSwap=async({toSym})=>{
   return {outNum:0.049,minOutNum:0.04851,rate:0.49,priceImpact:0.29,mode:'swap',toSym};
  };
  h.context.route='swap';
  h.context.enhancedLiveView();
  assert.match(h.trade.els.swapTo.innerHTML,/\bUSDC\b/);
+ assert.match(h.trade.els.swapToEcho.innerHTML,/usdc\.svg/i);
  h.context.swapState.to='USDT';
  assert.match(h.trade.els.swapTo.innerHTML,/\bUSDT\b/);
+ assert.match(h.trade.els.swapToEcho.innerHTML,/usdt\.png/i);
+ assert.equal(h.trade.els.swapToEcho.dataset.qsSymbol,'USDT');
+ assert.match(h.trade.els.swapFromEcho.innerHTML,/qms\.png/i);
  h.context.enhancedLiveView();
  assert.match(h.trade.els.swapTo.innerHTML,/\bUSDT\b/);
  assert.doesNotMatch(h.trade.els.swapTo.innerHTML,/\bUSDC\b/);
  assert.match(h.trade.els.swapPair.textContent,/QWAP · QMS \/ USDT/);
  await settleQuote(h);
  assert.match(h.trade.els.rateTxt.textContent,/1 QMS = 0\.49 USDT/);
+ h.context.swapState.from='USDT';h.context.swapState.to='QMS';
+ assert.match(h.trade.els.swapFromEcho.innerHTML,/usdt\.png/i);
+ assert.match(h.trade.els.swapToEcho.innerHTML,/qms\.png/i);
 });
 test('recent swaps show overlapping token logos and a short pair title',()=>{
  const h=liveSwapHarness();
@@ -954,7 +1027,7 @@ test('lookup retry surfaces an immediate failure and enables another attempt',()
 test('insufficient preview balances never display a negative remaining amount',()=>{
  const h=harness();h.context.TOKENS={QMS:{dec:2}};
  const negative=h.context.swapPreviewRow('QMS',-.005,0,-.005);
- assert.match(negative,/Not enough balance/);assert.doesNotMatch(negative,/-&lt;|-</);
+ assert.match(negative,/Insufficient QMS/);assert.match(negative,/Available 0/);assert.doesNotMatch(negative,/-&lt;|-</);
  assert.match(h.context.swapPreviewRow('QMS',-.005,.01,.005),/0.005/);
  assert.equal(h.context.displayReviewAmt('0.002489',6),'0.002489');
  assert.equal(h.context.displayReviewAmt('0.0000001',6),'<0.000001');
@@ -1515,6 +1588,34 @@ test('token detail truncates balance, copies the exact value, and renders real c
 test('token detail shows an honest no-history state and hides unavailable volume',async()=>{
  const h=harness({tokens:{CUSTOM:{name:'Custom',decimals:18,balanceWei:0n}}});h.bridge.actions.loadAssetChart=async()=>{throw Error('No pool');};h.context.inspectAsset('CUSTOM');await new Promise(resolve=>setImmediate(resolve));assert.match(h.node('qsAssetChart').innerHTML,/No QWAP price history/);assert.equal(h.node('qsAssetMetricToggle').hidden,true);
 });
+
+test('asset spot price appears while history is pending and survives a history error',async()=>{
+ const h=harness({tokens:{QMS:{name:'QMS',decimals:18,balanceWei:1000000000000000000n,price:.5}}});let failHistory;
+ h.bridge.actions.loadAssetChart=()=>new Promise((_,reject)=>{failHistory=reject;});
+ h.bridge.actions.loadAssetSpot=async()=>({price:.6,asOf:3000});
+ h.context.inspectAsset('QMS');await new Promise(resolve=>setImmediate(resolve));
+ assert.match(h.node('qsAssetPrice').textContent,/0\.6/);assert.match(h.node('qsAssetFreshness').textContent,/Current reserves/);
+ assert.match(h.node('qsAssetChart').innerHTML,/Loading pool history/);assert.doesNotMatch(h.node('qsAssetChart').innerHTML,/<path|linearGradient/);
+ failHistory(Error('Network busy'));await new Promise(resolve=>setImmediate(resolve));
+ assert.match(h.node('qsAssetPrice').textContent,/0\.6/);assert.equal(typeof h.node('qsAssetHistoryRetry').onclick,'function');assert.equal(h.node('qsAssetMarketRefresh').disabled,false);
+});
+
+test('asset history refresh ignores an older request and actions keep the selected token',async()=>{
+ const h=harness({tokens:{USDC:{name:'USD Coin',decimals:6,balanceWei:1000000n,price:1}}}),requests=[];
+ h.bridge.actions.loadAssetChart=(_sym,range,options)=>new Promise(resolve=>requests.push({range,options,resolve}));
+ h.context.inspectAsset('USDC');h.node('qsAssetMarketRefresh').onclick();assert.equal(requests.length,2);assert.equal(requests[0].options.signal.aborted,true);
+ requests[1].resolve({points:[{time:1000,price:1},{time:2000,price:1.1}],volumes:[],volumeAvailable:false});await new Promise(resolve=>setImmediate(resolve));
+ requests[0].resolve({points:[{time:1000,price:1},{time:2000,price:4}],volumes:[],volumeAvailable:false});await new Promise(resolve=>setImmediate(resolve));
+ assert.match(h.node('qsAssetPrice').textContent,/1\.1/);h.node('qsAssetSend').onclick();assert.equal(h.context.sendState.sym,'USDC');assert.ok(h.calls.includes('go:send'));
+});
+
+test('receipt visual states distinguish a pending or reverted record from confirmation',()=>{
+ const h=harness({smartAccountAddress:'0x'+'11'.repeat(20)});
+ for(const [raw,status]of [[{status:'pending'},'pending'],[{success:false},'reverted'],[{},'confirmed']]){
+  h.context.activity=[{title:'Sent QMS',val:'-0.5 QMS',txHash:'0x'+'22'.repeat(32),raw}];h.context.inspectActivity(0);
+  assert.ok(h.html.includes('data-status="'+status+'"'));assert.match(h.html,/Balance change/);assert.match(h.html,/aria-label="Copy receipt"/);
+ }
+});
 test('signup selection passes each initial protection to the create bridge only after confirmation',async()=>{
  for(const mode of ['ecdsa','pq','hybrid']){
   const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:false,mustCreate:true,address:'0x'+'11'.repeat(20),factoryPredictedAddress:'0x'+'22'.repeat(20),ownerBalanceRaw:1});let picked=null;
@@ -1712,7 +1813,7 @@ test('ECDSA escape explains that owner signing works and does not claim funds ar
  const old='0x'+'22'.repeat(20),h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:old});h.bridge.actions.accountEscapeDetails=async()=>({address:old,protocolVersion:2,activeValidator:'ecdsa',balances:[{sym:'QMS',exact:'0.424085'}],recoveryState:{configured:false}});h.bridge.actions.oldAccountExitPath=oldAccountExitPath;await h.context.openNewAccountEscape();assert.match(h.html,/owner wallet can still sign/);assert.match(h.html,/does not transfer my funds/);assert.doesNotMatch(h.html,/funds may stay locked|one-time keys cannot sign/);
 });
 test('preparation shows progress, can be canceled, and does not ask for wallet approval',async()=>{
- const owner='0x'+'11'.repeat(20),old='0x'+'22'.repeat(20),h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:owner,activeChainId:19480,smartAccountAddress:old}),options={owner,chainId:19480,oldAccount:old,acknowledged:true};let requests=0;h.bridge.actions.newAccountGate=o=>newAccountGate(o,h.bridge.state);h.bridge.actions.deployAccount=opts=>{requests++;opts.onStage('discovery',{checked:3,total:10,percent:30});return new Promise((_,reject)=>opts.signal.addEventListener('abort',()=>reject(Object.assign(Error('Canceled before signing'),{code:'NEW_ACCOUNT_CANCELED'})),{once:true}));};h.context.openNewAccountSignup(options,{activeValidator:'hybrid'},false);const work=h.node('qsNewPrepare').onclick();assert.equal(requests,1);assert.match(h.html,/30% checked/);assert.match(h.html,/No wallet approval or transaction has been requested/);assert.doesNotMatch(h.html,/Continue in background|Confirm in your wallet/);h.node('qsNewPreparationCancel').onclick();await work;assert.equal(h.open,false);assert.equal(vm.runInContext('flowBusy',h.context),false);assert.equal(vm.runInContext('walletOperation',h.context),null);
+ const owner='0x'+'11'.repeat(20),old='0x'+'22'.repeat(20),h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:owner,activeChainId:19480,smartAccountAddress:old}),options={owner,chainId:19480,oldAccount:old,acknowledged:true};let requests=0;h.bridge.actions.newAccountGate=o=>newAccountGate(o,h.bridge.state);h.bridge.actions.deployAccount=opts=>{requests++;opts.onStage('discovery',{checked:3,total:10,percent:30});return new Promise((_,reject)=>opts.signal.addEventListener('abort',()=>reject(Object.assign(Error('Canceled before signing'),{code:'NEW_ACCOUNT_CANCELED'})),{once:true}));};h.context.openNewAccountSignup(options,{activeValidator:'hybrid'},false);const work=h.node('qsNewPrepare').onclick();assert.equal(requests,1);assert.equal(h.node('qsPreparationPercent').textContent,'30% checked');assert.match(h.html,/No wallet approval or transaction has been requested/);assert.doesNotMatch(h.html,/Continue in background|Confirm in your wallet/);h.node('qsNewPreparationCancel').onclick();await work;assert.equal(h.open,false);assert.equal(vm.runInContext('flowBusy',h.context),false);assert.equal(vm.runInContext('walletOperation',h.context),null);
 });
 test('starting fresh from a local vault cancel clears the false wallet-declined notification',async()=>{
  const old='0x'+'22'.repeat(20),h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,smartAccountAddress:old});h.bridge.actions.accountEscapeDetails=async()=>({address:old,protocolVersion:2,activeValidator:'ecdsa',balances:[],recoveryState:{configured:false}});h.bridge.actions.oldAccountExitPath=oldAccountExitPath;h.context.beginWalletOperation('create');h.context.updateWalletOperation('error',null,Object.assign(Error('Vault canceled'),{code:'VAULT_CANCELED'}));h.events['qs:start-new-account']();await Promise.resolve();assert.equal(vm.runInContext('walletOperation',h.context),null);assert.doesNotMatch(h.html,/Request declined/);

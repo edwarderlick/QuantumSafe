@@ -1,8 +1,13 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {truncateAssetBalance,assetBalanceView,priceChange,normalizeChartPoints,parseQwapApiHistory,chartPaths,poolPriceUsd,parsePoolChartEvents,readQwapChart} from './qwapChart.js';
+import {truncateAssetBalance,assetBalanceView,priceChange,normalizeChartPoints,parseQwapApiHistory,chartPaths,poolPriceUsd,parsePoolChartEvents,readQwapChart,readQwapSpot} from './qwapChart.js';
 import {QWAP,QWAP_TOKENS} from './qwapConfig.js';
 const token={address:QWAP.wqms,decimals:18},quoteToken={address:QWAP.usdc,decimals:6};
 const state={token0:QWAP.wqms,reserve0:2n*10n**18n,reserve1:1000000n};
+test('current QWAP price reads current reserves without scanning logs or old blocks',async()=>{
+ const calls=[],pair='0x'+'55'.repeat(20),client={getBlock:async args=>{assert.equal(args,undefined);calls.push('head');return {number:500n,timestamp:5000n};},getLogs:()=>assert.fail('Spot prices never need logs'),readContract:async args=>{calls.push(args.functionName);if(args.functionName==='getPair')return pair;if(args.functionName==='token0')return QWAP.wqms;assert.equal(args.blockNumber,500n);return [2n*10n**18n,1000000n,0];}};
+ const result=await readQwapSpot({client,token});assert.equal(result.price,.5);assert.equal(result.asOf,5000000);assert.equal(result.source,'QWAP reserves');assert.deepEqual(calls.sort(),['getPair','getReserves','head','token0'].sort());
+ const aborted=new AbortController();aborted.abort();await assert.rejects(readQwapSpot({client,token,signal:aborted.signal}),{name:'AbortError'});
+});
 test('token balance truncation never rounds up and preserves an exact bigint tooltip',()=>{
  for(const [a,b]of [['2.299998999999999999','2.299998'],['0.000000999','0'],['1.999999999','1.999999'],['10000000000000000000.123456789','10000000000000000000.123456'],['0.1','0.1'],['15.000000','15']])assert.equal(truncateAssetBalance(a),b);
  const b=assetBalanceView({balanceWei:2299998999999999999n,decimals:18});assert.equal(b.display,'2.299998');assert.equal(b.exact,'2.299998999999999999');assert.throws(()=>truncateAssetBalance('NaN'));

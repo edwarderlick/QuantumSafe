@@ -7,6 +7,14 @@ import { accountLookupIdentity, accountFoundToast, activityMatchesFilter, gasPay
 const owner='0x1111111111111111111111111111111111111111',account='0x2222222222222222222222222222222222222222',recipient='0x3333333333333333333333333333333333333333';
 const state={ready:true,isConnected:true,isCorrectChain:true,isAccountDeployed:true,address:owner,smartAccountAddress:account,activeChainId:19480,activeValidator:'ecdsa'};
 const tokens={QMS:{sym:'QMS',address:'native',decimals:18,balanceWei:parseEther('10')},USDC:{sym:'USDC',symbol:'USDC',address:'0x4444444444444444444444444444444444444444',decimals:6,balanceWei:50000000n}};
+test('activity content changes trigger live updates even when transaction IDs stay the same',()=>{
+ const pending={id:'tx-1',type:'pending',title:'Pending transaction',raw:{value:1n}};
+ const before=liveQuietDisplayKey({...state,activity:[pending]});
+ assert.equal(before,liveQuietDisplayKey({...state,activity:[{...pending}]}));
+ assert.notEqual(before,liveQuietDisplayKey({...state,activity:[{...pending,type:'send',title:'Sent QMS'}]}));
+ assert.notEqual(before,liveQuietDisplayKey({...state,activity:[{...pending,raw:{value:1n,success:false}}]}));
+});
+
 test('setup routes disconnected, wrong network, account resolution, creation and returning users',()=>{
   assert.equal(walletStage(null),'loading');assert.equal(walletStage({...state,isConnected:false}),'connect');assert.equal(walletStage({...state,isCorrectChain:false}),'network');assert.equal(walletStage({...state,isAccountStateLoading:true}),'ready');assert.equal(walletStage({...state,isAccountDeployed:false}),'create');assert.equal(walletStage(state),'ready');
 });

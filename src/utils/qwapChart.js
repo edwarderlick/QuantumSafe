@@ -80,17 +80,8 @@ export function parsePoolChartEvents({events,baseState,quoteState,token,quoteTok
 }
 async function mapLimit(rows,limit,fn){const out=Array(rows.length);let i=0;await Promise.all(Array.from({length:Math.min(limit,rows.length)},async()=>{while(i<rows.length){const n=i++;out[n]=await fn(rows[n],n);}}));return out;}
 function takeSamples(rows,max=100){if(rows.length<=max)return rows;return Array.from({length:max},(_,i)=>rows[Math.floor(i*(rows.length-1)/(max-1))]);}
-async function loadHistory({client,token,range,signal}){
- if(!QWAP_CHART_RANGES.includes(range))throw new Error('Choose a chart range.');
+async function resolveQwapPools({client,token,signal}){
  const abort=()=>signal?.throwIfAborted();abort();
- const head=await client.getBlock(),blocks=new Map([[head.number.toString(),head]]);
- const block=async number=>{const key=String(number);if(!blocks.has(key))blocks.set(key,await client.getBlock({blockNumber:number}));return blocks.get(key);};
- let from=179n;
- if(range!=='All'){
-  const cutoff=head.timestamp-BigInt(SECONDS[range]);let lo=179n,hi=head.number;
-  while(lo<hi){abort();const mid=(lo+hi)/2n;if((await block(mid)).timestamp<cutoff)lo=mid+1n;else hi=mid;}
-  from=lo;
- }
  const pair=async(a,b)=>client.readContract({address:QWAP.factory,abi:FACTORY_ABI,functionName:'getPair',args:[a,b]});
  const quotePair=await pair(QWAP.wqms,QWAP.usdc);if(zero(quotePair))throw new Error('No QWAP price history for this token yet');
  let quoteToken={address:QWAP.usdc,decimals:6},basePair,bridgePair=null,bridgeQuoteToken=null;
@@ -107,6 +98,20 @@ async function loadHistory({client,token,range,signal}){
  if(zero(basePair))throw new Error('No QWAP price history for this token yet');
  const pairs=[...new Set([basePair,quotePair,...(bridgePair?[bridgePair]:[])])],metadata=new Map();
  await Promise.all(pairs.map(async address=>metadata.set(address,{token0:await client.readContract({address,abi:PAIR_ABI,functionName:'token0'})})));
+ return {basePair,quotePair,bridgePair,quoteToken,bridgeQuoteToken,pairs,metadata};
+}
+async function loadHistory({client,token,range,signal}){
+ if(!QWAP_CHART_RANGES.includes(range))throw new Error('Choose a chart range.');
+ const abort=()=>signal?.throwIfAborted();abort();
+ const head=await client.getBlock(),blocks=new Map([[head.number.toString(),head]]);
+ const block=async number=>{const key=String(number);if(!blocks.has(key))blocks.set(key,await client.getBlock({blockNumber:number}));return blocks.get(key);};
+ let from=179n;
+ if(range!=='All'){
+  const cutoff=head.timestamp-BigInt(SECONDS[range]);let lo=179n,hi=head.number;
+  while(lo<hi){abort();const mid=(lo+hi)/2n;if((await block(mid)).timestamp<cutoff)lo=mid+1n;else hi=mid;}
+  from=lo;
+ }
+ const {basePair,quotePair,bridgePair,quoteToken,bridgeQuoteToken,pairs,metadata}=await resolveQwapPools({client,token,signal});
  const snapshot=async(address,number)=>{try{const [reserve0,reserve1]=await client.readContract({address,abi:PAIR_ABI,functionName:'getReserves',blockNumber:number});return {...metadata.get(address),reserve0,reserve1};}catch{return {...metadata.get(address),reserve0:0n,reserve1:0n};}};
  // Free QMS RPC restricts getLogs to 100-block windows. Large ranges use explicitly
  // labelled samples, with fresh historical reserves at every window boundary.
@@ -133,6 +138,20 @@ async function loadHistory({client,token,range,signal}){
  const volumeRows=loaded.flatMap(x=>x.volumes),volumes=[];
  if(volumeComplete&&volumeRows.length){const groups=new Map();for(const row of volumeRows){const bin=(row.blockNumber-from)*24n/(head.number-from+1n),key=String(bin),prev=groups.get(key)||{blockNumber:row.blockNumber,volume:0};prev.blockNumber=row.blockNumber;prev.volume+=row.volume;groups.set(key,prev);}volumes.push(...await mapLimit([...groups.values()],8,async p=>({time:Number((await block(p.blockNumber)).timestamp)*1000,volume:p.volume})));}
  abort();return {points:normalizeChartPoints(prices),volumes,volumeAvailable:volumeComplete&&volumeRows.length>0,sampled:!full||!volumeComplete,pair:basePair,source:'QWAP on-chain',asOf:Number(head.timestamp)*1000};
+}
+const spotCache=new Map();
+export async function readQwapSpot({client,token,chainId=19480,signal}){
+ if(Number(chainId)!==19480)throw Error('QWAP prices are available on QMS Testnet only.');
+ const address=token.address==='native'?QWAP.wqms:token.address;
+ if(!isAddress(address||'',{strict:false}))throw Error('No QWAP price for this token yet.');
+ const key=address.toLowerCase(),hit=spotCache.get(key);signal?.throwIfAborted();if(hit&&Date.now()-hit.at<15000)return hit.data;
+ const meta={...token,address:getAddress(key),decimals:token.decimals??18};
+ const [head,pools]=await Promise.all([client.getBlock(),resolveQwapPools({client,token:meta,signal})]);signal?.throwIfAborted();
+ const states=await Promise.all(pools.pairs.map(async address=>{const [reserve0,reserve1]=await client.readContract({address,abi:PAIR_ABI,functionName:'getReserves',blockNumber:head.number});return {...pools.metadata.get(address),reserve0,reserve1};}));
+ signal?.throwIfAborted();const state=address=>states[pools.pairs.indexOf(address)];
+ const price=poolPriceUsd({baseState:state(pools.basePair),quoteState:state(pools.quotePair),bridgeState:pools.bridgePair?state(pools.bridgePair):null,token:meta,quoteToken:pools.quoteToken,bridgeQuoteToken:pools.bridgeQuoteToken});
+ if(!(price>0))throw Error('Pool price unavailable.');
+ const data={price,asOf:Number(head.timestamp)*1000,pair:pools.basePair,source:'QWAP reserves'};spotCache.set(key,{at:Date.now(),data});return data;
 }
 export async function readQwapChart({client,token,range='1D',chainId=19480,signal}){
  if(Number(chainId)!==19480)throw new Error('QWAP price history is available on QMS Testnet only.');

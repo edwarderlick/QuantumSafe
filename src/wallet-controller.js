@@ -1,6 +1,7 @@
 
 /* ---------------- LIVE WALLET BRIDGE ---------------- */
 (function initLiveWalletBridge(){
+  const {readWalletRoute,walletRouteUrl}=window.__QS_ROUTES__;
   let previewMode = false;
   let liveState = window.__QS_BRIDGE__?.state || null;
   renderLeaves=function(){
@@ -391,7 +392,7 @@
       const demoPill = $('.demo-pill');
       if (demoPill) demoPill.textContent = 'Live';
       const cap = $('.portfolio-caption');
-      if (cap) cap.innerHTML = (st?.isAccountDeployed ? 'Smart account' : 'Portfolio') + ' <span class="balance-eye" aria-hidden="true">◦</span>';
+      if (cap) cap.textContent = st?.isAccountDeployed ? 'Smart account value' : 'Wallet value';
       const chg = $('.portfolio-change');
       if (chg) {
         if (!st?.isConnected) chg.innerHTML = '<span>Connect your wallet to see live balances on QMS Testnet.</span>';
@@ -494,6 +495,17 @@
   }
 
   function patchLiveNumbers() {
+    // Balance and sync updates must not replace unchanged activity nodes.
+    function patchActivityRows(list, rows) {
+      const html = activityHTML(rows);
+      if (list.__qsActivitySource === html && list.__qsActivityRendered === list.innerHTML) return;
+      list.innerHTML = html;
+      list.__qsActivitySource = html;
+      list.__qsActivityRendered = list.innerHTML;
+      // Live updates should not replay the initial staggered row entrance.
+      list.querySelectorAll?.('.act-item').forEach(row => { row.style.animation = 'none'; });
+      if (typeof bindActivityRows === 'function') bindActivityRows();
+    }
     patchLiveView();
     const st = liveState;
     const totalEl = $('#totalBig');
@@ -549,13 +561,12 @@
     }
     if (typeof paintNoticeBanners === 'function') paintNoticeBanners();
     if (typeof paintSavedContactSuggestions==='function')paintSavedContactSuggestions();
-    if (route === 'swap') { const trade = $('#exact-trade-root')?.shadowRoot; if (trade && typeof paintRecentSwaps === 'function') paintRecentSwaps(trade); if (trade && typeof updateSwapReviewBalance === 'function') updateSwapReviewBalance(trade); }
+    if (route === 'swap') { const trade = $('#exact-trade-root')?.shadowRoot; if (trade && typeof paintRecentSwaps === 'function') paintRecentSwaps(trade); if (trade && typeof updateSwapReviewBalance === 'function') updateSwapReviewBalance(trade); if(trade&&typeof refreshSwapProjection==='function')refreshSwapProjection(trade); }
     if (route === 'home') {
       const actList = $('.recent .act-list');
       if (actList) {
         if (activity.length && typeof activityHTML === 'function') {
-          actList.innerHTML = activityHTML(activity.slice(0, 5));
-          if (typeof bindActivityRows === 'function') bindActivityRows();
+          patchActivityRows(actList, activity.slice(0, 5));
         } else if (typeof paintActivityEmpty === 'function') {
           paintActivityEmpty(actList, 'qsHomeCta', false);
         }
@@ -563,11 +574,11 @@
       if (typeof paintHomeAssetCaption === 'function') paintHomeAssetCaption();
       if (typeof paintNoticeBanners === 'function') paintNoticeBanners();
     }
-    if (route === 'activity' && $('#actList') && activity.length && typeof activityHTML === 'function') {
+    if (route === 'activity' && $('#actList')) {
       const keepScroll = $('#view')?.scrollTop || 0;
-      $('#actList').innerHTML = activityHTML(activity.filter(a=>activityMatchesLiveFilter(a,actFilter)));
+      const rows = activity.filter(a=>activityMatchesLiveFilter(a,actFilter));
+      if(rows.length&&typeof activityHTML==='function')patchActivityRows($('#actList'), rows);
       if(typeof fitActivity==='function')fitActivity();
-      if (typeof bindActivityRows === 'function') bindActivityRows();
       if (typeof paintActivityEmpty === 'function') paintActivityEmpty($('#actList'), 'qsActCta', true);
       if ($('#view')) $('#view').scrollTop = keepScroll;
     }
@@ -581,10 +592,11 @@
   let lastRenderedSettingsTab=null;
   go = function(r) {
     const target=titles[r]?r:'home';
+    if(target!=='swap'&&typeof cancelSwapMarketHistory==='function')cancelSwapMarketHistory();
     if(target!==route&&!flowBusy&&overlay.classList.contains('open'))closeModal();
-    if(location.hash!=='#'+target){
-      const url=location.pathname+location.search+'#'+target;
-      if(!hasRendered)history.replaceState(null,'',url);else history.pushState(null,'',url);
+    const url=walletRouteUrl(target,location.search);
+    if(location.pathname+location.search+location.hash!==url){
+      if(!hasRendered||location.hash)history.replaceState(null,'',url);else history.pushState(null,'',url);
     }
     applyDataFromMode();
     const structure = typeof viewStructureKey === 'function' ? viewStructureKey(liveState) : '';
@@ -606,7 +618,10 @@
     const keepScroll = sameRoute ? (viewEl?.scrollTop || 0) : 0;
     const keepHome = typeof homeSection === 'string' ? homeSection : 'overview';
     captureLiveInputs();
+    viewEl?.classList?.toggle('qs-route-enter', !sameRoute);
     prevGo(r);
+    // Background data changes should not replay the page's entrance animation.
+    if(sameRoute&&viewEl)viewEl.querySelectorAll?.('.page,.page *').forEach(el=>el.getAnimations?.().forEach(animation=>{if(Number.isFinite(animation.effect?.getComputedTiming().endTime))animation.finish();}));
     lastRenderedSettingsTab=settingsTab;
     lastStructureKey = structure || lastStructureKey;
     lastQuietKey = quiet || lastQuietKey;
@@ -692,6 +707,13 @@
   }
 
   // Initial route boot
+  window.addEventListener('popstate',()=>go(readWalletRoute(location)));
+  document.querySelectorAll('#nav a[data-route]').forEach(link=>link.setAttribute('href',walletRouteUrl(link.dataset.route)));
+  document.addEventListener('click',event=>{
+    const link=event.target.closest?.('a[data-route]');
+    if(!link||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();go(link.dataset.route);
+  });
   const init = resolveInitialRoute();
   applyDataFromMode();
   updateChrome();

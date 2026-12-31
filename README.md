@@ -118,7 +118,11 @@ public/           Static assets served by Vite
 artifacts/qa/     QA notes and screenshots
 ```
 
-The live wallet is `wallet.html` (built from `artifacts/QuantumSafe-Premium.html` plus `src/wallet-flow.css`). The landing page is React at `/`.
+The landing page is React at `/`. The public wallet opens at `/dashboard`; its other pages use `/swap`, `/send`, `/activity`, `/security`, and `/settings`. Navigation uses browser history without reloading the document. Existing `/wallet.html#…` bookmarks are normalized to clean routes when opened.
+
+`wallet.html` is the generated internal Vite entry, built from `artifacts/QuantumSafe-Premium.html` and the live frontend sources. Edit the source files rather than the generated entry. Startup markup, animation and loading behavior live in `src/wallet/startup.{html,css,js}`; public route mappings live in `src/utils/walletRoutes.js`. The runtime controller is `src/wallet-controller.js`, live view behavior is `src/wallet-flow-ui.js`, and the React wallet bridge is `src/wallet-entry.jsx`.
+
+The startup screen loads before the wallet runtime and web3 dependencies, then reveals the initialized interface once. Longer chain lookups continue in the wallet's account-discovery UI after eight seconds. Failed interface loads offer an explicit retry. Visible connected wallets refresh native and token balances every 30 seconds and when returning to the tab or going back online; routine data updates preserve current forms and do not replay page entrance animations.
 
 ## Local setup
 

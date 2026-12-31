@@ -436,7 +436,7 @@ function WotsLeafPill({ className = '' }) {
 export function LandingWalletActions() {
   return <div className="landing-wallet-actions">
     <span className="landing-live-badge"><ChainLogo chainId={19480} size={18} className="landing-network-logo" /><span>QMS Testnet <small>LIVE</small></span></span>
-    <a className="btn btn-primary btn-sm landing-open-wallet" href="/wallet.html#home">Open wallet</a>
+    <a className="btn btn-primary btn-sm landing-open-wallet" href="/dashboard">Open wallet</a>
   </div>;
 }
 

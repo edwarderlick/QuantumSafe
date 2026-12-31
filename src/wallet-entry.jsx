@@ -7,7 +7,7 @@ import {detectValidatorMode} from './utils/hybridValidator.js';
 import {accountManifest} from './utils/premiumAccountState.js';
 import {actualSwapReceived,formatChartPrice,portionOfAmount} from './utils/premiumParity.js';
 import {submitReviewedMigration} from './utils/premiumMigration.js';
-import {readQwapChart,assetBalanceView,priceChange,chartPaths} from './utils/qwapChart.js';
+import {readQwapChart,readQwapSpot,assetBalanceView,priceChange,chartPaths} from './utils/qwapChart.js';
 import {validateSpendingKeyForm,spendingKeySummary} from './utils/spendingKeyForm.js';
 import {createQuoridgeBridge,bridgeClients} from './utils/quoridgeBridge.js';
 import {activityMatchesFilter,gasPaymasterDisplay} from './utils/premiumWalletFlow.js';
@@ -16,6 +16,8 @@ import {readTokenApprovals,submitApprovalRevoke,securityAccountScope,spendingKey
 import { SECURITY_ENGINES, securityProtectionAction } from './utils/securityUi.js';
 import React, { useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom/client';
+import { animate } from 'framer-motion';
+import { installWalletDetailMotion } from './wallet/detail-motion.js';
 import { WagmiProvider, useWalletClient } from 'wagmi';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { formatUnits, getAddress, parseEther } from 'viem';
@@ -98,6 +100,7 @@ function mapActivityItem(item, nativeSymbol) {
 function WalletBridge() {
   const wallet = useWallet();
   useEffect(()=>installWalletDialogFocus(document,window),[]);
+  useEffect(()=>installWalletDetailMotion(document,window,animate),[]);
   useEffect(() => { startInjectedWalletDiscovery(window); }, []);
   const walletRef = useRef(wallet);
   walletRef.current = wallet;
@@ -153,6 +156,29 @@ function WalletBridge() {
   const tokenBalancesLoading=!!wallet.isAccountDeployed&&(!scopedTokens||scopedTokens.status==='loading');
   const [usdPrices, setUsdPrices] = useState({});
   const [refreshTick, setRefreshTick] = useState(0);
+  // Refresh read-only wallet data while visible, and immediately on returning.
+  // Keep the mounted interface and the user's current form intact.
+  useEffect(() => {
+    let lastRefresh = 0;
+    const refreshVisible = () => {
+      const current = walletRef.current;
+      if (document.visibilityState === 'hidden' || navigator.onLine === false || !current.isConnected || !current.isAccountDeployed || Date.now() - lastRefresh < 10000) return;
+      lastRefresh = Date.now();
+      current.refetchBalance?.();
+      current.refetchSmartBalance?.();
+      setRefreshTick(t => t + 1);
+    };
+    const timer = setInterval(refreshVisible, 30000);
+    document.addEventListener('visibilitychange', refreshVisible);
+    window.addEventListener('online', refreshVisible);
+    window.addEventListener('focus', refreshVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshVisible);
+      window.removeEventListener('online', refreshVisible);
+      window.removeEventListener('focus', refreshVisible);
+    };
+  }, []);
   const [activityFetch, setActivityFetch] = useState({scope:'',status:'idle',error:''});
   const activityScope=useRef('');
   useEffect(()=>{
@@ -339,6 +365,7 @@ function WalletBridge() {
       tokenBalancesLoading,balancesFromCache:!!cachedPresentation&&(tokenBalancesLoading||w.smartAccountBalanceLoading),
       isConnected: !!w.isConnected,
       isConnecting: !!w.isConnecting,
+      isReconnecting: w.status === 'reconnecting' || w.status === 'connecting',
       isActionLoading: !!w.isActionLoading,
       isAccountStateLoading: !!w.isAccountStateLoading,
       accountDiscoveryStep:w.accountDiscoveryStep,accountLookupNotFound:!!w.accountLookupNotFound,accountScanProgress:w.accountScanProgress||null,
@@ -408,6 +435,7 @@ function WalletBridge() {
       beginAccountSetup:()=>walletRef.current.beginAccountSetup(),
       refreshPreviousFunds:()=>walletRef.current.refreshPreviousFunds(),
       async loadAssetChart(sym,range,options={}) { const token=tokens[sym];if(!token)throw new Error('Choose a supported asset.');return readQwapChart({client:getPublicClient(walletRef.current.activeChainId),chainId:walletRef.current.activeChainId,token,range,signal:options.signal}); },
+      async loadAssetSpot(sym,options={}) { const token=tokens[sym];if(!token)throw new Error('Choose a supported asset.');return readQwapSpot({client:getPublicClient(walletRef.current.activeChainId),chainId:walletRef.current.activeChainId,token,signal:options.signal}); },
       dappSnapshot:()=>dappServiceRef.current.snapshot(),
       pairDapp:uri=>dappServiceRef.current.pair(uri),
       disconnectDapp:topic=>dappServiceRef.current.disconnect(topic),
@@ -439,6 +467,25 @@ function WalletBridge() {
         walletRef.current.refetchBalance?.();
         walletRef.current.refetchSmartBalance?.();
         setRefreshTick((t) => t + 1);
+      },
+      async refreshPortfolio() {
+        const cur=walletRef.current;
+        if(!cur.isConnected||!cur.isAccountDeployed||!cur.smartAccountAddress)throw new Error('Connect your smart account to refresh balances.');
+        const chainId=cur.activeChainId,account=cur.smartAccountAddress,owner=cur.address,key=balanceScope(chainId,account);
+        setTokenSnapshot(prev=>startBalanceRefresh(prev,key));
+        const client=getPublicClient(chainId);
+        const results=await Promise.allSettled([
+          fetchCustomTokenBalances(client,chainId,account),fetchQwapUsdPrices(client,chainId),
+          Promise.all([cur.refetchBalance?.(),cur.refetchSmartBalance?.()]).then(rows=>{if(rows.some(r=>r?.isError))throw new Error('Native balance unavailable.');}),
+        ]);
+        const later=walletRef.current;
+        if(balanceScope(later.activeChainId,later.smartAccountAddress)!==key||later.address!==owner)return {stale:true};
+        if(results[0].status==='fulfilled'){
+          const items={};for(const r of results[0].value||[])items[r.address.toLowerCase()]={address:r.address,decimals:r.decimals,balanceWei:r.balance??0n,balance:Number(formatUnits(r.balance??0n,r.decimals))};
+          setTokenSnapshot({scope:key,status:'ready',items,error:''});
+        }else setTokenSnapshot(prev=>failBalanceRefresh(prev,key));
+        if(results[1].status==='fulfilled')setUsdPrices(results[1].value||{});
+        return {partial:results.some(r=>r.status==='rejected')};
       },
       maxAmount(sym) {
         const t=tokens[sym];if(!t)throw new Error('Choose a supported asset.');

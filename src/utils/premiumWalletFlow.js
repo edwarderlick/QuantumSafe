@@ -201,7 +201,8 @@ export function liveQuietDisplayKey(state) {
     const t = tokens[k] || {};
     return [k, String(t.balanceWei ?? t.bal ?? ''), Number(t.price) || 0, t.decimals ?? 18].join('=');
   }).join('|');
-  const act = (state?.activity || []).map((a) => a.id || a.txHash || a.userOpHash || '').join(',');
+  // A pending receipt can become confirmed without changing its transaction ID.
+  const act = JSON.stringify(state?.activity || [], (_key, value) => typeof value === 'bigint' ? String(value) : value);
   const pending = state?.pendingUserOp?.userOpHash || state?.pendingUserOp?.hash || '';
   return [
     tokenPart,

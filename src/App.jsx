@@ -10,15 +10,7 @@ import { walletAppUrl } from './utils/navigation';
 function WalletRedirect({ hash = 'home' }) {
   const { pathname, search } = useLocation();
   useEffect(() => {
-    const q = new URLSearchParams(search);
-    const resolvedHash =
-      pathname === '/send-transfer' && q.get('mode') === 'batch' ? 'batch' : hash;
-    const isOnboarding = ['/welcome', '/app', '/connect-wallet', '/connect', '/create-account'].includes(pathname);
-    if (isOnboarding) {
-      window.location.replace(walletAppUrl(pathname + (search || '')) || '/wallet.html?setup=connect');
-    } else {
-      window.location.replace('/wallet.html' + (search || '') + '#' + resolvedHash);
-    }
+    window.location.replace(walletAppUrl(pathname + (search || '')) || '/dashboard');
   }, [pathname, search, hash]);
   return null;
 }
