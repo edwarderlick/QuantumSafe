@@ -332,6 +332,27 @@ test('portfolio refresh waits for actual reads and ignores completion after an a
  h.context.bindHomePortfolio();const pending=b.onclick();assert.equal(b.disabled,true);assert.match(note.textContent,/Refreshing/);await b.onclick();assert.equal(calls,1);finish({partial:false});await pending;assert.equal(b.disabled,false);assert.match(note.textContent,/Updated just now/);
  const next=b.onclick();h.bridge.state.smartAccountAddress='0x'+'33'.repeat(20);h.context.bindHomePortfolio();const text=note.textContent;finish({partial:false});await next;assert.equal(note.textContent,text);
 });
+
+test('background balance polling never owns the manual refresh spinner',async()=>{
+ const h=harness({isConnected:true,isAccountDeployed:true,tokenBalancesLoading:true});
+ const button=h.node('qsRefreshPortfolio');h.node('qsPortfolioEstimate');
+ h.context.bindHomePortfolio();assert.equal(button.getAttribute('aria-busy'),'false');assert.equal(button.disabled,false);
+ let finish;h.bridge.actions.refreshPortfolio=()=>new Promise(resolve=>{finish=resolve;});
+ const pending=button.onclick();assert.equal(button.getAttribute('aria-busy'),'true');assert.equal(button.disabled,true);
+ h.context.bindHomePortfolio();assert.equal(button.getAttribute('aria-busy'),'true');
+ finish({partial:false});await pending;
+ assert.equal(button.getAttribute('aria-busy'),'false');assert.equal(button.disabled,false);
+ h.bridge.state.tokenBalancesLoading=false;h.context.bindHomePortfolio();
+ h.bridge.state.tokenBalancesLoading=true;h.context.bindHomePortfolio();assert.equal(button.getAttribute('aria-busy'),'false');
+});
+
+test('a stalled manual refresh releases its spinner and ignores late completion',async()=>{
+ const h=harness({isConnected:true,isAccountDeployed:true}),button=h.node('qsRefreshPortfolio'),note=h.node('qsPortfolioEstimate');let finish;
+ h.bridge.actions.refreshPortfolio=()=>new Promise(resolve=>{finish=resolve;});h.context.bindHomePortfolio();
+ const pending=button.onclick();h.flushTimeouts();await pending;
+ assert.equal(button.getAttribute('aria-busy'),'false');assert.equal(button.disabled,false);assert.match(note.textContent,/Refresh failed/);
+ const text=note.textContent;finish({partial:false});await new Promise(resolve=>setImmediate(resolve));assert.equal(note.textContent,text);
+});
 test('account preparation patches progress without replacing the spinner node',()=>{
  const h=harness(),job={controller:new AbortController()};h.context.testJob=job;vm.runInContext('newAccountPreparation=testJob',h.context);
  h.context.paintNewAccountPreparation(job,'discovery',{total:100,percent:30});const spinner=h.node('qsPreparationMark'),shell=h.html;

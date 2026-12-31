@@ -2090,7 +2090,8 @@ function bindHomePortfolio(){
  const state=current(),scope=securityScope(state),tokens=Object.values(state?.tokens||{});
  const ownerLine=$('.portfolio-change');if(ownerLine)ownerLine.hidden=!state?.isConnected;
  if(homePortfolioRefresh&&homePortfolioRefresh.scope!==scope)homePortfolioRefresh=null;
- const busy=!!homePortfolioRefresh||!!state?.tokenBalancesLoading;
+ // Background polling updates balances silently; only an explicit refresh owns this spinner.
+ const busy=!!homePortfolioRefresh;
  button.disabled=busy||!state?.isConnected||!state?.isAccountDeployed;
  button.setAttribute?.('aria-busy',String(busy));
  button.setAttribute?.('title',busy?'Refreshing balances and prices':'Refresh balances and prices');
@@ -2099,8 +2100,10 @@ function bindHomePortfolio(){
  button.onclick=async()=>{
    if(button.disabled||homePortfolioRefresh)return;
    const job={scope};homePortfolioRefresh=job;bindHomePortfolio();
-   try{const action=getBridge()?.actions.refreshPortfolio;if(typeof action!=='function')throw Error('Refresh is unavailable in this session.');const result=await action();if(homePortfolioRefresh!==job||securityScope(current())!==scope)return;homePortfolioRefresh=null;bindHomePortfolio();if(result?.partial&&note)note.textContent='Partially refreshed · some network reads failed. Try again.';else if(!result?.stale&&note)note.textContent='Updated just now · USD estimate · QMS Testnet';}
+   let deadline;
+   try{const action=getBridge()?.actions.refreshPortfolio;if(typeof action!=='function')throw Error('Refresh is unavailable in this session.');const result=await Promise.race([action(),new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('Refresh timed out.')),20000);})]);if(homePortfolioRefresh!==job||securityScope(current())!==scope)return;homePortfolioRefresh=null;bindHomePortfolio();if(result?.partial&&note)note.textContent='Partially refreshed · some network reads failed. Try again.';else if(!result?.stale&&note)note.textContent='Updated just now · USD estimate · QMS Testnet';}
    catch(error){if(homePortfolioRefresh===job){homePortfolioRefresh=null;bindHomePortfolio();if(note)note.textContent='Refresh failed. Your last balances are still shown.';}}
+   finally{clearTimeout(deadline);}
  };
 }
 function enhancedLiveView(){

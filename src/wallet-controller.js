@@ -522,7 +522,10 @@
       }
     }
     if(totalEl){totalEl.style.setProperty('--qs-number-length',String(totalEl.textContent.length));totalEl.parentElement?.style?.setProperty('--qs-number-length',String(totalEl.textContent.length+1));}
-    if(route==='home'&&typeof bindHomePriceChange==='function')bindHomePriceChange();
+    if(route==='home'){
+      if(typeof bindHomePortfolio==='function')bindHomePortfolio();
+      if(typeof bindHomePriceChange==='function')bindHomePriceChange();
+    }
     $$('.asset-grid .tok, .tokens .tok').forEach((card) => {
       const sym = $('.nm small', card)?.textContent?.trim();
       const t = TOKENS[sym];
