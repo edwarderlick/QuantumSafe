@@ -122,3 +122,50 @@ html.tab-hidden [data-qs-busy]:before{animation-play-state:paused}
 @media(hover:hover) and (pointer:fine){.home-screen .keys-btn:hover{transform:translate(1px,-2px)}}
 .qs-account-preparation>.qs-operation-spinner{border-radius:50%;border-width:2px;animation-duration:1.1s}
 @media(prefers-reduced-motion:reduce){.home-screen .keys-btn{transition:none;transform:none}}
+/* Coin identity beside transaction amounts, in both wallet and trade dialogs. */
+.qs-value-coins{display:inline-flex;align-items:center;gap:4px;flex:none;vertical-align:middle}
+.qs-value-coins .tlogo.qs-inline-coin,.tlogo.qs-inline-coin{width:20px;height:20px;min-width:20px;flex:0 0 20px;border-radius:50%;font-size:10px;line-height:20px}
+.qs-result-summary dd{display:flex;flex-direction:row-reverse;justify-content:flex-start;align-items:center;gap:8px;flex-wrap:wrap}
+.qs-tx-amount,.qs-tx-received{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.qs-tx-amount .tlogo.qs-inline-coin{width:32px;height:32px;min-width:32px;flex-basis:32px}
+.qs-batch-receipt-row>b{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap}
+.qs-batch-receipt-row>b .qs-value-coins{order:-1}
+.qs-flow-assets{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;margin:0 0 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface2,var(--surface));break-inside:avoid}
+.qs-flow-asset{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.qs-flow-asset>.tlogo{width:34px;height:34px;min-width:34px;flex:0 0 34px}
+.qs-flow-asset>span{display:grid;gap:3px;min-width:0}
+.qs-flow-asset b{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.qs-flow-asset small{font-size:11px;color:var(--muted)}
+.qs-flow-asset-arrow{color:var(--muted);flex:none}
+.qs-token-field-label{display:inline-flex;align-items:center;gap:7px}
+.qs-custom-token-row{gap:10px}
+.qs-custom-token-row>.t{flex:1;min-width:0}
+.qs-custom-token-logo{width:28px;height:28px;min-width:28px;display:grid;place-items:center;font-size:13px}
+@media(max-height:600px){.qs-flow-assets{padding:8px 10px;margin-bottom:10px}.qs-flow-asset>.tlogo{width:28px;height:28px;min-width:28px;flex-basis:28px}.qs-flow-asset b{font-size:14px}}
+/* Settings actions: quiet rectangular controls, distinct from status badges. */
+#settingsContent button.link{display:inline-flex;align-items:center;justify-content:space-between;gap:14px;flex:0 0 auto;min-width:108px;min-height:40px;padding:0 12px;border:1px solid var(--qs-control-line);border-radius:9px;background:var(--qs-control-face);color:var(--ink);font:550 12px/1.2 "Instrument Sans",var(--display),sans-serif;letter-spacing:0;text-decoration:none;white-space:nowrap;box-shadow:inset 0 1px 0 var(--qs-control-highlight);cursor:pointer;touch-action:manipulation;transition:background-color .18s ease,border-color .18s ease,color .18s ease,transform .18s ease}
+#settingsContent button.link::after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-top:1.5px solid currentColor;transform:rotate(45deg);opacity:.45;flex:none;margin-right:2px;transition:transform .18s ease,opacity .18s ease}
+#settingsContent .sec-row{gap:18px}
+#settingsContent .sec-row>.t{min-width:0;flex:1}
+#settingsContent .sec-row>.tag{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:108px;padding:7px 10px;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--muted);font-size:11px;font-weight:500;white-space:nowrap}
+#settingsContent .sec-row>.tag::before{content:"";width:5px;height:5px;border-radius:50%;background:#328856;flex:none}
+[data-theme="dark"] #settingsContent .sec-row>.tag::before{background:#8ac5a0}
+#settingsContent button.link:focus-visible{outline:2px solid var(--pink);outline-offset:3px}
+#settingsContent button.link:not(:disabled):active{transform:translateY(1px);box-shadow:none}
+#settingsContent button.link:disabled{opacity:.45;cursor:default}
+@media(hover:hover) and (pointer:fine){#settingsContent button.link:not(:disabled):hover{background:color-mix(in srgb,var(--pink) 8%,var(--sheet));border-color:color-mix(in srgb,var(--pink) 45%,var(--line));color:var(--pink)}#settingsContent button.link:not(:disabled):hover::after{transform:translateX(2px) rotate(45deg);opacity:1}}
+@media(max-width:600px){#settingsContent button.link{min-width:92px;min-height:42px;padding-inline:10px;gap:9px;font-size:11px}#settingsContent .sec-row{gap:12px}#settingsContent .sec-row>.tag{min-width:92px;font-size:10px}}
+@media(prefers-reduced-motion:reduce){#settingsContent button.link,#settingsContent button.link::after{transition:none}#settingsContent button.link:not(:disabled):active{transform:none}#settingsContent button.link:not(:disabled):hover::after{transform:rotate(45deg)}}
+/* Consistent warning artwork and balance guidance across wallet and trade roots. */
+:is(.err.show,.qs-err-box):not(.qs-result-valid):not(:empty)::before{content:"";width:21px;height:21px;left:14px;top:14px;border-radius:0;background:#c28727;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.3 4.2a2 2 0 0 1 3.4 0l7.6 13.1a2 2 0 0 1-1.7 3H4.4a2 2 0 0 1-1.7-3l7.6-13.1Z'/%3E%3Cpath d='M12 9v4m0 3h.01'/%3E%3C/svg%3E") center/contain no-repeat}
+:is(.err.show,.qs-err-box,.qs-deposit-error):has(>.qs-balance-notice){padding:12px 14px;border:1px solid color-mix(in srgb,#c28727 25%,transparent);border-radius:11px;background:color-mix(in srgb,#c28727 8%,transparent);color:var(--ink);text-align:left;line-height:1.5}
+:is(.err.show,.qs-err-box):has(>.qs-balance-notice)::before{display:none}
+.qs-balance-notice{display:flex;align-items:center;gap:12px;min-width:0}
+.qs-balance-notice-icon{position:relative;display:grid;place-items:center;width:34px;height:34px;flex:0 0 34px;color:#b77b22}
+.qs-balance-notice-icon>.tlogo{width:30px;height:30px;min-width:30px}
+.qs-balance-notice-icon>svg{width:24px;height:24px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.qs-balance-notice-icon>.tlogo+svg{position:absolute;bottom:-2px;right:-3px;width:15px;height:15px;padding:2px;box-sizing:content-box;background:var(--sheet,var(--paper));border-radius:5px}
+.qs-balance-notice-copy{display:grid;gap:3px;min-width:0}
+.qs-balance-notice-copy>b{font-size:12px;font-weight:600;color:var(--ink);line-height:1.4}
+.qs-balance-notice-copy>span{font-size:11px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
+[data-theme="dark"] .qs-balance-notice-icon,:host([data-theme="dark"]) .qs-balance-notice-icon{color:#e4b46e}

@@ -346,9 +346,8 @@
       '</div>'
     );
     try {
-      modal.classList.remove('qs-intro-shell','qs-flow-shell','qs-square-shell','qs-acct-square','qs-recv-square','qs-tx-square','qs-asset-square','qs-review-square','qs-create-square','qs-deposit-square','qs-security-square','qs-network-square','qs-updates-square','qs-compact-shell','qs-result-square','qs-swap-result','qs-square-out');
-      overlay.classList.remove('qs-square-closing');
-      modal.classList.add('qs-square-shell','qs-recv-square');
+      clearTimeout(squareCloseTimer);
+      applyModalShell('qs-square-shell qs-recv-square');
     } catch {}
     const closeBtn = $('[data-close]', modal);
     if (closeBtn) closeBtn.onclick = closeModal;

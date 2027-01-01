@@ -44,6 +44,24 @@ function officialTlogo(sym, extra){
   const letter = String(t.sym || sym || '?').replace(/^0x/i,'').replace(/[^A-Za-z0-9]/g,'').slice(0,1).toUpperCase() || '?';
   return '<div class="tlogo custom letter'+extraCls+'" aria-hidden="true"><span>'+esc(letter)+'</span></div>';
 }
+// Token identity stays attached to amounts, including receipts and background flows.
+function tokenValueIcons(value){
+  const symbols=String(value??'').split(/[^A-Za-z0-9_]+/).filter(Boolean);
+  const known=typeof TOKENS==='object'&&TOKENS?TOKENS:{};
+  const keys=[...new Set(symbols.filter(sym=>Object.hasOwn(known,sym)||['QMS','WQMS','USDC','USDT','WBTC','WETH'].includes(sym)))];
+  return keys.length?'<span class="qs-value-coins" aria-hidden="true">'+keys.map(sym=>officialTlogo(sym,'qs-inline-coin')).join('')+'</span>':'';
+}
+function flowAssetStrip(review){
+  if(!review)return '';
+  const amounts=review.kind==='swap'
+    ? [{sym:review.from,amount:review.amtIn},{sym:review.to,amount:review.amtOut}]
+    : review.kind==='batch'
+      ? (review.changes||[]).filter(c=>c.outgoing).map(c=>({sym:c.sym,amount:c.amount}))
+      : [{sym:review.sym,amount:review.exactAmount??review.amtIn}];
+  const assets=amounts.filter(a=>a.sym);
+  if(!assets.length)return '';
+  return '<div class="qs-flow-assets" aria-label="Transaction assets">'+assets.map(a=>'<div class="qs-flow-asset">'+officialTlogo(a.sym)+'<span><b>'+esc(a.amount!=null?displayReviewAmt(a.amount,6)+' '+a.sym:a.sym)+'</b><small>QMS Testnet</small></span></div>').join('<span class="qs-flow-asset-arrow" aria-hidden="true">&#8594;</span>')+'</div>';
+}
 try { tlogo = officialTlogo; } catch {}
 try { window.tlogo = officialTlogo; } catch {}
 const uiStage = () => {
@@ -67,7 +85,7 @@ function invalidateStaleWork() {
 function applyModalShell(shell) {
   try{
     modal.classList.remove('qs-detail-shell','qs-token-detail');
-    modal.classList.remove('qs-intro-shell','qs-flow-shell','qs-square-shell','qs-acct-square','qs-recv-square','qs-tx-square','qs-asset-square','qs-review-square','qs-create-square','qs-deposit-square','qs-security-square','qs-network-square','qs-updates-square','qs-compact-shell','qs-utility-shell','qs-recovery-square','qs-result-square','qs-swap-result','qs-square-out');
+    modal.classList.remove('qs-intro-shell','qs-flow-shell','qs-square-shell','qs-acct-square','qs-recv-square','qs-tx-square','qs-asset-square','qs-review-square','qs-create-square','qs-funds-shell','qs-deposit-square','qs-security-square','qs-network-square','qs-updates-square','qs-compact-shell','qs-utility-shell','qs-recovery-square','qs-result-square','qs-swap-result','qs-square-out');
     overlay.classList.remove('qs-square-closing');
     String(shell||'').split(/\s+/).forEach(c=>{if(c)modal.classList.add(c);});
   }catch{}
@@ -132,7 +150,7 @@ function showFlow(title,body,buttons='',shell='') {
   if(minimizable)$('#qsMinimizeOperation').onclick=minimizeWalletOperation;
 }
 function resultSummary(rows,status='Confirmed'){
-  return '<dl class="qs-result-summary">'+rows.concat([['Status',status]]).map(([label,value,full])=>'<div><dt>'+esc(label)+'</dt><dd'+(full?' title="'+esc(full)+'"':'')+'>'+esc(value??'Not available')+'</dd></div>').join('')+'</dl>';
+  return '<dl class="qs-result-summary">'+rows.concat([['Status',status]]).map(([label,value,full])=>'<div><dt>'+esc(label)+'</dt><dd'+(full?' title="'+esc(full)+'"':'')+'>'+esc(value??'Not available')+tokenValueIcons(value)+'</dd></div>').join('')+'</dl>';
 }
 function resultExplorerButton(hash){
   if(!hash)return '';
@@ -325,8 +343,8 @@ async function flowAction(button,work,done,onError) {
     if(onError && await onError(e))return;
     if(!changingOwner)connectIntent=false;
     const box=$('#qsFlowError',modal);
-    if(overlay.classList.contains('open')&&box){box.className='qs-err-box';box.textContent=liveError(e);}
-    else showFlow('Request needs attention','<div class="qs-err-box" role="alert">'+esc(liveError(e))+'</div><p class="m-sub">Your wallet is still available. Check Security or Activity before retrying a submitted request.</p>','<button class="btn primary" data-close>Back to wallet</button>');
+    if(overlay.classList.contains('open')&&box){box.className='qs-err-box';paintValidationMessage(box,liveError(e));}
+    else showFlow('Request needs attention','<div class="qs-err-box" role="alert">'+validationMessageHtml(liveError(e))+'</div><p class="m-sub">Your wallet is still available. Check Security or Activity before retrying a submitted request.</p>','<button class="btn primary" data-close>Back to wallet</button>');
   } finally {
     flowBusy=false;
     if(button?.isConnected){button.disabled=false;button.textContent=label;}
@@ -373,7 +391,7 @@ function showConnectFailure(e){
   if(e?.code==='CONNECT_CANCELLED')return;
   connectIntent=false;
   showFlow('Could not connect',
-    '<div class="qs-err-box" role="alert" id="qsFlowError">'+esc(liveError(e))+'</div>'+
+    '<div class="qs-err-box" role="alert" id="qsFlowError">'+validationMessageHtml(liveError(e))+'</div>'+
     '<p class="m-sub">Your wallet is still available. Approve or reject any leftover request in the extension, then try again.</p>',
     actionButton('qsConnectRetry','Try again')+actionButton('qsConnectBack','Choose another wallet',false));
   $('#qsConnectRetry').onclick=()=>lastConnectTarget?.kind==='wc'?startWalletConnect():startBrowserConnect(lastConnectTarget);
@@ -547,11 +565,11 @@ function paintCreateSuccess(result){
   const s=current();
   const addr=result?.accountAddress||s.smartAccountAddress||s.factoryPredictedAddress||'';
   showFlow(result?.alreadyDeployed?'Welcome back':'Your account is ready',
-    '<div class="qs-success-burst" aria-hidden="true">'+quantumSuccessEmblem(true)+'</div>'+
-    '<p class="m-sub">'+(result?.alreadyDeployed?'Your existing smart account is ready to use. Add funds, then send or swap.':'Your v3 account is live with your chosen protection. Add QMS to start sending or swapping.')+'</p>'+
-    pinkWalletCard({title:'QuantumSafe',address:addr,copyId:'qsCopyCreated'})+ownerChip()+
+    '<div class="qs-ready-intro"><div class="qs-success-burst" aria-hidden="true">'+quantumSuccessEmblem(true)+'</div>'+
+    '<p class="m-sub">'+(result?.alreadyDeployed?'Your smart account is ready. Add QMS to send or swap.':'Your smart account is live. Add QMS to make your first transfer.')+'</p></div>'+
+    '<section class="qs-ready-wallet" aria-label="Your smart account"><div class="qs-ready-wallet-head"><span class="qs-ready-mark" aria-hidden="true">'+qsQmark()+'</span><div class="qs-ready-wallet-name"><b>QuantumSafe</b><span>Smart account</span></div>'+copyAddressButton('qsCopyCreated',addr,'smart account address')+'</div><div class="qs-ready-address"><span>Account address</span><code>'+esc(addr||'Address unavailable')+'</code></div></section>'+ownerChip()+
     resultSummary([['Protection',validatorEngineLabel(s.activeValidator||'ecdsa')],['Network','QMS Testnet']],result?.alreadyDeployed?'Already active':'Confirmed'),
-    '<div class="qs-success-actions">'+resultExplorerButton(result?.txHash)+actionButton('qsSkipFunds','Add funds')+actionButton('qsGoSecurity','Choose protection',false)+actionButton('qsGoHome','Go to Home',false)+'</div>',
+    '<div class="qs-success-actions">'+actionButton('qsSkipFunds','Add funds')+actionButton('qsGoHome','Go to Home',false)+actionButton('qsGoSecurity','Manage protection',false)+resultExplorerButton(result?.txHash)+'</div>',
     'qs-square-shell qs-create-square qs-result-square');
   bindCopy('qsCopyCreated');
   $('#qsGoSecurity').onclick=()=>paintValidatorChoice();
@@ -591,11 +609,12 @@ function paintAddFunds(){
   const s=current();
   const addr=s.smartAccountAddress||s.factoryPredictedAddress||'';
   showFlow('Add funds',
-    '<p class="m-sub">Scan or copy this address, then send QMS here. After that you can swap or send from Home. You can skip and do this later.</p>'+
-    '<div class="qr-box qs-funds-qr" id="qsOnbQr"><small>Preparing QR…</small></div>'+
-    pinkWalletCard({title:'Receive',address:addr,copyId:'qsCopyFunds'})+ownerChip(),
+    '<p class="m-sub">Scan or copy your smart account address to receive QMS.</p>'+
+    '<div class="qs-funds-layout"><div class="qs-funds-code"><div class="qr-box qs-funds-qr" id="qsOnbQr"><small>Preparing QR…</small></div></div>'+
+    '<section class="qs-funds-destination" aria-label="Receive destination"><span class="qs-funds-network">'+officialTlogo('QMS','qs-inline-coin')+'QMS Testnet</span><b>Your smart account</b><code>'+esc(addr||'Address unavailable')+'</code>'+copyAddressButton('qsCopyFunds',addr,'smart account address')+'</section></div>'+
+    '<p class="qs-funds-network-note">Use QMS Testnet only. Funds sent on another network may be lost.</p>',
     actionButton('qsFundsHome','Go to Home')+actionButton('qsFundsSkip','Skip',false),
-    'qs-flow-shell');
+    'qs-square-shell qs-funds-shell');
   bindCopy('qsCopyFunds');
   const done=()=>{closeModal();go('home');};
   $('#qsFundsHome').onclick=done;$('#qsFundsSkip').onclick=done;
@@ -865,6 +884,7 @@ function paintActionProgress(kind,stage,txHash,error){
   const next=settledFailure?(kind==='security'?'Check the receipt and your current protection in Security before proposing another change.':'Check the receipt and your balances in Activity before trying again.'):'A declined request can be edited and reviewed again. If it was submitted, check Activity or the pending transaction in Security before retrying.';
   showFlow(title,
     (failed?'<div class="qs-err-box" role="alert">'+esc(message)+'</div>':'')+
+    flowAssetStrip(kind==='security'?null:pending)+
     progressSteps(stage==='created'?'success':stage,labels,info.submitted?'submitted':'approval')+
     '<p class="m-sub">'+esc(failed?next:'You can continue in the background. Closing this panel does not cancel the request.')+'</p>',
     failed?(lastTxHashUi?resultExplorerButton(lastTxHashUi):'<button class="btn ghost" data-close>Back to draft</button>')+actionButton('qsCheckPending',settledFailure?'Return to '+(kind==='security'?'Security':'Activity'):'Check Security'):lastTxHashUi?resultExplorerButton(lastTxHashUi):'');
@@ -1035,7 +1055,7 @@ function paintActivityEmpty(list, ctaId='qsActCta', useFilter=true) {
 }
 function openCustomTokens(){
   const s=current(),tokens=getBridge()?.actions.listCustomTokens?.()||[];
-  const rows=tokens.length?tokens.map((t,i)=>'<div class="sec-row"><div class="t"><b>'+esc(t.symbol)+'</b><small class="mono">'+esc(t.address)+'</small></div><button class="link" data-rm-token="'+i+'">Remove</button></div>').join(''):'<p class="m-sub">No custom tokens on this account yet.</p>';
+  const rows=tokens.length?tokens.map((t,i)=>'<div class="sec-row qs-custom-token-row"><span class="tlogo custom letter qs-custom-token-logo" aria-hidden="true">'+esc(String(t.symbol||'?').slice(0,1).toUpperCase())+'</span><div class="t"><b>'+esc(t.symbol)+'</b><small class="mono">'+esc(t.address)+'</small></div><button class="link" data-rm-token="'+i+'">Remove</button></div>').join(''):'<p class="m-sub">No custom tokens on this account yet.</p>';
   showFlow('Custom tokens','<p class="m-sub">Tokens you add stay on this browser for this smart account. Built-in QWAP assets are always listed.</p>'+rows+
     '<label class="field"><span class="field-label">Token contract</span><input class="input mono" id="qsTokenAddr" placeholder="0x…"></label>',
     actionButton('qsTokenAdd','Add token')+actionButton('qsTokenClose','Done',false));
@@ -1056,7 +1076,7 @@ function activityBatchDetails(item){
   if(!rows.length)return '<p class="m-sub">Recipient details are not available for this older receipt.</p>';
   return '<section class="qs-batch-receipt"><h4>Recipients <span>'+rows.length+'</span></h4><div class="qs-batch-receipt-rows">'+rows.map(row=>{
     const address=String(row.recipient||row.to||''),symbol=String(row.symbol||row.sym||'QMS');
-    return '<div class="qs-batch-receipt-row">'+recipientAvatar(address,'avatar-small')+'<span class="mono" title="'+esc(address)+'">'+esc(shortAddr(address))+'</span><b>'+esc(displayReviewAmt(row.amount??row.amt??'0',6))+' <small>'+esc(symbol)+'</small></b></div>';
+    return '<div class="qs-batch-receipt-row">'+recipientAvatar(address,'avatar-small')+'<span class="mono" title="'+esc(address)+'">'+esc(shortAddr(address))+'</span><b>'+esc(displayReviewAmt(row.amount??row.amt??'0',6))+' <small>'+esc(symbol)+'</small>'+tokenValueIcons(symbol)+'</b></div>';
   }).join('')+'</div></section>';
 }
 function paymasterDisplay(s=current()||{}){
@@ -1298,9 +1318,15 @@ function migrationRoute(from,to){
   return '<section class="qs-move-route" aria-label="Transfer route">'+migrationWalletCard(from,'From your previous account','Previous','qsMigCopyFrom')+'<div class="qs-move-connector"><span aria-hidden="true">&darr;</span><small>QMS Testnet &middot; same network</small></div>'+migrationWalletCard(to,knownDestination?'To your new account':'To selected address',knownDestination&&s?.protocolVersion===3?'v3':'Destination','qsMigCopyTo')+'</section>';
 }
 function bindMigrationCopies(){bindCopy('qsMigCopyFrom');bindCopy('qsMigCopyTo');}
-function openMigrateFunds(){
-  const s=current();if(!s)return openOnboardingModal();
+async function checkPreviousAccountsForMove(){let checked;const identity=walletIdentity();if(current()?.protocolVersion!==2&&getBridge().actions.refreshPreviousFunds){showFlow('Checking previous accounts','<div class="qs-previous-check" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="qs-previous-check-ring" cx="12" cy="12" r="9"/><circle class="qs-previous-check-arc" cx="12" cy="12" r="9"/></svg><span>Reading previous account balances&hellip;</span></div><div class="qs-previous-check-track" role="progressbar" aria-label="Checking previous account balances" aria-valuetext="Checking balances"><i></i></div><p class="qs-previous-check-note">No wallet approval is requested.</p>');try{checked=await getBridge().actions.refreshPreviousFunds();}catch(error){toast(liveError(error));closeModal();return;}}if(identity!==walletIdentity()||(current()?.protocolVersion!==2&&getBridge().actions.refreshPreviousFunds&&!overlay.classList.contains('open')))return;if(!checked?.migrationChecked){toast('Previous account check did not finish. Try again.');closeModal();return;}openMigrateFunds(checked);}
+function openMigrateFunds(snapshot){
+  const s=snapshot?.migrationChecked?{...current(),...snapshot}:current();if(!s)return openOnboardingModal();
   if(s?.protocolVersion===2&&s?.isAccountDeployed)return openV3Upgrade();
+  if(!snapshot?.migrationChecked&&getBridge()?.actions.refreshPreviousFunds)return checkPreviousAccountsForMove();
+  if(!s.legacyAccountAddress||s.legacyDustOnly){
+    showFlow('Previous accounts checked','<p class="m-sub">No QMS is waiting to be moved. Any gas reserve left after a confirmed move stays on the previous account.</p>',actionButton('qsMigCheckedDone','Done'),'qs-square-shell qs-compact-shell');
+    $('#qsMigCheckedDone').onclick=closeModal;return;
+  }
   const dest=(s.isAccountDeployed?s.smartAccountAddress:'')||s.factoryPredictedAddress||'';
   showFlow('Move QMS to your new account',
     '<p class="m-sub">Two smart accounts, one owner wallet. Review the destination before you move your QMS.</p>'+migrationRoute(s.legacyAccountAddress,dest)+
@@ -1321,7 +1347,7 @@ function openMigrateFunds(){
       '<div class="qs-move-amount">'+tlogo('QMS')+'<div><small>You move</small><strong>'+esc(amount(plan.amountWei))+'</strong></div><span class="qs-move-version">QMS Testnet</span></div>'+
       resultSummary(balanceRows,'Before signing')+'<p class="qs-move-note">The network fee is paid from the gas reserve. Other tokens and pending switches stay on your previous account.</p>',actionButton('qsMigBack','Back',false)+actionButton('qsMigConfirm','Confirm QMS move'),'qs-square-shell qs-compact-shell qs-move-shell');
     bindMigrationCopies();$('#qsMigBack').onclick=openMigrateFunds;
-    $('#qsMigConfirm').onclick=()=>flowAction($('#qsMigConfirm'),()=>getBridge().actions.rescueLegacyFunds(plan.to,plan),result=>{showCompletion({txHash:result?.txHash,title:'QMS move confirmed',copy:'Your QMS move is confirmed. You can check the receipt in Activity.',rows:[['From',plan.from],['To',plan.to],['QMS moved',amount(plan.amountWei)]],primaryLabel:'View Activity',destination:'activity'});},error=>{
+    $('#qsMigConfirm').onclick=()=>flowAction($('#qsMigConfirm'),()=>getBridge().actions.rescueLegacyFunds(plan.to,plan),result=>{showCompletion({txHash:result?.txHash,title:'QMS move confirmed',copy:result?.refreshPending?'Your QMS move is confirmed. Balances could not refresh yet; check the receipt in Activity before trying anything again.':'Your QMS move is confirmed. You can check the receipt in Activity.',rows:[['From',plan.from],['To',plan.to],['QMS moved',result?.amountQms!=null?displayReviewAmt(result.amountQms,6)+' QMS':amount(plan.amountWei)]],primaryLabel:'View Activity',destination:'activity'});},error=>{
       if(!['MOVE_REVIEW_CHANGED','MOVE_REVIEW_EXPIRED','MOVE_BALANCE_CHANGED'].includes(error?.code))return false;
       showFlow('Review needs updating','<div class="qs-warn" role="alert">'+esc(error.message)+'</div><p class="m-sub">This attempt did not request a signature or send a transaction. If you already approved a move, check its receipt in Activity first.</p>',actionButton('qsMigActivity','Check Activity',false)+actionButton('qsMigReviewAgain','Review again'),'qs-square-shell qs-compact-shell');
       $('#qsMigActivity').onclick=()=>{closeModal();go('activity');};$('#qsMigReviewAgain').onclick=openMigrateFunds;return true;
@@ -1635,7 +1661,7 @@ function paintLiveSwapQuoteUi(trade,kind,data){
   updateSwapReviewBalance(trade);
   if(usdIn)usdIn.textContent=amt>0?liveSwapUsd(amt,fromTok):'≈ $0.00';
   const hideErr=()=>{if(updateSwapReviewBalance(trade))return;if(!err)return;err.textContent='';try{err.classList.remove('show');}catch{}};
-  const showErr=(msg)=>{if(updateSwapReviewBalance(trade))return;if(!err)return;err.textContent=msg||'';try{if(msg)err.classList.add('show');else err.classList.remove('show');}catch{}};
+  const showErr=(msg)=>{if(updateSwapReviewBalance(trade))return;if(!err)return;paintValidationMessage(err,msg);try{if(msg)err.classList.add('show');else err.classList.remove('show');}catch{}};
   if(kind==='idle'){
     trade.__qsLastQuote=null;
     if(output){output.value='';output.placeholder='0.00';}
@@ -1703,9 +1729,26 @@ function liveMaxAmount(sym){
   const t=(typeof TOKENS==='object'&&TOKENS)?TOKENS[sym]:null;
   return t&&t.bal!=null?String(t.bal):'';
 }
+function validationMessageHtml(message,{owner=false}={}){
+  const text=String(message||'');
+  if(!/not enough [A-Za-z0-9_]+(?: balance| for the combined batch total)|insufficient (?:funds|balance)|exceeds (?:your .*wallet |the |your )?balance/i.test(text))return esc(text);
+  const match=text.match(/not enough ([A-Za-z0-9_]+)(?: balance| for the combined batch total)/i);
+  const sym=match?.[1]||(owner?'QMS':'');
+  const token=sym?(current()?.tokens?.[sym]||(typeof TOKENS==='object'?TOKENS[sym]:null)):null;
+  let available='';
+  try{const raw=owner?current()?.ownerBalanceWei:token?.balanceWei;if(raw!=null)available=displayReviewAmt(tokenUnitsText(BigInt(raw),owner?18:Number(token?.decimals??18)),6);else if(token?.balanceExact!=null)available=displayReviewAmt(token.balanceExact,6);}catch{}
+  const icon='<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10.3 4.2a2 2 0 0 1 3.4 0l7.6 13.1a2 2 0 0 1-1.7 3H4.4a2 2 0 0 1-1.7-3L10.3 4.2Z"/><path d="M12 9v4m0 3h.01"/></svg>';
+  const title=sym?'Not enough '+sym:'Insufficient balance';
+  const detail=(available?'Available'+(owner?' in your connected wallet':'')+': '+available+' '+sym+'. ':'')+'Lower the amount or add '+(sym||'funds')+' to '+(owner?'your connected wallet':'your smart account')+'.';
+  return '<span class="qs-balance-notice"><span class="qs-balance-notice-icon" aria-hidden="true">'+(sym?officialTlogo(sym)+icon:icon)+'</span><span class="qs-balance-notice-copy"><b>'+esc(title)+'</b><span>'+esc(detail)+'</span></span></span>';
+}
+function paintValidationMessage(el,message,options){
+  if(!el)return;el.textContent=message||'';
+  const markup=validationMessageHtml(message,options);if(markup.includes('class="qs-balance-notice"'))el.innerHTML=markup;
+}
 function showTradeErr(el,msg){
   if(!el)return;
-  el.textContent=msg||'';
+  paintValidationMessage(el,msg);
   try{if(msg)el.classList.add('show');else el.classList.remove('show');}catch{}
 }
 function swapReviewTitle(from,to){
@@ -2214,18 +2257,18 @@ function enhancedLiveView(){
     const content=$('#settingsContent');if(!content)return;
     bindLiveSettingsTabs();
     if(demoSettingsTab==='wallet'){
-      content.innerHTML='<section class="sheet pad"><h3>Wallet</h3><div class="sec-row"><div class="t"><b>Saved contacts</b><small>Add, rename or delete saved recipients</small></div><button class="link" id="qsSettingsContacts">Open</button></div><div class="sec-row"><div class="t"><b>Custom tokens</b><small>Add or remove ERC-20s for this account</small></div><button class="link" id="qsSettingsTokens">Manage</button></div><div class="sec-row"><div class="t"><b>Gas & Paymaster</b><small id="qsSettingsGasStatus">'+(s?.isPaymasterSponsored?'Allowlisted · '+(s?.sponsorSendsEnabled===false?'preference off':'on'):'Paid from the smart account')+'</small><small id="qsSettingsGasDeposit"></small></div><button class="link" id="qsSettingsPaymaster">Paymaster</button></div><div class="sec-row"><div class="t"><b>Previous versions</b><small>'+(s?.needsMigration?'Funds waiting on a retired account':'No leftover previous-generation funds')+'</small></div><button class="link" id="qsSettingsMigrate">'+(s?.needsMigration?'Move funds':'View')+'</button></div><div class="sec-row"><div class="t"><b>Balance preview</b><small>Always shown before a transfer or swap</small></div><span class="tag p">Always on</span></div><div class="sec-row"><div class="t"><b>Connection</b><small>'+esc(s?.isConnected?short(s?.address):'Not connected')+'</small></div><button class="link" id="qsSettingsAccount">Manage</button></div></section><section class="sheet pad qs-settings-network"><h3>Network</h3><p class="sub">QMS Testnet · 19480. Test tokens have no monetary value. Prices, when available, are indicative.</p><p class="sub">Cross-network bridging is coming soon. Send and swap on QMS Testnet in the meantime.</p></section>';
+      content.innerHTML='<section class="sheet pad"><h3>Wallet</h3><div class="sec-row"><div class="t"><b>Saved contacts</b><small>Add, rename or delete saved recipients</small></div><button type="button" class="link" id="qsSettingsContacts" aria-label="Open saved contacts">Open</button></div><div class="sec-row"><div class="t"><b>Custom tokens</b><small>Add or remove ERC-20s for this account</small></div><button type="button" class="link" id="qsSettingsTokens" aria-label="Manage custom tokens">Manage</button></div><div class="sec-row"><div class="t"><b>Gas & Paymaster</b><small id="qsSettingsGasStatus">'+(s?.isPaymasterSponsored?'Allowlisted · '+(s?.sponsorSendsEnabled===false?'preference off':'on'):'Paid from the smart account')+'</small><small id="qsSettingsGasDeposit"></small></div><button type="button" class="link" id="qsSettingsPaymaster" aria-label="Manage gas and paymaster">Paymaster</button></div><div class="sec-row"><div class="t"><b>Previous versions</b><small>'+(s?.needsMigration?'Funds waiting on a retired account':'No leftover previous-generation funds')+'</small></div><button type="button" class="link" id="qsSettingsMigrate" aria-label="View previous account funds">'+(s?.needsMigration?'Move funds':'View')+'</button></div><div class="sec-row"><div class="t"><b>Balance preview</b><small>Always shown before a transfer or swap</small></div><span class="tag p">Always on</span></div><div class="sec-row"><div class="t"><b>Connection</b><small>'+esc(s?.isConnected?short(s?.address):'Not connected')+'</small></div><button type="button" class="link" id="qsSettingsAccount" aria-label="Manage wallet connection">Manage</button></div></section><section class="sheet pad qs-settings-network"><h3>Network</h3><p class="sub">QMS Testnet · 19480. Test tokens have no monetary value. Prices, when available, are indicative.</p><p class="sub">Cross-network bridging is coming soon. Send and swap on QMS Testnet in the meantime.</p></section>';
       content.insertAdjacentHTML('beforeend','<section class="sheet pad qs-dapp-settings"><h3>Connected dApps</h3><p class="sub">Connect your smart account using a WalletConnect link. Every transaction and message needs your approval.</p><button type="button" class="btn ghost" id="qsSettingsDapps">Manage dApps</button></section>');
       $('#qsSettingsDapps').onclick=openDappConnect;
       $('#qsSettingsContacts').onclick=openContacts;$('#qsSettingsAccount').onclick=()=>openOnboardingModal();
-      $('#qsSettingsTokens').onclick=openCustomTokens;$('#qsSettingsPaymaster').onclick=openPaymaster;$('#qsSettingsMigrate').onclick=async()=>{if(current()?.protocolVersion!==2&&getBridge().actions.refreshPreviousFunds){showFlow('Checking previous accounts','<p class="m-sub">Reading previous account balances. No wallet approval is requested.</p>');try{await getBridge().actions.refreshPreviousFunds();}catch(error){toast(liveError(error));}}openMigrateFunds();};
+      $('#qsSettingsTokens').onclick=openCustomTokens;$('#qsSettingsPaymaster').onclick=openPaymaster;$('#qsSettingsMigrate').onclick=()=>openMigrateFunds();
     }else if(demoSettingsTab==='security'){
       const setup=helpers().securitySetupState?.(stage,s);
       if(setup){
         content.innerHTML='<section class="sheet pad"><h3>Vault & backup</h3><p class="sub">'+esc(setup.body)+'</p><div class="m-actions">'+actionButton('qsSettingsSetup',setup.cta)+actionButton('qsSettingsRestore','I have a backup',false)+'</div></section>';
         $('#qsSettingsSetup').onclick=()=>openOnboardingModal();$('#qsSettingsRestore').onclick=()=>openOnboardingModal('restore');
       } else {
-        content.innerHTML='<section class="sheet pad"><h3>Vault & backup</h3><p class="sub">Your encrypted signing seeds stay on this device. Keep an external backup for a new browser or device.</p><div class="sec-row"><div class="t"><b>Encrypted backup</b><small>Includes spent one-time keys</small></div><button class="link" id="qsSettingsBackup">Download</button></div><div class="sec-row"><div class="t"><b>Restore keys</b><small>Use a matching encrypted backup</small></div><button class="link" id="qsSettingsRestore">Restore</button></div><div class="sec-row"><div class="t"><b>Vault passphrase</b><small>Update your local vault, then export a fresh backup</small></div><button class="link" id="qsPassphrase">Change</button></div></section><section class="sheet pad"><h3>Device unlock</h3><p class="sub">Add a passkey on a device that supports WebAuthn PRF. Keep your passphrase and backup as a fallback.</p>'+actionButton('qsPasskey','Set up passkey',false)+'</section><section class="sheet pad"><h3>Permissions & recovery</h3><div class="sec-row"><div class="t"><b>Temporary spending keys</b><small>Limited native sends for this tab</small></div><button class="link" id="qsSettingsSessions">Manage</button></div><div class="sec-row"><div class="t"><b>Sign a message</b><small>EIP-1271 proof of ownership</small></div><button class="link" id="qsSettingsSign">Sign</button></div><div class="sec-row"><div class="t"><b>Emergency recovery</b><small>'+esc(s?.recoveryState?.configured?'Configured':'Offline PQ recovery leaves')+'</small></div><button class="link" id="qsSettingsRecovery">Open</button></div></section>';
+        content.innerHTML='<section class="sheet pad"><h3>Vault & backup</h3><p class="sub">Your encrypted signing seeds stay on this device. Keep an external backup for a new browser or device.</p><div class="sec-row"><div class="t"><b>Encrypted backup</b><small>Includes spent one-time keys</small></div><button type="button" class="link" id="qsSettingsBackup" aria-label="Download encrypted backup">Download</button></div><div class="sec-row"><div class="t"><b>Restore keys</b><small>Use a matching encrypted backup</small></div><button type="button" class="link" id="qsSettingsRestore" aria-label="Restore signing keys">Restore</button></div><div class="sec-row"><div class="t"><b>Vault passphrase</b><small>Update your local vault, then export a fresh backup</small></div><button type="button" class="link" id="qsPassphrase" aria-label="Change vault passphrase">Change</button></div></section><section class="sheet pad"><h3>Device unlock</h3><p class="sub">Add a passkey on a device that supports WebAuthn PRF. Keep your passphrase and backup as a fallback.</p>'+actionButton('qsPasskey','Set up passkey',false)+'</section><section class="sheet pad"><h3>Permissions & recovery</h3><div class="sec-row"><div class="t"><b>Temporary spending keys</b><small>Limited native sends for this tab</small></div><button type="button" class="link" id="qsSettingsSessions" aria-label="Manage temporary spending keys">Manage</button></div><div class="sec-row"><div class="t"><b>Sign a message</b><small>EIP-1271 proof of ownership</small></div><button type="button" class="link" id="qsSettingsSign" aria-label="Sign a message">Sign</button></div><div class="sec-row"><div class="t"><b>Emergency recovery</b><small>'+esc(s?.recoveryState?.configured?'Configured':'Offline PQ recovery leaves')+'</small></div><button type="button" class="link" id="qsSettingsRecovery" aria-label="Open emergency recovery">Open</button></div></section>';
         $('#qsSettingsBackup').onclick=()=>backupAction('downloadBackup');$('#qsSettingsRestore').onclick=()=>openOnboardingModal('restore');$('#qsPassphrase').onclick=()=>backupAction('changePassphrase');$('#qsPasskey').onclick=()=>backupAction('enablePasskey');
         $('#qsSettingsSessions').onclick=openSessionKeys;$('#qsSettingsSign').onclick=openMessageSign;$('#qsSettingsRecovery').onclick=openRecovery;
       }
@@ -2258,7 +2301,7 @@ inspectAsset=function(sym){
     '<div class="qs-detail-holding"><span class="qs-detail-eyebrow">Your balance</span>'+
     '<button type="button" class="qs-asset-balance" style="--qs-number-length:'+String(balance.display.length)+'" id="qsAssetCopyBalance" title="'+esc(balance.exact+' '+sym)+'" aria-label="Copy exact balance: '+esc(balance.exact+' '+sym)+'"><span>'+esc(balance.display)+'</span><small>'+esc(sym)+'</small></button>'+
     '<p class="qs-asset-valuation"><strong id="qsAssetUsd">'+esc(usdValue(token.price))+'</strong><span>estimated value</span></p></div>'+
-    '<section class="qs-asset-market" aria-label="QWAP token price history"><div class="qs-market-toolbar"><span class="qs-detail-eyebrow">Market / QWAP</span><button type="button" class="qs-detail-refresh" id="qsAssetMarketRefresh" aria-label="Refresh asset price and history" title="Refresh price and history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 18 17"/></svg></button></div><div class="qs-market-top"><div><small id="qsAssetMetric">QWAP price</small><strong id="qsAssetPrice"><span class="qs-price-skeleton" aria-label="Loading price"></span></strong><span id="qsAssetChange"></span></div><div class="qs-market-toggle" id="qsAssetMetricToggle" hidden><button type="button" id="qsAssetPriceMode" aria-pressed="true">Price</button><button type="button" id="qsAssetVolumeMode" aria-pressed="false">Volume</button></div></div>'+
+    '<section class="qs-asset-market" aria-label="QWAP token price history"><div class="qs-market-toolbar"><span class="qs-detail-eyebrow qs-qwap-market-label"><img src="/brand/qwap.png" width="18" height="18" alt="" draggable="false">Market / QWAP</span><button type="button" class="qs-detail-refresh" id="qsAssetMarketRefresh" aria-label="Refresh asset price and history" title="Refresh price and history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 18 17"/></svg></button></div><div class="qs-market-top"><div><small id="qsAssetMetric">QWAP price</small><strong id="qsAssetPrice"><span class="qs-price-skeleton" aria-label="Loading price"></span></strong><span id="qsAssetChange"></span></div><div class="qs-market-toggle" id="qsAssetMetricToggle" hidden><button type="button" id="qsAssetPriceMode" aria-pressed="true">Price</button><button type="button" id="qsAssetVolumeMode" aria-pressed="false">Volume</button></div></div>'+
     '<p class="qs-market-freshness" id="qsAssetFreshness">'+(token.price>0?'Wallet estimate':'Checking current reserves')+'</p>'+
     '<div class="qs-asset-chart" id="qsAssetChart" role="status" aria-live="polite">'+assetHistoryLoading()+'</div>'+
     '<div class="qs-chart-ranges" role="group" aria-label="Chart range">'+['1H','1D','1W','1M','All'].map(r=>'<button type="button" data-asset-range="'+r+'" aria-pressed="'+String(r==='1D')+'">'+r+'</button>').join('')+'</div>'+
@@ -2314,7 +2357,7 @@ inspectAsset=function(sym){
   const close=()=>{viewController.abort();closeModal();};
   $('#qsAssetMarketRefresh').onclick=()=>{loadSpot();load(range);};
   $('#qsAssetCopyBalance').onclick=async()=>{try{await navigator.clipboard.writeText(balance.exact);toast('Exact balance copied');}catch{toast('Copy unavailable. The exact balance is in the tooltip.');}};
-  $('#qsAssetSend').onclick=()=>{sendState.sym=sym;close();go('send');};$('#qsAssetSwap').onclick=()=>{swapState.from=sym;if(swapState.to===sym)swapState.to=sym==='QMS'?'USDC':'QMS';close();go('swap');};$('#qsAssetReceive').onclick=()=>{close();openReceive();};
+  $('#qsAssetSend').onclick=()=>{sendState.sym=sym;close();go('send');};$('#qsAssetSwap').onclick=()=>{swapState.from=sym;if(swapState.to===sym)swapState.to=sym==='QMS'?'USDC':'QMS';close();go('swap');};$('#qsAssetReceive').onclick=()=>{viewController.abort();openReceive();};
   $$('[data-asset-range]',modal).forEach(b=>b.onclick=()=>load(b.dataset.assetRange));
   $('#qsAssetPriceMode').onclick=()=>{metric='price';paint();};$('#qsAssetVolumeMode').onclick=()=>{if(data?.volumeAvailable){metric='volume';paint();}};
   const observer=new MutationObserver(()=>{if(!chart.isConnected||!overlay.classList.contains('open')){viewController.abort();observer.disconnect();}});observer.observe(modal,{childList:true});observer.observe(overlay,{attributes:true,attributeFilter:['class']});
@@ -2331,8 +2374,8 @@ inspectActivity=function(index){
   showFlow('Transaction details',
     '<div class="qs-tx-body">'+
       '<div class="qs-receipt-top"><span class="qs-detail-eyebrow">QMS Testnet / Receipt</span><span class="tag n qs-receipt-status" data-status="'+(status==='Confirmed'?'confirmed':status==='Pending'?'pending':status==='Reverted'?'reverted':'local')+'"><span class="qs-receipt-dot" aria-hidden="true"></span>'+esc(status)+'</span></div>'+
-      '<div class="qs-receipt-hero">'+(item.val?'<span class="qs-detail-eyebrow">Balance change</span>':'')+'<div class="qs-tx-amount">'+esc(item.val||'')+'</div>'+
-      (item.val2?'<p class="qs-tx-received pos">'+esc(item.val2)+'</p>':'')+
+      '<div class="qs-receipt-hero">'+(item.val?'<span class="qs-detail-eyebrow">Balance change</span>':'')+'<div class="qs-tx-amount">'+tokenValueIcons(item.val)+esc(item.val||'')+'</div>'+
+      (item.val2?'<p class="qs-tx-received pos">'+tokenValueIcons(item.val2)+esc(item.val2)+'</p>':'')+
       '<h3>'+esc(item.title||'Transfer')+'</h3>'+
       '<p class="m-sub">'+esc(item.sub||'QMS Testnet')+'</p></div>'+
       activityBatchDetails(item)+
@@ -2483,6 +2526,7 @@ function paintDepositProgress(stage,plan,hash,error){
   const labels={approval:'Approve in your connected wallet',submitted:'Confirming deposit on QMS Testnet',success:'Funds received'};
   showFlow(failed?'Deposit needs attention':submitted?'Depositing QMS':'Confirm deposit in your wallet',
     (failed?'<div class="qs-err-box" role="alert">'+esc(liveError(error))+'</div>':'')+
+    flowAssetStrip({sym:'QMS',exactAmount:plan.amount})+
     progressSteps(failed?'error':submitted?'submitted':'approval',labels,submitted?'submitted':'approval')+
     '<p class="m-sub">'+esc(failed?'If you approved it, check your wallet and Activity before trying again.':submitted?'Your deposit is submitted. You can continue using the app while confirmation completes.':'Approve '+displayReviewAmt(plan.amount,6)+' QMS in your connected wallet. You can hide this panel; reject the request in your wallet to stop it before submission.')+'</p><p class="m-sub">Your one-time signing keys are not used.</p>',
     failed?actionButton('qsDepositAgain','Back to deposit')+actionButton('qsDepositActivity','View activity',false):'',
@@ -2497,7 +2541,7 @@ function openDepositModal(){
     '<p class="m-sub">Move QMS from your connected wallet to your smart account.</p>'+
     '<div class="qs-deposit-owner">'+ownerChip()+'<small>Wallet balance <b>'+esc(balance)+'</b></small></div>'+
     '<div class="qs-deposit-destination"><small>To your smart account</small><span class="mono">'+esc(shortAddr(address))+'</span>'+copyAddressButton('qsCopyDeposit',address)+'</div>'+
-    '<label class="qs-deposit-field" for="qsDepositAmount"><span>QMS amount</span><input id="qsDepositAmount" class="input" inputmode="decimal" placeholder="0.00" autocomplete="off" aria-describedby="qsDepositError"></label>'+
+    '<label class="qs-deposit-field" for="qsDepositAmount"><span class="qs-token-field-label">'+officialTlogo('QMS','qs-inline-coin')+'QMS amount</span><input id="qsDepositAmount" class="input" inputmode="decimal" placeholder="0.00" autocomplete="off" aria-describedby="qsDepositError"></label>'+
     '<div class="qs-deposit-chips">'+['0.05','0.1','0.5','Max'].map(a=>'<button type="button" data-deposit-amount="'+a+'">'+a+'</button>').join('')+'</div>'+
     '<div id="qsDepositPreview" class="qs-deposit-preview"><span>Enter an amount to preview your balances.</span></div>'+
     '<p class="qs-deposit-fee">Max leaves 0.0001 QMS for wallet gas. Check the final fee in your wallet.</p>'+
@@ -2514,7 +2558,7 @@ function openDepositModal(){
       error.textContent='';input.setAttribute('aria-invalid','false');
       preview.innerHTML='<div><span>Wallet after deposit</span><b>'+esc(displayReviewAmt(plan.ownerAfter,6))+' QMS</b></div><div><span>Smart account after</span><b>'+esc(displayReviewAmt(plan.accountAfter,6))+' QMS</b></div><small>Before the network fee</small>';
     }catch(e){
-      error.textContent=input.value?liveError(e):'';
+      paintValidationMessage(error,input.value?liveError(e):'',{owner:true});
       input.setAttribute('aria-invalid',input.value?'true':'false');
       preview.innerHTML='<span>Enter an amount within your wallet balance.</span>';
     }
@@ -2657,7 +2701,7 @@ function paintParityTools(){
  const head=$('.page-head');
  if(['settings','send','security'].includes(route)&&head&&!$('#qsPersistentFaucet'))head.insertAdjacentHTML('beforeend','<a id="qsPersistentFaucet" class="qs-faucet-link" href="https://faucet.testnet.qms.finance" target="_blank" rel="noreferrer">&#128167; Get test QMS &#8599;</a>');
  if(route==='settings'){
-  const content=$('#settingsContent');if(content&&!$('#qsDeveloperTools')){content.insertAdjacentHTML('beforeend','<section class="sheet pad qs-developer-entry"><div class="h-row"><h3>Developer tools</h3><button type="button" class="link" id="qsDeveloperTools">Open</button></div><p class="sub">Public addresses, manifest and on-chain key checks.</p></section>');$('#qsDeveloperTools').onclick=openDeveloperTools;}
+  const content=$('#settingsContent');if(content&&!$('#qsDeveloperTools')){content.insertAdjacentHTML('beforeend','<section class="sheet pad qs-developer-entry"><div class="h-row"><h3>Developer tools</h3><button type="button" class="link" id="qsDeveloperTools" aria-label="Open developer tools">Open</button></div><p class="sub">Public addresses, manifest and on-chain key checks.</p></section>');$('#qsDeveloperTools').onclick=openDeveloperTools;}
  }
  if(route==='security'){
   $$('.tag').forEach(tag=>{if(/(?:16|64) keys per batch/.test(tag.textContent))tag.textContent=tag.textContent.replace(/(?:16|64)(?= keys per batch)/,String(keyBatchSize(s)));});

@@ -101,6 +101,8 @@ import { getWalletConnectConnector } from '../config/wagmi';
 import { formatBalance } from '../utils/format';
 import {
   isUnspendableLegacyBalance,
+  isConfirmedMoveRemainder,
+  reconcileLegacyMove,
   readLegacyMoved,
   writeLegacyMoved,
   skipLegacyAccounts,
@@ -205,7 +207,7 @@ function writeWotsBatchPref(chainId, accountAddress, hashBasedValidator, value) 
   localStorage.setItem(wotsBatchPrefKey(chainId, accountAddress, hashBasedValidator), String(value));
 }
 
-async function fundedRetiredAccounts(candidates, chainId) {
+async function fundedRetiredAccounts(candidates, chainId, ownerAddress) {
   const funded = [];
   const seen = new Set();
   const client = getPublicClient(chainId);
@@ -220,6 +222,11 @@ async function fundedRetiredAccounts(candidates, chainId) {
       bal = await client.getBalance({ address: addr });
     } catch {
       continue;
+    }
+    let moved = readLegacyMoved(ownerAddress, chainId, addr);
+    if (moved?.txHash) {
+      try { moved = await reconcileLegacyMove(ownerAddress, chainId, addr, client); } catch { /* Retry on the next explicit check. */ }
+      if (isConfirmedMoveRemainder(bal, moved)) continue;
     }
     let buffer = 0n;
     try {
@@ -362,6 +369,7 @@ export function WalletProvider({ children }) {
   const [accountVersion, setAccountVersion] = useState('');
   const [resolvedAccountInfo,setResolvedAccountInfo]=useState(null);
   const retiredRefreshRef=useRef(null);
+  const retiredScanEpoch=useRef(0);
   const accountLookupAbortRef=useRef(null);
   const [sessionState, setSessionState] = useState({ supported: false, keys: [], account: '', chainId: 0 });
   const sessionRefreshSeq = useRef(0);
@@ -582,7 +590,7 @@ export function WalletProvider({ children }) {
 
     let cancelled = false;
     const discoveryController=new AbortController();
-    let accountPublished=false;retiredRefreshRef.current=null;
+    let accountPublished=false;retiredRefreshRef.current=null;retiredScanEpoch.current++;
     accountLookupAbortRef.current=()=>{cancelled=true;discoveryController.abort();};
     let retiredTask = null;
     let retiredTimer = null;
@@ -670,7 +678,7 @@ export function WalletProvider({ children }) {
         setIsFactoryAccountDeployed(false);
         setActiveValidator('ecdsa');
         const fundedEmpty = await rankRetiredForRescue(
-          await fundedRetiredAccounts(retiredCandidates, activeChainId),
+          await fundedRetiredAccounts(retiredCandidates, activeChainId, address),
           address,
           activeChainId
         );
@@ -711,16 +719,17 @@ export function WalletProvider({ children }) {
         if (stale) pushRetired({ address: targetAcct, entryPoint: onChainEp, salt: currentSalt });
 
         const refreshRetired = async () => {
-          if (cancelled) return;
+          const scanEpoch=++retiredScanEpoch.current;
+          if (cancelled || scanEpoch!==retiredScanEpoch.current) return;
           {
             const discoveredLater = await discoverRetiredAccounts(address, activeChainId);
-            if (cancelled) return;
+            if (cancelled || scanEpoch!==retiredScanEpoch.current) return;
             for (const item of discoveredLater) pushRetired(item);
           }
-          const funded = await fundedRetiredAccounts(retiredCandidates, activeChainId);
-          if (cancelled) return;
+          const funded = await fundedRetiredAccounts(retiredCandidates, activeChainId, address);
+          if (cancelled || scanEpoch!==retiredScanEpoch.current) return;
           const ranked = await rankRetiredForRescue(funded, address, activeChainId);
-          if (cancelled) return;
+          if (cancelled || scanEpoch!==retiredScanEpoch.current) return;
           const primaryOld = ranked[0]?.address || '';
           setLegacyAccounts(ranked);
           setLegacyAccountAddress(primaryOld);
@@ -742,6 +751,7 @@ export function WalletProvider({ children }) {
           setLegacyMoved(movedRec);
           setLegacyDustOnly(dustOnly);
           setNeedsMigration(showBanner);
+          return { migrationChecked:true, needsMigration:showBanner, legacyAccountAddress:primaryOld, legacyAccounts:ranked, legacyDustOnly:dustOnly, legacyWotsSeedMissing:!!(ranked[0]?.rescue?.isPq && !ranked[0]?.rescue?.canSign) };
 
         };
         // Finish current-account readiness before scanning retired generations.
@@ -778,7 +788,7 @@ export function WalletProvider({ children }) {
         setWotsLedgerDamaged(!!budget.ledgerDamaged);
       } else {
         const fundedUndeployed = await rankRetiredForRescue(
-          await fundedRetiredAccounts(retiredCandidates, activeChainId),
+          await fundedRetiredAccounts(retiredCandidates, activeChainId, address),
           address,
           activeChainId
         );
@@ -845,14 +855,14 @@ export function WalletProvider({ children }) {
 
   useEffect(() => {
     if (!legacyAccountAddress || legacyBalanceData?.value == null) return;
-    const dust = isUnspendableLegacyBalance(legacyBalanceData.value, legacyRescueBuffer ?? 0n);
+    const dust = isConfirmedMoveRemainder(legacyBalanceData.value, readLegacyMoved(address, activeChainId, legacyAccountAddress)) || isUnspendableLegacyBalance(legacyBalanceData.value, legacyRescueBuffer ?? 0n);
     setLegacyDustOnly(dust);
     if (dust) {
       setNeedsMigration(false);
     } else {
       setNeedsMigration(true);
     }
-  }, [legacyAccountAddress, legacyRescueBuffer, legacyBalanceData]);
+  }, [address, activeChainId, legacyAccountAddress, legacyRescueBuffer, legacyBalanceData, legacyMoved]);
 
   useEffect(() => {
     if (!legacyAccountAddress || !address) {
@@ -2506,84 +2516,94 @@ export function WalletProvider({ children }) {
         onBeforeEcdsaSign: promptEcdsaSignExplain,
       });
 
-      if (result?.txHash) setLastTxHash(result.txHash);
-      if (result?.userOpHash) setLastUserOpHash(result.userOpHash);
-      if (result?.txHash) {
-        logActivity({
-          type: 'send',
-          title: 'Moved funds off old account',
-          txHash: result.txHash,
-          userOpHash: result.userOpHash,
-          amount: result.amountQms,
-          to: result.recipientAddress || dest,
-          account: from,
-        });
-      }
-
-      consumeSignature();
-
-      setLegacyAccountAddress(from);
-      writePref('quantumsafe_legacy_account', address, activeChainId, from);
-
-      const newAddr = knownV3Destination ? dest : (predicted || factoryPredictedAddress);
-      let liveNew = false;
-      if (newAddr) {
-        liveNew = await checkIsAccountDeployed(newAddr, activeChainId);
-        if (liveNew) {
-          setSmartAccountAddress(newAddr);
-          setIsAccountDeployed(true);
-          setIsFactoryAccountDeployed(true);
-          writePref('quantumsafe_smart_account', address, activeChainId, newAddr);
+      // Confirmation is final even if a subsequent UI refresh fails.
+      retiredScanEpoch.current++;
+      try {
+        if (result?.txHash) {
+          writeLegacyMoved(address, activeChainId, from, {
+            txHash: result.txHash,
+            amount: result.amountQms,
+          });
+          setLegacyMoved({
+            txHash: result.txHash,
+            amount: result.amountQms,
+            at: Date.now(),
+          });
         }
-      }
 
-      if (result?.txHash) {
-        writeLegacyMoved(address, activeChainId, from, {
-          txHash: result.txHash,
-          amount: result.amountQms,
-        });
-        setLegacyMoved({
-          txHash: result.txHash,
-          amount: result.amountQms,
-          at: Date.now(),
-        });
-      }
+        if (result?.txHash) setLastTxHash(result.txHash);
+        if (result?.userOpHash) setLastUserOpHash(result.userOpHash);
+        if (result?.txHash) {
+          logActivity({
+            type: 'send',
+            title: 'Moved funds off old account',
+            txHash: result.txHash,
+            userOpHash: result.userOpHash,
+            amount: result.amountQms,
+            to: result.recipientAddress || dest,
+            account: from,
+          });
+        }
 
-      const oldBal = await getPublicClient(activeChainId).getBalance({ address: from });
-      const buffer = await estimateLegacyRescueGasBuffer(from, activeChainId);
-      const dustOnly = isUnspendableLegacyBalance(oldBal, buffer);
-      const remaining = await fundedRetiredAccounts(
-        (legacyAccounts.length ? legacyAccounts : []).filter(
-          (item) => item.address && item.address.toLowerCase() !== from.toLowerCase()
-        ),
-        activeChainId
-      );
-      setLegacyAccounts(remaining);
-      setLegacyAccountAddress(remaining[0]?.address || '');
-      if (remaining[0]?.address) {
-        writePref('quantumsafe_legacy_account', address, activeChainId, remaining[0].address);
-      } else {
-        clearPref('quantumsafe_legacy_account', address, activeChainId);
-      }
-      setLegacyRescueBuffer(remaining[0]?.buffer ?? buffer);
-      setLegacyDustOnly(dustOnly && remaining.length === 0);
-      const newLive = liveNew || (newAddr ? await checkIsAccountDeployed(newAddr, activeChainId) : false);
-      if (newLive) setIsFactoryAccountDeployed(true);
-      setNeedsMigration(remaining.length > 0 || (!dustOnly && !newLive));
+        consumeSignature();
 
-      const budgetAcct = newLive ? newAddr : (isFactoryAccountDeployed ? smartAccountAddress : '');
-      if (budgetAcct && budgetAcct.toLowerCase() !== from.toLowerCase()) {
-        refreshWotsBudget(budgetAcct);
-      }
+        setLegacyAccountAddress(from);
+        writePref('quantumsafe_legacy_account', address, activeChainId, from);
 
-      refetchBalance?.();
-      refetchSmartBalance?.();
-      refetchPredictedBalance?.();
-      return {
-        ...result,
-        remainingLegacyCount: remaining.length,
-        nextLegacyAddress: remaining[0]?.address || '',
-      };
+        const newAddr = knownV3Destination ? dest : (predicted || factoryPredictedAddress);
+        let liveNew = false;
+        if (newAddr) {
+          liveNew = await checkIsAccountDeployed(newAddr, activeChainId);
+          if (liveNew) {
+            setSmartAccountAddress(newAddr);
+            setIsAccountDeployed(true);
+            setIsFactoryAccountDeployed(true);
+            writePref('quantumsafe_smart_account', address, activeChainId, newAddr);
+          }
+        }
+
+
+        const movedRecord = await reconcileLegacyMove(address, activeChainId, from, getPublicClient(activeChainId));
+        const oldBal = movedRecord?.remainingBalanceWei != null ? BigInt(movedRecord.remainingBalanceWei) : await getPublicClient(activeChainId).getBalance({ address: from });
+        const buffer = await estimateLegacyRescueGasBuffer(from, activeChainId);
+        const dustOnly = isConfirmedMoveRemainder(oldBal, movedRecord) || isUnspendableLegacyBalance(oldBal, buffer);
+        const remaining = await fundedRetiredAccounts(
+          (legacyAccounts.length ? legacyAccounts : []).filter(
+            (item) => item.address && item.address.toLowerCase() !== from.toLowerCase()
+          ),
+          activeChainId, address
+        );
+        setLegacyAccounts(remaining);
+        setLegacyAccountAddress(remaining[0]?.address || '');
+        if (remaining[0]?.address) {
+          writePref('quantumsafe_legacy_account', address, activeChainId, remaining[0].address);
+        } else {
+          clearPref('quantumsafe_legacy_account', address, activeChainId);
+        }
+        setLegacyRescueBuffer(remaining[0]?.buffer ?? buffer);
+        setLegacyDustOnly(dustOnly && remaining.length === 0);
+        const newLive = liveNew || (newAddr ? await checkIsAccountDeployed(newAddr, activeChainId) : false);
+        if (newLive) setIsFactoryAccountDeployed(true);
+        setNeedsMigration(remaining.length > 0 || (!dustOnly && !newLive));
+
+        const budgetAcct = newLive ? newAddr : (isFactoryAccountDeployed ? smartAccountAddress : '');
+        if (budgetAcct && budgetAcct.toLowerCase() !== from.toLowerCase()) {
+          refreshWotsBudget(budgetAcct);
+        }
+
+        refetchBalance?.();
+        refetchSmartBalance?.();
+        refetchPredictedBalance?.();
+        return {
+          ...result,
+          remainingLegacyCount: remaining.length,
+          nextLegacyAddress: remaining[0]?.address || '',
+        };
+      } catch (refreshError) {
+        console.warn('QMS move confirmed; balance refresh needs retry:', refreshError);
+        refetchBalance?.();refetchSmartBalance?.();refetchPredictedBalance?.();
+        return { ...result, refreshPending:true };
+      }
     } catch (err) {
       if (!isCanceledByUser(err)) {
         console.error('rescueLegacyFundsAction error:', err);

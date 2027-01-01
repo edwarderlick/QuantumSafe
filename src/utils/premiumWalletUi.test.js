@@ -1892,3 +1892,86 @@ test('background polling preserves the 24h result and in-flight lookup',async()=
  finish({absolute:.35,percent:.09});await new Promise(resolve=>setImmediate(resolve));const text=line.textContent;
  h.bridge.state.tokenBalancesLoading=true;h.context.bindHomePriceChange();assert.equal(line.textContent,text);assert.equal(line.dataset.tone,'gain');
 });
+
+test('all supported coin receipts keep their amounts and show the matching local logo',()=>{
+ const h=harness();
+ for(const [sym,ext]of [['QMS','png'],['WQMS','png'],['USDC','svg'],['USDT','png'],['WETH','png'],['WBTC','png']]){
+  const html=h.context.resultSummary([['Deposited','0.1 '+sym],['Destination','0x1234']]);
+  assert.ok(html.includes('<dd>0.1 '+sym));
+  assert.ok(html.includes('/tokens/'+sym.toLowerCase()+'.'+ext));
+  assert.match(html,/<dd>Confirmed<\/dd>/);
+  assert.match(html,/<dd>0x1234<\/dd>/);
+ }
+});
+test('deposit approval and confirmation use QMS identity and the actual planned amount',()=>{
+ const h=harness();
+ h.context.paintDepositProgress('submitted',{amount:'0.123456'},'0x123');
+ assert.match(h.html,/qs-flow-assets/);assert.match(h.html,/\/tokens\/qms.png/);
+ assert.match(h.html,/0.123456 QMS/);assert.match(h.html,/Confirming deposit on QMS Testnet/);
+ h.context.showCompletion({title:'Deposit confirmed',copy:'Funds received',rows:[['Deposited','0.123456 QMS']]});
+ assert.match(h.html,/<dd>0.123456 QMS<span class="qs-value-coins"/);
+});
+test('swap progress identifies both selected assets without inventing an output amount',()=>{
+ const h=harness();h.context.pending={kind:'swap',from:'USDT',to:'WBTC',amtIn:'0.05'};
+ h.context.paintActionProgress('swap','submitted','0x123');
+ assert.match(h.html,/\/tokens\/usdt.png/);assert.match(h.html,/\/tokens\/wbtc.png/);
+ assert.match(h.html,/0.05 USDT/);assert.match(h.html,/<b>WBTC<\/b>/);
+ assert.doesNotMatch(h.html,/undefined|NaN/);
+});
+test('custom coin receipt badges use their registered identity and leave non-token values alone',()=>{
+ const h=harness();h.context.TOKENS={CUSTOM:{sym:'CUSTOM',custom:true},USDC:{sym:'USDC',custom:true}};
+ assert.match(h.context.tokenValueIcons('2 CUSTOM'),/<span>C<\/span>/);
+ assert.doesNotMatch(h.context.tokenValueIcons('2 USDC'),/\/tokens\/usdc/);
+ assert.equal(h.context.tokenValueIcons('0xabcdef Confirmed Hybrid'),'');
+});
+
+test('completed migration checks do not reopen a restore-and-move form from stale UI state',()=>{
+ const h=harness({isConnected:true,isAccountDeployed:true,protocolVersion:3,legacyAccountAddress:'0xold',legacyWotsSeedMissing:true});
+ h.context.openMigrateFunds({migrationChecked:true,legacyAccountAddress:'',legacyAccounts:[],legacyDustOnly:true,needsMigration:false});
+ assert.match(h.html,/No QMS is waiting to be moved/);assert.doesNotMatch(h.html,/qsMigGo|Restore the matching/);
+ h.node('qsMigCheckedDone').onclick();assert.equal(h.open,false);
+});
+test('a confirmed migration with delayed refresh keeps its receipt and actual moved amount',async()=>{
+ const from='0x'+'11'.repeat(20),to='0x'+'22'.repeat(20),h=harness({isConnected:true,isAccountDeployed:true,protocolVersion:3,legacyAccountAddress:from,smartAccountAddress:to});
+ h.bridge.actions.previewLegacyMove=async()=>({from,to,balanceWei:'100',amountWei:'90',reserveWei:'10'});
+ h.bridge.actions.rescueLegacyFunds=async()=>({txHash:'0xconfirmed',amountQms:'0.123',refreshPending:true});
+ h.context.openMigrateFunds();h.node('qsMigDest').value=to;await h.node('qsMigGo').onclick();await h.node('qsMigConfirm').onclick();
+ assert.match(h.html,/QMS move confirmed/);assert.match(h.html,/Balances could not refresh yet/);assert.match(h.html,/0.123 QMS/);
+ assert.doesNotMatch(h.html,/qsMigConfirm|Restore the matching/);
+});
+
+test('opening a dashboard move prompt rechecks balances before asking for a previous backup',async()=>{
+ const h=harness({isConnected:true,isAccountDeployed:true,protocolVersion:3,legacyAccountAddress:'0xold',legacyWotsSeedMissing:true});let scans=0;
+ h.bridge.actions.refreshPreviousFunds=async()=>{scans++;return{migrationChecked:true,legacyAccountAddress:'',legacyAccounts:[],legacyDustOnly:true,needsMigration:false};};
+ await h.context.openMigrateFunds();assert.equal(scans,1);assert.match(h.html,/No QMS is waiting to be moved/);assert.doesNotMatch(h.html,/Restore the matching|qsMigGo/);
+});
+
+test('balance warnings use coin identity, exact available amounts and a clear next step',()=>{
+ const h=harness({tokens:{USDC:{sym:'USDC',balanceWei:'99317',decimals:6}}});
+ const html=h.context.validationMessageHtml('Not enough USDC balance');
+ assert.match(html,/\/tokens\/usdc.svg/);assert.match(html,/<b>Not enough USDC<\/b>/);
+ assert.match(html,/Available: 0.099317 USDC/);assert.match(html,/Lower the amount or add USDC to your smart account/);
+ assert.doesNotMatch(html,/\u26a0|NaN|undefined/);
+ const batch=h.context.validationMessageHtml('Not enough USDC for the combined batch total.');assert.match(batch,/qs-balance-notice/);
+});
+test('deposit warnings name the connected wallet and other validation errors keep their meaning',()=>{
+ const h=harness({ownerBalanceWei:'100000000000000000'});
+ const html=h.context.validationMessageHtml('Deposit exceeds your owner wallet balance.',{owner:true});
+ assert.match(html,/\/tokens\/qms.png/);assert.match(html,/Available in your connected wallet: 0.1 QMS/);
+ assert.match(html,/add QMS to your connected wallet/);
+ assert.equal(h.context.validationMessageHtml('Enter a valid address.'),'Enter a valid address.');
+ assert.equal(h.context.validationMessageHtml('Quote expired. Review again.'),'Quote expired. Review again.');
+ assert.doesNotMatch(h.context.validationMessageHtml('Insufficient funds'),/\/tokens\//);
+});
+
+test('asset Receive replaces the dialog without a delayed close and cancels the old chart request',async()=>{
+ const h=harness({isConnected:true,isCorrectChain:true,isAccountDeployed:true,protocolVersion:3,smartAccountAddress:'0x'+'22'.repeat(20),tokens:{WBTC:{sym:'WBTC',name:'Wrapped Bitcoin',balanceWei:'0',decimals:8}}});
+ let finishChart,chartSignal,receives=0;
+ h.bridge.actions.loadAssetChart=(_sym,_range,options)=>{chartSignal=options.signal;return new Promise(resolve=>{finishChart=resolve;});};
+ h.context.modal.classList.contains=name=>name==='qs-square-shell';
+ h.context.openReceive=()=>{receives++;h.context.openModal('<div class="m-head"><h2>Receive tokens</h2></div><div id="qsRealQr">QR destination</div>');};
+ h.context.inspectAsset('WBTC');h.node('qsAssetReceive').onclick();
+ assert.equal(receives,1);assert.equal(chartSignal.aborted,true);assert.match(h.html,/Receive tokens/);
+ finishChart({points:[{time:1000,price:1},{time:2000,price:2}]});await new Promise(resolve=>setImmediate(resolve));h.flushTimeouts();
+ assert.equal(h.open,true);assert.match(h.html,/Receive tokens/);assert.match(h.html,/qsRealQr/);
+});

@@ -39,20 +39,24 @@ export function readLegacyMoved(owner, chainId, oldAccount) {
       txHash: parsed.txHash || '',
       amount: parsed.amount || '',
       at: parsed.at || 0,
+      remainingBalanceWei: parsed.remainingBalanceWei ?? null,
+      blockNumber: parsed.blockNumber ?? null,
     };
   } catch {
     return null;
   }
 }
 
-export function writeLegacyMoved(owner, chainId, oldAccount, { txHash, amount } = {}) {
+export function writeLegacyMoved(owner, chainId, oldAccount, { txHash, amount, remainingBalanceWei = null, blockNumber = null, at = Date.now() } = {}) {
   if (!owner || !oldAccount || typeof localStorage === 'undefined') return;
   localStorage.setItem(
     movedKey(owner, chainId, oldAccount),
     JSON.stringify({
       txHash: txHash || '',
       amount: amount || '',
-      at: Date.now(),
+      at,
+      remainingBalanceWei: remainingBalanceWei == null ? null : String(remainingBalanceWei),
+      blockNumber: blockNumber == null ? null : String(blockNumber),
     })
   );
 }
@@ -97,4 +101,22 @@ export function clearSkippedLegacyAccounts(owner, chainId) {
 
 export function hasSkippedLegacyAccounts(owner, chainId) {
   return readSkippedLegacyAccounts(owner, chainId).length > 0;
+}
+
+// A confirmed sweep deliberately leaves its gas reserve behind. Only a balance
+// above that verified remainder should prompt another migration.
+export function isConfirmedMoveRemainder(balance, record) {
+  if (!record?.txHash || record.remainingBalanceWei == null || record.blockNumber == null) return false;
+  try { return BigInt(balance) >= 0n && BigInt(record.remainingBalanceWei) >= 0n && BigInt(balance) <= BigInt(record.remainingBalanceWei); }
+  catch { return false; }
+}
+export async function reconcileLegacyMove(owner, chainId, account, client) {
+  const record = readLegacyMoved(owner, chainId, account);
+  if (!record?.txHash || record.remainingBalanceWei != null && record.blockNumber != null) return record;
+  const receipt = await client.getTransactionReceipt({ hash: record.txHash });
+  if (receipt.status !== 'success' || receipt.blockNumber == null) return record;
+  const remainder = await client.getBalance({ address: account, blockNumber: receipt.blockNumber });
+  const updated = { ...record, remainingBalanceWei: String(remainder), blockNumber: String(receipt.blockNumber) };
+  writeLegacyMoved(owner, chainId, account, updated);
+  return updated;
 }
