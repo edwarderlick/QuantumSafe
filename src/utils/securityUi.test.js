@@ -104,7 +104,7 @@ describe('pending validator switch disclosure', () => {
 describe('protection explanations and actions', () => {
   const ready = { ready:true, isConnected:true, isCorrectChain:true, isAccountDeployed:true, activeValidator:'ecdsa' };
   it('assigns explicit comparative levels and accurate signing and backup requirements', () => {
-    assert.deepEqual(SECURITY_ENGINES.map(e => [e.id,e.strength]), [['ecdsa',1],['pq',2],['hybrid',3]]);
+    assert.deepEqual(SECURITY_ENGINES.map(e => [e.id,e.strength]), [['ecdsa',1],['pq',2],['hybrid',3],['mldsa',2],['hybrid-mldsa',3]]);
     assert.equal(SECURITY_ENGINES[0].rating, 'Standard');
     assert.equal(SECURITY_ENGINES[1].rating, 'Post-Quantum');
     assert.equal(SECURITY_ENGINES[2].rating, 'Maximum \u00b7 Recommended');
@@ -113,7 +113,7 @@ describe('protection explanations and actions', () => {
     assert.match(SECURITY_ENGINES[2].signing,/Both your owner wallet/);
     for (const engine of SECURITY_ENGINES) {
       assert.doesNotMatch(Object.values(engine).join(' '), /\u2014/);
-      if(engine.id!=='ecdsa')assert.match(engine.backup,/Encrypted backup and passphrase.*16-key batches/);
+      if(['pq','hybrid'].includes(engine.id))assert.match(engine.backup,/Encrypted backup and passphrase.*16-key batches/);
     }
   });
   it('gates setup, current protection, and a pending switch', () => {

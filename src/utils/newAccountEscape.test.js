@@ -1,3 +1,6 @@
+import {usesMlDsa} from '../crypto/mlDsa.js';
+import {usesWots} from './hybridValidator.js';
+import {exportMlDsaRecords} from '../crypto/mlDsaVault.js';
 import vm from 'node:vm';
 import {signupProtection} from './v3Protocol.js';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
@@ -21,7 +24,7 @@ for(const mode of ['ecdsa','hybrid'])test('real creation action preserves old Hy
  ensureWotsPrepared:async(_purpose,opts)=>{assert.equal(opts.freshVault,true);calls.push(['vault',opts.account,...opts.ids]);},listWotsBatches:()=>[],createRandomEncryptedSeed:async opts=>calls.push(['seed',opts.accountAddress]),generatePQKeyBatch:()=>({batchNumber:1,merkleRoot:root}),copyWotsBatch:(...args)=>calls.push(['copy',...args]),downloadCurrentBackup:async()=>calls.push(['backup']),promptVault:async()=>calls.push(['backup-confirm']),predictProtectionAccountAddress:async opts=>{assert.equal(opts.salt,4n);return fresh;},checkIsAccountDeployed:async account=>account===old||deployed,
  deploySmartAccount:async opts=>{calls.push(['deploy']);assert.equal(opts.salt,4n);assert.equal(opts.protection,mode);assert.ok(calls.some(row=>row[0]==='review'));deployed=true;return {accountAddress:fresh,txHash:'0x'+'66'.repeat(32)};},getActiveValidator:async()=>mode==='ecdsa'?old:fresh,detectValidatorMode:()=>mode,writePref:(...args)=>calls.push(['pref',...args]),writeWotsBatchPref(){},logActivity(){},refetchBalance(){},refetchSmartBalance(){}};
  for(const name of ['setIsActionLoading','setLastError','setFactoryPredictedAddress','setSmartAccountAddress','setIsAccountDeployed','setIsFactoryAccountDeployed','setAccountSalt','setActiveValidator','setNeedsMigration','setLegacyAccountAddress','setAccountVersion','setResolvedAccountInfo','setKeyBatch','setSignaturesLeft','setIsLegacyBricked','setLastTxHash'])context[name]=()=>{};
- vm.createContext(context);const action=vm.runInContext(source.slice(start,end)+';deployAccountAction;',context);
+ Object.assign(context,{usesMlDsa,usesWots,exportMlDsaRecords});vm.createContext(context);const action=vm.runInContext(source.slice(start,end)+';deployAccountAction;',context);
  const result=await action(mode,null,{...{owner,chainId:19480,oldAccount:old,acknowledged:true},startNew:true,protection:mode,confirmCreate:async prepared=>{assert.equal(prepared.accountAddress,fresh);assert.equal(prepared.salt,'4');calls.push(['review']);}});
  assert.equal(result.accountAddress,fresh);assert.equal(readAccountRecords(owner,19480,storage).length,2);assert.equal(readAccountRecords(owner,19480,storage).find(row=>row.address===old).previous,true);assert.ok(!calls.some(row=>row[0]==='pref'&&row[1]==='quantumsafe_legacy_account'));
  if(mode==='hybrid'){assert.ok(calls.some(row=>row[0]==='vault'&&row[1]===seedId&&row[2]===seedId));assert.ok(calls.findIndex(row=>row[0]==='backup-confirm')<calls.findIndex(row=>row[0]==='review'));assert.ok(!calls.some(row=>row[0]==='seed'&&row[1]===owner));}
@@ -29,7 +32,7 @@ for(const mode of ['ecdsa','hybrid'])test('real creation action preserves old Hy
 
 
 test('fresh account vault asks for a new passphrase even when an old vault is unlocked',async()=>{
- const source=fs.readFileSync(new URL('../context/WalletContext.jsx',import.meta.url),'utf8'),start=source.indexOf('  const ensureWotsPrepared ='),end=source.indexOf('  const backupWotsKeyAction',start),prompts=[],seedId='0x'+'55'.repeat(20),context={activeChainId:19480,smartAccountAddress:old,MAX_WOTS_BATCH:100,listWotsBatches:()=>[],isWotsUnlocked:()=>true,promptVault:async cfg=>prompts.push(cfg)};vm.createContext(context);const prepare=vm.runInContext(source.slice(start,end)+';ensureWotsPrepared;',context);await prepare('enable',{account:seedId,ids:[seedId],freshVault:true});assert.equal(prompts.length,1);assert.equal(prompts[0].mode,'setup');assert.equal(prompts[0].account,seedId);assert.deepEqual(Array.from(prompts[0].ids),[seedId]);
+ const source=fs.readFileSync(new URL('../context/WalletContext.jsx',import.meta.url),'utf8'),start=source.indexOf('  const ensureWotsPrepared ='),end=source.indexOf('  const backupWotsKeyAction',start),prompts=[],seedId='0x'+'55'.repeat(20),context={activeChainId:19480,smartAccountAddress:old,MAX_WOTS_BATCH:100,listWotsBatches:()=>[],isWotsUnlocked:()=>true,promptVault:async cfg=>prompts.push(cfg)};Object.assign(context,{usesMlDsa,usesWots,exportMlDsaRecords});vm.createContext(context);const prepare=vm.runInContext(source.slice(start,end)+';ensureWotsPrepared;',context);await prepare('enable',{account:seedId,ids:[seedId],freshVault:true});assert.equal(prompts.length,1);assert.equal(prompts[0].mode,'setup');assert.equal(prompts[0].account,seedId);assert.deepEqual(Array.from(prompts[0].ids),[seedId]);
 });
 
 

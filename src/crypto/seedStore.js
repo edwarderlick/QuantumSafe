@@ -70,6 +70,32 @@ function removeItem(key) {
   s.removeItem(key);
 }
 
+// ML-DSA shares the same storage adapter and encrypted-vault boundary as W-OTS+.
+// Multiple key hashes preserve older backups across key rotations.
+export function readMlDsaRecords(account, chainId) {
+  const raw = store()?.getItem(`quantumsafe_mldsa_enc_${Number(chainId)}_${String(account).toLowerCase()}`);
+  if (!raw) return [];
+  try {
+    const records = JSON.parse(raw);
+    if (!Array.isArray(records) || records.length > 64 || records.some(r=>r?.algorithm!=='ML-DSA-44' || !/^0x[0-9a-f]{2624}$/i.test(r.publicKey||'') || !/^0x[0-9a-f]{64}$/i.test(r.keyHash||'') || !r.enc?.ct)) throw new Error();
+    return records;
+  } catch { throw Object.assign(new Error('The encrypted ML-DSA vault is damaged. Restore a backup.'), { code:'BAD_BACKUP' }); }
+}
+
+export function writeMlDsaRecord(account, chainId, record, {replace = false} = {}) {
+  const records = readMlDsaRecords(account, chainId);
+  const previous = records.find(r => r.keyHash === record.keyHash);
+  if (previous && JSON.stringify(previous) !== JSON.stringify(record) && !replace) {
+    // Never replace an encrypted copy implicitly during restore.
+    return false;
+  }
+  if (previous && replace) records[records.indexOf(previous)] = record;
+  else if (!previous) records.push(record);
+  if (records.length > 64) throw new Error('This ML-DSA vault has reached its key limit.');
+  writeItem(`quantumsafe_mldsa_enc_${Number(chainId)}_${String(account).toLowerCase()}`, JSON.stringify(records));
+  return true;
+}
+
 export function readPlaintextSeed(accountAddress, batchNumber = 1, chainId = QMS_CHAIN_ID) {
   const raw = readItem(
     seedStorageKey(accountAddress, batchNumber, chainId),

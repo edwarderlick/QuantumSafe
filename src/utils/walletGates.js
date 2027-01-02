@@ -53,7 +53,7 @@ export function getNextSetupPath({
 } = {}) {
   if (!isConnected) return '/connect-wallet';
   if (mustCreateFirst({ isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed })) return '/create-account';
-  if (!usesWots(activeValidator)) return '/validator-switch';
+  if (!usesWots(activeValidator) && !['mldsa','hybrid-mldsa'].includes(activeValidator)) return '/validator-switch';
   return '/send-transfer';
 }
 
@@ -67,6 +67,6 @@ export function getNextSetupIndex({
 } = {}) {
   if (!isConnected) return 1;
   if (mustCreateFirst({ isAccountDeployed, isV2Account, needsMigration, isFactoryAccountDeployed })) return 2;
-  if (!usesWots(activeValidator)) return 3;
+  if (!usesWots(activeValidator) && !['mldsa','hybrid-mldsa'].includes(activeValidator)) return 3;
   return 4;
 }

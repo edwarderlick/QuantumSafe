@@ -3,13 +3,15 @@ import { concatHex, encodeAbiParameters, isAddress, recoverMessageAddress, size,
 
 const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 export const usesWots = (mode) => mode === 'pq' || mode === 'hybrid';
-export const validatorLabel = (mode) => mode === 'hybrid' ? 'Hybrid (ECDSA + WOTS)' : mode === 'pq' ? 'Winternitz OTS' : 'ECDSA';
+export const validatorLabel = (mode) => mode === 'mldsa' ? 'ML-DSA (post-quantum)' : mode === 'hybrid-mldsa' ? 'Hybrid ML-DSA + wallet' : mode === 'hybrid' ? 'Hybrid (ECDSA + WOTS)' : mode === 'pq' ? 'Winternitz OTS' : 'ECDSA';
 
 export function hybridAvailable(addresses = {}) {
   return !!addresses.hybridValidator && isAddress(addresses.hybridValidator) && !/^0x0{40}$/i.test(addresses.hybridValidator);
 }
 
 export function detectValidatorMode(validator, addresses = {}) {
+  if (same(validator, addresses.mlDsaValidator)) return 'mldsa';
+  if (same(validator, addresses.hybridMlDsaValidator)) return 'hybrid-mldsa';
   if (hybridAvailable(addresses) && same(validator, addresses.hybridValidator)) return 'hybrid';
   if (same(validator, addresses.hashBasedValidator)) return 'pq';
   if (same(validator, addresses.ecdsaValidator)) return 'ecdsa';
@@ -51,7 +53,13 @@ export async function signHybridOwner({ walletClient, ownerAddress, registeredOw
   return signature;
 }
 
-export function validatorSwitchConfig(mode, addresses, owner, merkleRoot) {
+export function validatorSwitchConfig(mode, addresses, owner, merkleRoot, expandedPublicKey) {
+  if (mode === 'mldsa' || mode === 'hybrid-mldsa') {
+    const address = addresses[mode === 'mldsa' ? 'mlDsaValidator' : 'hybridMlDsaValidator'];
+    if (!address || !isAddress(address) || /^0x0{40}$/i.test(address)) throw new Error('ML-DSA is awaiting deployment on this network.');
+    if (!validHex(expandedPublicKey) || size(expandedPublicKey) !== 20544) throw new Error('Prepare and back up your ML-DSA key first.');
+    return {address, initData:encodeAbiParameters([{type:'address'},{type:'bytes'}],[owner,expandedPublicKey])};
+  }
   if (!['ecdsa', 'pq', 'hybrid'].includes(mode)) throw new Error('Unknown validator mode');
   if (mode === 'hybrid' && !hybridAvailable(addresses)) throw new Error('Hybrid is available on v2 deploy');
   const address = mode === 'hybrid' ? addresses.hybridValidator : mode === 'pq' ? addresses.hashBasedValidator : addresses.ecdsaValidator;

@@ -11,7 +11,7 @@ export function accountSigningHash({ protocolVersion = 2, kind = 'userOp', chain
   return keccak256(encodeAbiParameters([{type:'string'},{type:'uint256'},{type:'address'},{type:'address'},{type:'bytes32'}], [kind === 'message' ? V3_MESSAGE_TAG : V3_USEROP_TAG, BigInt(chainId), account, entryPoint, hash]));
 }
 export function signupProtection(mode = 'ecdsa') {
-  if (!['ecdsa','pq','hybrid'].includes(mode)) throw new Error('Choose ECDSA, W-OTS+, or Hybrid.');
-  return { mode, needsVault: mode !== 'ecdsa', label: mode === 'pq' ? 'W-OTS+' : mode === 'hybrid' ? 'Hybrid' : 'ECDSA', recommended: mode === 'hybrid' };
+  if (!['ecdsa','pq','hybrid','mldsa','hybrid-mldsa'].includes(mode)) throw new Error('Choose a supported signing protection.');
+  return { mode, needsVault: mode !== 'ecdsa', label: mode === 'mldsa' ? 'ML-DSA (post-quantum)' : mode === 'hybrid-mldsa' ? 'Hybrid ML-DSA + wallet' : mode === 'pq' ? 'W-OTS+' : mode === 'hybrid' ? 'Hybrid' : 'ECDSA', recommended: mode === 'hybrid' };
 }
-export const supportsAccountMessages = (version, mode) => Number(version) !== 3 || mode === 'ecdsa';
+export const supportsAccountMessages = (version, mode) => Number(version) !== 3 || ['ecdsa','mldsa','hybrid-mldsa'].includes(mode);

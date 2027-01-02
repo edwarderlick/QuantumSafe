@@ -1,3 +1,8 @@
+import {readSpendingKeyReminder} from '../utils/spendingKeyReminder.js';
+import { usesMlDsa, mlDsaVerificationGas, encodeHybridMlDsaSignature, expandMlDsaPublicKey } from '../crypto/mlDsa.js';
+import { signFromMlDsaVault, exportMlDsaRecords } from '../crypto/mlDsaVault.js';
+import * as mlDsaSession from '../crypto/seedSession.js';
+import { MLDSAValidatorABI } from './mlDsaAbi.js';
 import {discoverAccountFast,ownerIndexedAccounts,scanFactoryAccountsFast} from '../utils/fastAccountDiscovery.js';
 import {createdAccountFromReceipt,discoverFactoryAccounts,discoverFactoryAccountRecords} from '../utils/accountDiscovery.js';
 import {scheduledHttp} from '../utils/rpcReads.js';
@@ -41,6 +46,7 @@ import {
   isAddress,
   getAddress,
   toBytes,
+  hexToBytes,
 } from 'viem';
 import { qmsTestnet, baseSepolia, arbitrumSepolia } from '../config/wagmi.js';
 import {
@@ -729,6 +735,7 @@ export async function predictSmartAccountAddress(
   ownerAddress,
   validatorAddress,
   protection = 'ecdsa',
+  expandedPublicKey,
   merkleRoot,
   salt = 0n,
   chainId = DEFAULT_CHAIN_ID
@@ -1096,7 +1103,7 @@ export async function fetchPqStateSnapshot({
     !!validatorAddr &&
     String(validatorAddr).toLowerCase() === String(addrs.ecdsaValidator).toLowerCase();
   const onChain = {
-    mode: mode === 'hybrid' ? 'hybrid' : isPq ? 'pq' : isEcdsa ? 'ecdsa' : 'unknown',
+    mode: usesMlDsa(mode) ? mode : mode === 'hybrid' ? 'hybrid' : isPq ? 'pq' : isEcdsa ? 'ecdsa' : 'unknown',
     validator: validatorAddr || '',
     merkleRoot: '',
     epoch: 0,
@@ -1211,6 +1218,7 @@ export async function deploySmartAccount({
   validatorAddress,
   protection = 'ecdsa',
   merkleRoot,
+  expandedPublicKey,
   salt = 0n,
   chainId = DEFAULT_CHAIN_ID,
   onStage,
@@ -1224,8 +1232,8 @@ export async function deploySmartAccount({
   }
 
   const choice=signupProtection(protection);
-  const initial=validatorSwitchConfig(choice.mode,addrs,ownerAddress,merkleRoot);
-  if (choice.needsVault && (!merkleRoot || /^0x0+$/.test(merkleRoot))) throw new Error('Save your encrypted key backup before creating this account.');
+  const initial=validatorSwitchConfig(choice.mode,addrs,ownerAddress,merkleRoot,expandedPublicKey);
+  if (usesWots(choice.mode) && (!merkleRoot || /^0x0+$/.test(merkleRoot))) throw new Error('Save your encrypted key backup before creating this account.');
   const factoryValidator=initial.address;
   const initData=initial.initData;
 
@@ -1457,6 +1465,7 @@ async function signUserOp({
   accountAddress,
   ownerAddress,
   isPq,
+  activeMode = 'ecdsa',
   userOp,
   userOpHash,
   chainId = DEFAULT_CHAIN_ID,
@@ -1470,6 +1479,12 @@ async function signUserOp({
   const hybrid = !!addrs.hybridValidator && hashBasedValidator?.toLowerCase() === addrs.hybridValidator.toLowerCase();
   const { protocolVersion, keyCount } = await accountCtx(accountAddress,chainId);
   const signingHash=accountSigningHash({protocolVersion,kind:'userOp',chainId,account:accountAddress,entryPoint:addrs.entryPoint,hash:userOpHash});
+  const signingMode = activeMode;
+  if (usesMlDsa(signingMode)) {
+    if (onBeforeSign) await onBeforeSign(userOp);
+    userOp.signature = await signMlDsaAccountDigest({walletClient,accountAddress,ownerAddress,chainId,validator:signingMode==='mldsa'?addrs.mlDsaValidator:addrs.hybridMlDsaValidator,mode:signingMode,digest:signingHash,onBeforeEcdsaSign,actionName});
+    return null;
+  }
   let ecdsaSig;
   if (hybrid) {
     const owner = await getPublicClient(chainId).readContract({ address: hashBasedValidator, abi: ECDSAValidatorABI, functionName: 'owners', args: [accountAddress] });
@@ -1562,7 +1577,7 @@ async function prepareAndSignUserOp({
   const activeValidatorOnChain = await getActiveValidator(accountAddress, chainId);
   if (!activeValidatorOnChain) throw new Error('Could not read the active validator. Refresh before signing.');
   const activeMode = detectValidatorMode(activeValidatorOnChain, addrs);
-  if (![addrs.ecdsaValidator,addrs.hashBasedValidator,addrs.hybridValidator].filter(Boolean).some(address=>address.toLowerCase()===activeValidatorOnChain.toLowerCase())) throw new Error('This protection module belongs to another account generation. Refresh before signing.');
+  if (![addrs.ecdsaValidator,addrs.hashBasedValidator,addrs.hybridValidator,addrs.mlDsaValidator,addrs.hybridMlDsaValidator].filter(Boolean).some(address=>address.toLowerCase()===activeValidatorOnChain.toLowerCase())) throw new Error('This protection module belongs to another account generation. Refresh before signing.');
   if (!sessionKeyAddress && activeMode === 'hybrid') {
     isPq = true;
     hashBasedValidator = addrs.hybridValidator;
@@ -1572,6 +1587,13 @@ async function prepareAndSignUserOp({
   if (activeMode === 'unknown' && !sessionKeyAddress) throw new Error('Unsupported active protection. Refresh before signing.');
   if (!sessionKeyAddress) isPq=usesWots(activeMode);
   if (isPq) { hashBasedValidator=activeValidatorOnChain; if (protocol.protocolVersion === 3) verificationGasLimit=verificationGasLimit > 3000000n ? verificationGasLimit : 3000000n; }
+  if (!sessionKeyAddress && usesMlDsa(activeMode)) {
+    const minimum = mlDsaVerificationGas(activeMode);
+    verificationGasLimit = verificationGasLimit > minimum ? verificationGasLimit : minimum;
+    const calldataBudget = 60000n + BigInt((callData.length-2)/2 + 2485)*16n;
+    preVerificationGas = preVerificationGas > calldataBudget ? preVerificationGas : calldataBudget;
+  }
+  if (callData.length > 41090) { const calldataBudget = 60000n + BigInt((callData.length-2)/2 + 2485)*16n; preVerificationGas = preVerificationGas > calldataBudget ? preVerificationGas : calldataBudget; }
   const ep = entryPointAddress || addrs.entryPoint;
   if (sessionKeyAddress && readPendingUserOp(chainId, accountAddress)) throw new Error('Resolve the pending primary UserOp before using a session key.');
   // Check before nonce lookup, wallet approval, or spending a local WOTS leaf.
@@ -1649,6 +1671,7 @@ async function prepareAndSignUserOp({
       accountAddress,
       ownerAddress,
       isPq,
+      activeMode,
       userOp,
       userOpHash,
       chainId,
@@ -1801,11 +1824,12 @@ export async function switchValidator({
     throw err;
   }
 
-  const targetValidatorAddress = newValidator === 'hybrid' ? addrs.hybridValidator : targetIsPq ? addrs.hashBasedValidator : addrs.ecdsaValidator;
+  const mlDsaConfig = usesMlDsa(newValidator) ? validatorSwitchConfig(newValidator,addrs,ownerAddress,null,pqBatch?.expandedPublicKey) : null;
+  const targetValidatorAddress = mlDsaConfig?.address || (newValidator === 'hybrid' ? addrs.hybridValidator : targetIsPq ? addrs.hashBasedValidator : addrs.ecdsaValidator);
 
   let initData;
   let preparedPq = pqBatch;
-  if (targetIsPq) {
+  if (mlDsaConfig) { initData = mlDsaConfig.initData; } else if (targetIsPq) {
     if (!preparedPq?.merkleRoot) {
       preparedPq = await prepareNextPqBatch({ accountAddress, ownerAddress, chainId });
     }
@@ -1984,6 +2008,7 @@ export async function getPendingValidatorSwitch(accountAddress, chainId = DEFAUL
     hashBasedValidator: addrs.hashBasedValidator,
     ecdsaValidator: addrs.ecdsaValidator,
     hybridValidator: addrs.hybridValidator,
+    mlDsaValidator: addrs.mlDsaValidator, hybridMlDsaValidator: addrs.hybridMlDsaValidator,
   });
   if (!normalized) {
     return { supported: true, pending: null };
@@ -2073,11 +2098,12 @@ export async function proposeValidatorSwitch({
     throw err;
   }
 
-  const targetValidatorAddress = newValidator === 'hybrid' ? addrs.hybridValidator : targetIsPq ? addrs.hashBasedValidator : addrs.ecdsaValidator;
+  const mlDsaConfig = usesMlDsa(newValidator) ? validatorSwitchConfig(newValidator,addrs,ownerAddress,null,pqBatch?.expandedPublicKey) : null;
+  const targetValidatorAddress = mlDsaConfig?.address || (newValidator === 'hybrid' ? addrs.hybridValidator : targetIsPq ? addrs.hashBasedValidator : addrs.ecdsaValidator);
 
   let initData;
   let preparedPq = pqBatch;
-  if (targetIsPq) {
+  if (mlDsaConfig) { initData = mlDsaConfig.initData; } else if (targetIsPq) {
     if (!preparedPq?.merkleRoot) {
       preparedPq = await prepareNextPqBatch({ accountAddress, ownerAddress, chainId });
     }
@@ -2181,6 +2207,12 @@ function resolvePendingSwitchInitData({
       return { initData: candidate, batchNumber: null, merkleRoot: null };
     }
   }
+  if (usesMlDsa(pending.targetScheme)) {
+    for (const record of exportMlDsaRecords([accountAddress,ownerAddress],chainId)) {
+      const candidate=validatorSwitchConfig(pending.targetScheme,getContractAddresses(chainId),ownerAddress,null,expandMlDsaPublicKey(hexToBytes(record.publicKey))).initData;
+      if (verifyInitDataMatchesHash(candidate,pending.initDataHash)) return {initData:candidate,batchNumber:null,merkleRoot:null};
+    }
+  }
   if (usesWots(pending.targetScheme)) {
     const ids = [accountAddress, ownerAddress].filter(Boolean);
     for (const id of ids) {
@@ -2273,7 +2305,7 @@ export async function executeValidatorSwitch({
     ownerAddress,
     isPq: isCurrentPq,
     callData,
-    callGasLimit: 400000n,
+    callGasLimit: usesMlDsa(targetScheme) ? (await getPublicClient(chainId).estimateGas({account:addrs.entryPoint,to:accountAddress,data:callData}))*12n/10n+30000n : 400000n,
     verificationGasLimit: isCurrentPq ? PQ_VERIFICATION_GAS : 300000n,
     preVerificationGas: 60000n,
     paymasterAndData: usePaymaster ? addrs.basicPaymaster : '0x',
@@ -2839,7 +2871,8 @@ export async function executeAccountCalls({ walletClient, accountAddress, ownerA
   const isPq = usesWots(detectValidatorMode(validator, addrs));
   const estimated = await client.estimateGas({ account: addrs.entryPoint, to: accountAddress, data: callData });
   const callGasLimit = estimated * 12n / 10n + 30000n;
-  if (callGasLimit > 3000000n) throw new Error('These calls exceed the gas limit. Try a smaller operation.');
+  const keyRotation = usesMlDsa(detectValidatorMode(validator,addrs)) && plan.length===1 && plan[0].to.toLowerCase()===validator.toLowerCase() && plan[0].data.slice(0,10)===encodeFunctionData({abi:MLDSAValidatorABI,functionName:'rotateKey',args:['0x']}).slice(0,10);
+  if (callGasLimit > (keyRotation?6500000n:3000000n)) throw new Error('These calls exceed the gas limit. Try a smaller operation.');
   let checked = false;
   const beforeSign = async (userOp) => {
     await assertContractCallsPrefund(userOp, plan, chainId, addrs.entryPoint);
@@ -4138,7 +4171,7 @@ export async function signAccountMessage({ walletClient, accountAddress, ownerAd
   const { client, addrs } = await accountCtx(accountAddress, chainId);
   const validator = await getActiveValidator(accountAddress, chainId);
   const mode = detectValidatorMode(validator, addrs);
-  if (!['ecdsa', 'pq', 'hybrid'].includes(mode)) throw new Error('Unknown active validator. Refresh before signing.');
+  if (!['ecdsa', 'pq', 'hybrid', 'mldsa', 'hybrid-mldsa'].includes(mode)) throw new Error('Unknown active validator. Refresh before signing.');
   if (expectedMode && expectedMode !== mode) throw new Error('The validator changed. Review this message again.');
   if (usesWots(mode) && !confirmedPq) throw new Error('Confirm that message signing consumes one local WOTS leaf.');
   await assertWalletChain(walletClient, chainId);
@@ -4146,6 +4179,7 @@ export async function signAccountMessage({ walletClient, accountAddress, ownerAd
   if (!supportsAccountMessages(protocolVersion,mode)) throw new Error('Message signing is unavailable with v3 W-OTS+ and Hybrid. These one-time keys are reserved for transactions.');
   const hash = hashEip1271Message(message);
   const signingHash=accountSigningHash({protocolVersion,kind:'message',chainId,account:accountAddress,entryPoint:addrs.entryPoint,hash});
+  if (usesMlDsa(mode)) return { hash, mode, signature: await signMlDsaAccountDigest({walletClient,accountAddress,ownerAddress,chainId,validator,mode,digest:signingHash}) };
   const walletMessage=protocolVersion === 3 ? {raw:signingHash} : String(message);
   let classical;
   if (mode !== 'pq') {
@@ -4189,9 +4223,9 @@ export async function clearRecoveryRoot({accountAddress,ownerAddress,walletClien
   return executeAccountCalls({walletClient,accountAddress,ownerAddress,chainId,onBeforeEcdsaSign,calls:[{to:validator,value:0n,data:encodeFunctionData({abi:HashBasedValidatorABI,functionName:'clearRecoveryRoot'})}]});
 }
 
-export async function predictProtectionAccountAddress({ownerAddress,protection='ecdsa',merkleRoot,salt=0n,chainId=DEFAULT_CHAIN_ID}) {
+export async function predictProtectionAccountAddress({ownerAddress,protection='ecdsa',merkleRoot,expandedPublicKey,salt=0n,chainId=DEFAULT_CHAIN_ID}) {
   const {client,addrs}=chainCtx(chainId);
-  const initial=validatorSwitchConfig(signupProtection(protection).mode,addrs,ownerAddress,merkleRoot);
+  const initial=validatorSwitchConfig(signupProtection(protection).mode,addrs,ownerAddress,merkleRoot,expandedPublicKey);
   return client.readContract({address:addrs.accountFactory,abi:QuantumSafeAccountFactoryABI,functionName:'getAddress',args:[initial.address,initial.initData,BigInt(salt)]});
 }
 
@@ -4210,4 +4244,51 @@ export async function resumePendingAccountCreate({ownerAddress,chainId=DEFAULT_C
     onStage?.('created',{txHash:pending.hash,accountAddress:pending.accountAddress});
     return {txHash:pending.hash,receipt,accountAddress:pending.accountAddress,recovered:true};
   } catch(error){if(shouldClearFailedPendingCreate(error))clearPendingCreate(ownerAddress,chainId,storage);throw error;}
+}
+
+async function signMlDsaAccountDigest({walletClient,accountAddress,ownerAddress,chainId,validator,mode,digest,onBeforeEcdsaSign,actionName='action'}) {
+  const client = getPublicClient(chainId);
+  const keyHash = await client.readContract({address:validator,abi:MLDSAValidatorABI,functionName:'publicKeyHashes',args:[accountAddress]});
+  let ownerSignature;
+  if(mode==='hybrid-mldsa') {
+    const owner = await client.readContract({address:validator,abi:MLDSAValidatorABI,functionName:'owners',args:[accountAddress]});
+    ownerSignature = await signHybridOwner({walletClient,ownerAddress,registeredOwner:owner,userOpHash:digest,onBeforeEcdsaSign,actionName});
+  }
+  if((await getActiveValidator(accountAddress,chainId)).toLowerCase()!==validator.toLowerCase()) throw new Error('Protection changed. Review this action again.');
+  const signature = await signFromMlDsaVault({account:accountAddress,chainId,keyHash,digest,passphrase:mlDsaSession.getSessionPassphrase()});
+  mlDsaSession.touchWotsIdle();
+  return mode==='hybrid-mldsa'?encodeHybridMlDsaSignature(ownerSignature,signature):signature;
+}
+
+export async function rotateMlDsaAccountKey({walletClient,accountAddress,ownerAddress,chainId=DEFAULT_CHAIN_ID,expandedPublicKey,onBeforeEcdsaSign,usePaymaster=false}) {
+  const {addrs,protocolVersion}=await accountCtx(accountAddress,chainId);
+  const validator=await getActiveValidator(accountAddress,chainId);
+  if(protocolVersion!==3 || !usesMlDsa(detectValidatorMode(validator,addrs))) throw new Error('ML-DSA protection must be active before rotating its key.');
+  return executeAccountCalls({walletClient,accountAddress,ownerAddress,chainId,onBeforeEcdsaSign,usePaymaster,calls:[{to:validator,value:0n,data:encodeFunctionData({abi:MLDSAValidatorABI,functionName:'rotateKey',args:[expandedPublicKey]})}]});
+}
+
+export async function getMlDsaOwnerRecovery({accountAddress,chainId=DEFAULT_CHAIN_ID}) {
+  const {addrs,protocolVersion}=await accountCtx(accountAddress,chainId);
+  const validator=await getActiveValidator(accountAddress,chainId);
+  if(protocolVersion!==3 || !usesMlDsa(detectValidatorMode(validator,addrs))) throw new Error('ML-DSA protection must be active.');
+  const enabled=await getPublicClient(chainId).readContract({address:validator,abi:MLDSAValidatorABI,functionName:'ownerRecoveryEnabled',args:[accountAddress]});
+  return {validator,enabled};
+}
+export async function setMlDsaOwnerRecovery({walletClient,accountAddress,ownerAddress,chainId=DEFAULT_CHAIN_ID,enabled,expectedValidator,onBeforeEcdsaSign}) {
+  if(typeof enabled!=='boolean')throw new Error('Choose a recovery setting.');
+  const {validator}=await getMlDsaOwnerRecovery({accountAddress,chainId});
+  if(!expectedValidator || validator.toLowerCase()!==expectedValidator.toLowerCase())throw new Error('Protection changed. Review this setting again.');
+  return executeAccountCalls({walletClient,accountAddress,ownerAddress,chainId,onBeforeEcdsaSign,usePaymaster:false,calls:[{to:validator,value:0n,data:encodeFunctionData({abi:MLDSAValidatorABI,functionName:'setOwnerRecoveryEnabled',args:[enabled]})}]});
+}
+
+export async function getSwitchSpendingKeysSnapshot(accountAddress,chainId=DEFAULT_CHAIN_ID) {
+  if(!accountAddress)throw new Error('Choose a smart account first.');
+  // Unlike the general capability probe, this review must not hide RPC errors.
+  const client=getPublicClient(chainId);
+  const [version,capability]=await Promise.all([
+    client.readContract({address:accountAddress,abi:QuantumSafeAccountABI,functionName:'VERSION'}),
+    client.readContract({address:accountAddress,abi:QuantumSafeAccountABI,functionName:'SESSION_KEYS_VERSION'}),
+  ]);
+  if(!supportsSessionKeys(version,capability))throw new Error('Spending-key support could not be verified.');
+  return readSpendingKeyReminder({client:getPublicClient(chainId),accountAddress,localKeys:listLocalSessionKeys(chainId,accountAddress),readKey:key=>getSessionKeyState(accountAddress,key,chainId)});
 }

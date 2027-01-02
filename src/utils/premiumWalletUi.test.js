@@ -1181,7 +1181,7 @@ test('all protection detail dialogs explain signing, backups, timelock and the s
   }
   assert.match(h.html,/24 hours/);assert.match(h.html,/address stays exactly the same/);
   assert.ok(h.html.includes(engine.signing));assert.ok(h.html.includes(engine.backup));
-  assert.equal(h.node('qsProtectionSwitch').disabled,engine.id==='ecdsa');
+  assert.equal(h.node('qsProtectionSwitch').disabled,['ecdsa','mldsa','hybrid-mldsa'].includes(engine.id));
   assert.equal(h.calls.length,0);assert.doesNotMatch(h.html,/\u2014/);
  }
 });
@@ -1974,4 +1974,70 @@ test('asset Receive replaces the dialog without a delayed close and cancels the 
  assert.equal(receives,1);assert.equal(chartSignal.aborted,true);assert.match(h.html,/Receive tokens/);
  finishChart({points:[{time:1000,price:1},{time:2000,price:2}]});await new Promise(resolve=>setImmediate(resolve));h.flushTimeouts();
  assert.equal(h.open,true);assert.match(h.html,/Receive tokens/);assert.match(h.html,/qsRealQr/);
+});
+
+const recoveryState={isConnected:true,isCorrectChain:true,isAccountDeployed:true,protocolVersion:3,activeChainId:19480,activeValidator:'mldsa',smartAccountAddress:'0x2222222222222222222222222222222222222222',address:'0x1111111111111111111111111111111111111111'};
+const settle=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
+test('ML-DSA recovery waits for chain read and requires explicit signed confirmation',async()=>{
+ const h=harness(recoveryState);h.node('qsOwnerRecovery');
+ h.bridge.actions.loadMlDsaOwnerRecovery=async()=>({enabled:true,validator:'0x4001'});
+ h.context.bindMlDsaRecovery('ready');assert.equal(h.node('qsRecoveryToggle').disabled,true);
+ await settle();assert.equal(h.node('qsRecoveryToggle').getAttribute('aria-checked'),'true');
+ assert.match(h.node('qsOwnerRecovery').innerHTML,/Allow wallet to recover this key after 24 hours/);
+ assert.match(h.node('qsOwnerRecovery').innerHTML,/nobody can recover it/);
+ h.node('qsRecoveryToggle').onclick();assert.match(h.html,/pending key recovery will be cancelled/);assert.equal(h.calls.length,0);
+ h.bridge.actions.setMlDsaOwnerRecovery=async(...args)=>{h.calls.push(args);return {txHash:'0x123'};};
+ await h.node('qsSecurityConfirm').onclick();assert.equal(h.calls[0][0],false);assert.equal(h.calls[0][1],'0x4001');assert.equal(h.calls[0][2],securityAccountScope(recoveryState));assert.match(h.html,/Wallet recovery disabled/);
+});
+test('disabled recovery can only be re-enabled after a fresh account confirmation',async()=>{
+ const h=harness({...recoveryState,activeValidator:'hybrid-mldsa'});h.node('qsOwnerRecovery');
+ h.bridge.actions.loadMlDsaOwnerRecovery=async()=>({enabled:false,validator:'0x4002'});
+ h.context.bindMlDsaRecovery('ready');await settle();assert.equal(h.node('qsRecoveryToggle').getAttribute('aria-checked'),'false');
+ h.node('qsRecoveryToggle').onclick();assert.match(h.html,/Enable wallet recovery/);
+ h.bridge.actions.setMlDsaOwnerRecovery=async(enabled)=>{assert.equal(enabled,true);throw Error('Signature rejected');};
+ await h.node('qsSecurityConfirm').onclick();assert.doesNotMatch(h.html,/Wallet recovery enabled/);assert.match(h.html,/Signature rejected/);
+});
+test('recovery read failures disable toggle and support retry without defaulting on',async()=>{
+ const h=harness(recoveryState);h.node('qsOwnerRecovery');
+ h.bridge.actions.loadMlDsaOwnerRecovery=async()=>{throw Error('RPC unavailable');};
+ h.context.bindMlDsaRecovery('ready');await settle();assert.equal(h.node('qsRecoveryToggle').disabled,true);assert.match(h.node('qsOwnerRecovery').innerHTML,/RPC unavailable/);
+ h.bridge.actions.loadMlDsaOwnerRecovery=async()=>({enabled:false,validator:'0x4001'});h.node('qsRetryRecovery').onclick();await settle();assert.equal(h.node('qsRecoveryToggle').disabled,false);
+});
+test('recovery confirmation cannot send after account changes',async()=>{
+ const h=harness(recoveryState);h.node('qsOwnerRecovery');h.bridge.actions.loadMlDsaOwnerRecovery=async()=>({enabled:true,validator:'0x4001'});
+ h.context.bindMlDsaRecovery('ready');await settle();h.node('qsRecoveryToggle').onclick();h.bridge.state.smartAccountAddress='0x3333';
+ h.bridge.actions.setMlDsaOwnerRecovery=async()=>{throw Error('must not send');};await h.node('qsSecurityConfirm').onclick();assert.ok(h.calls.some(v=>String(v).includes('wallet changed')));
+});
+for(const engine of ['mldsa','hybrid-mldsa'])test(engine+' switch lists active keys and supports one-tap confirmed revocation',async()=>{
+ const h=harness({...recoveryState,activeValidator:'ecdsa'}),key='0x3333333333333333333333333333333333333333';
+ h.bridge.actions.loadSwitchSpendingKeys=async()=>({supported:true,keys:[{keyAddress:key,active:true,validUntil:9999999999,maxPerTx:1n,maxTotal:2n},{keyAddress:'0x4444',active:false,validUntil:9999999999}]});
+ h.context.confirmSecurity('Switch protection','Keep your backup.','switchValidator',[engine]);assert.equal(h.node('qsSecurityConfirm').disabled,true);await settle();
+ assert.match(h.node('qsSwitchKeys').innerHTML,/Spending keys stay active/);assert.match(h.node('qsSwitchKeys').innerHTML,new RegExp(key));assert.doesNotMatch(h.node('qsSwitchKeys').innerHTML,/0x4444/);
+ h.bridge.actions.revokeSessionKey=async(address,scope)=>{assert.equal(address,key);assert.equal(scope,securityAccountScope(recoveryState));h.calls.push('revoke');return {txHash:'0x123'};};
+ await h.node('qsSwitchRevoke0').onclick();assert.match(h.node('qsSwitchKeys').innerHTML,/No active spending keys/);assert.equal(h.node('qsSecurityConfirm').disabled,false);assert.deepEqual(h.calls,['revoke']);
+});
+test('spending-key discovery failures block switch and revoke failure keeps key visible',async()=>{
+ const h=harness(recoveryState),key='0x3333333333333333333333333333333333333333';
+ h.bridge.actions.loadSwitchSpendingKeys=async()=>{throw Error('History unavailable');};
+ h.context.confirmSecurity('Switch protection','','switchValidator',['mldsa']);await settle();assert.equal(h.node('qsSecurityConfirm').disabled,true);assert.match(h.node('qsSwitchKeys').innerHTML,/History unavailable/);
+ h.bridge.actions.loadSwitchSpendingKeys=async()=>({supported:true,keys:[{keyAddress:key,active:true,validUntil:9999999999}]});await h.node('qsSwitchKeysRefresh').onclick();
+ h.bridge.actions.revokeSessionKey=async()=>{throw Error('Signature rejected');};await h.node('qsSwitchRevoke0').onclick();assert.match(h.node('qsSwitchKeys').innerHTML,new RegExp(key));assert.match(h.node('qsSwitchKeys').innerHTML,/Signature rejected/);
+});
+test('spending-key reminder paginates without hiding additional active keys',async()=>{
+ const h=harness(recoveryState);h.bridge.actions.loadSwitchSpendingKeys=async()=>({supported:true,keys:Array.from({length:7},(_,i)=>({keyAddress:'0x'+String(i+1).padStart(40,'0'),active:true,validUntil:9999999999}))});
+ h.context.confirmSecurity('Switch protection','','switchValidator',['mldsa']);await settle();assert.match(h.node('qsSwitchKeys').innerHTML,/Page 1 of 3/);assert.equal((h.node('qsSwitchKeys').innerHTML.match(/>Revoke</g)||[]).length,3);h.node('qsKeysNext').onclick();assert.match(h.node('qsSwitchKeys').innerHTML,/Page 2 of 3/);
+});
+
+test('activating a pending ML-DSA switch checks spending keys again after the timelock',async()=>{
+ const h=harness({...recoveryState,pendingValidatorSwitch:{targetScheme:'hybrid-mldsa'}});let reads=0;
+ h.bridge.actions.loadSwitchSpendingKeys=async()=>{reads++;return {supported:true,keys:[]};};
+ h.context.confirmSecurity('Activate protection switch','','executePendingSwitch',[],'Activate');await settle();
+ assert.equal(reads,1);assert.match(h.node('qsSwitchKeys').innerHTML,/Spending keys stay active/);assert.equal(h.node('qsSecurityConfirm').disabled,false);
+});
+test('switch review ignores late key history when the wallet account changes',async()=>{
+ const h=harness(recoveryState);let finish;
+ h.bridge.actions.loadSwitchSpendingKeys=()=>new Promise(resolve=>{finish=resolve;});
+ h.context.confirmSecurity('Switch protection','','switchValidator',['mldsa']);
+ h.bridge.state.smartAccountAddress='0x3333333333333333333333333333333333333333';finish({supported:true,keys:[]});await settle();
+ assert.equal(h.node('qsSecurityConfirm').disabled,true);assert.doesNotMatch(h.node('qsSwitchKeys').innerHTML,/No active spending keys/);
 });

@@ -1,3 +1,4 @@
+import {usesMlDsa} from '../crypto/mlDsa.js';
 import vm from 'node:vm';
 import {bindRotationDigest} from '../crypto/wots.js';
 import test from 'node:test';
@@ -80,7 +81,7 @@ test('real primary signing dispatcher wraps v3 only, binds both Hybrid factors, 
  for(const protocolVersion of [2,3])for(const hybrid of [false,true])for(const rotating of [false,true]){
   const suite=protocolVersion===3?CONTRACT_ADDRESSES:QMS_V2_CONTRACTS,seen={};const root='0x'+'44'.repeat(32),next=rotating?'0x'+'55'.repeat(32):undefined;
   const context={accountCtx:async()=>({addrs:suite,protocolVersion,keyCount:protocolVersion===3?64:16}),accountSigningHash,bindRotationDigest,getPublicClient:()=>({readContract:async()=>owner}),ECDSAValidatorABI:[],signHybridOwner:async args=>{seen.owner=args.userOpHash;return '0x'+'11'.repeat(64)+'1b';},resolveWotsSigningContext:async()=>({seedId:owner,batchNumber:1,merkleRoot:root}),withWotsAccountLock:async(_c,_a,fn)=>fn(),requireSessionSeed:()=>{},getStoredBatch:()=>({merkleRoot:root}),selectWotsLeafForHash:async()=>({leafIndex:protocolVersion===3?63:0,epoch:1,validator:suite.hybridValidator}),markLeafSpent:args=>{seen.spend=args;},signWotsUserOp:(_seed,_batch,_leaf,hash)=>{seen.pq=hash;return protocolVersion===3?clientFixture.signature:'0x'+'00'.repeat(2304);},encodeHybridSignature,wotsRootMismatchError:()=>Error('Mismatch')};
-  vm.createContext(context);vm.runInContext(source.slice(start,end),context);
+  Object.assign(context,{usesMlDsa});vm.createContext(context);vm.runInContext(source.slice(start,end),context);
   const userOp={};await context.signUserOp({walletClient:{signMessage:async args=>{seen.owner=args.message.raw;return '0x'+'11'.repeat(64)+'1b';}},accountAddress:owner,ownerAddress:owner,isPq:hybrid,hashBasedValidator:hybrid?suite.hybridValidator:undefined,userOp,userOpHash:input.hash,nextKeyCommitment:next,chainId:19480});
   const wrapped=accountSigningHash({...input,protocolVersion,entryPoint:suite.entryPoint});
   assert.equal(seen.owner,hybrid&&protocolVersion===3?bindRotationDigest(wrapped,next):wrapped);

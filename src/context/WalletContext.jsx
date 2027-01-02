@@ -1,3 +1,7 @@
+import {rotateMlDsaAccountKey,setMlDsaOwnerRecovery} from '../contracts/accountService.js';
+import { usesMlDsa, expandMlDsaPublicKey } from '../crypto/mlDsa.js';
+import { createEncryptedMlDsaKey, exportMlDsaRecords, copyMlDsaRecords } from '../crypto/mlDsaVault.js';
+import { hexToBytes as mlDsaHexToBytes } from 'viem';
 import {nextAccountSalt,newAccountGate,keepAccountRecords,readAccountRecords,assertNewAccountPreparation} from '../utils/newAccountEscape.js';
 import {discoverOwnerAccountRecords} from '../contracts/accountService.js';
 import {accountMetadataMatches,accountPresentationMetadata} from '../utils/premiumAccountState.js';
@@ -764,8 +768,8 @@ export function WalletProvider({ children }) {
         if (onChainVal) {
           setResolvedAccountInfo(prev=>prev&&prev.account.toLowerCase()===targetAcct.toLowerCase()?{...prev,validatorKnown:true}:prev);
           isPq = isKnownHashValidator(onChainVal, activeChainId) || detectValidatorMode(onChainVal, contractAddresses) === 'hybrid';
-          setActiveValidator(detectValidatorMode(onChainVal, contractAddresses) === 'hybrid' ? 'hybrid' : isPq ? 'pq' : 'ecdsa');
-          writePref('quantumsafe_validator', address, activeChainId, detectValidatorMode(onChainVal, contractAddresses) === 'hybrid' ? 'hybrid' : isPq ? 'pq' : 'ecdsa');
+          setActiveValidator(detectValidatorMode(onChainVal, contractAddresses));
+          writePref('quantumsafe_validator', address, activeChainId, detectValidatorMode(onChainVal, contractAddresses));
         }
 
         const retired = stale ? getPreviousGenerationByEntryPoint(onChainEp, activeChainId) : null;
@@ -1217,7 +1221,7 @@ export function WalletProvider({ children }) {
       throw err;
     }
     const listed = listWotsBatches(ids, MAX_WOTS_BATCH, chainId);
-    const hasEnc = listed.some((b) => b.encrypted);
+    const hasEnc = listed.some((b) => b.encrypted) || exportMlDsaRecords(ids,chainId).length > 0;
     const hasPlain = listed.some((b) => b.plaintext);
     const promptCfg = { purpose, account, ids, chainId };
 
@@ -1325,7 +1329,7 @@ export function WalletProvider({ children }) {
     if (!filename) return null;
     const ids = wotsIds();
     const listed = listWotsBatches(ids, MAX_WOTS_BATCH, activeChainId);
-    if (!listed.some((b) => b.encrypted)) {
+    if (!listed.some((b) => b.encrypted) && !exportMlDsaRecords(ids,activeChainId).length) {
       if (listed.some((b) => b.plaintext)) {
         await ensureWotsPrepared('sign');
       } else {
@@ -1336,6 +1340,7 @@ export function WalletProvider({ children }) {
         throw err;
       }
     }
+    if (!isWotsUnlocked()) await ensureWotsPrepared('sign');
     let doc = buildWotsBackup({
       account: smartAccountAddress,
       candidateIds: ids,
@@ -1358,7 +1363,7 @@ export function WalletProvider({ children }) {
   const signAccountMessageAction = async ({ message, confirmedPq, expectedMode }) => {
     requireLiveAccount();
     if(protocolVersion===3&&usesWots(activeValidator))throw new Error('v3 W-OTS+ and Hybrid reserve one-time keys for transactions. Message signing is available with ECDSA.');
-    if (usesWots(activeValidator)) await ensureWotsPrepared('sign');
+    if (usesWots(activeValidator) || usesMlDsa(activeValidator)) await ensureWotsPrepared('sign');
     setIsActionLoading(true);
     try {
       return await signAccountMessage({ walletClient, accountAddress: smartAccountAddress, ownerAddress: address,
@@ -1405,7 +1410,7 @@ export function WalletProvider({ children }) {
     const ids = [...new Set([smartAccountAddress, legacyAccountAddress, address].filter(Boolean))];
     if (!ids.length) return false;
     try {
-      return listWotsBatches(ids, MAX_WOTS_BATCH, activeChainId).some(
+      return exportMlDsaRecords(ids,activeChainId).length > 0 || listWotsBatches(ids, MAX_WOTS_BATCH, activeChainId).some(
         (b) => b.encrypted || b.conflict || b.conflict2
       );
     } catch {
@@ -1664,14 +1669,28 @@ export function WalletProvider({ children }) {
         writePref('quantumsafe_legacy_account', address, activeChainId, existing.address);}
       }
 
-      const choice=signupProtection(opts.protection || (['ecdsa','pq','hybrid'].includes(scheme) ? scheme : 'ecdsa'));
+      const choice=signupProtection(opts.protection || (['ecdsa','pq','hybrid','mldsa','hybrid-mldsa'].includes(scheme) ? scheme : 'ecdsa'));
       assertNewAccountPreparation(opts.signal);
       const resumed=await resumePendingAccountCreate({ownerAddress:address,chainId:activeChainId,onStage:opts.onStage});
       if(opts.startNew&&resumed)throw Error('An earlier account creation has confirmed. Reload to open it before starting another account.');
       let initialBatch = null;
       let initialAddress = '';
+      let initialMlDsa = null;
+      if (usesMlDsa(choice.mode) && !contractAddresses[choice.mode==='mldsa'?'mlDsaValidator':'hybridMlDsaValidator']) throw new Error('ML-DSA is awaiting deployment on this network.');
       const seedId=opts.startNew?await predictEcdsaAccountAddress(address,targetSalt,activeChainId):address;
-      if (choice.needsVault && !resumed) {
+      if (usesMlDsa(choice.mode) && !resumed) {
+        opts.onStage?.('backup');
+        await ensureWotsPrepared('enable',{account:seedId,ids:[seedId],freshVault:!!opts.startNew});
+        assertNewAccountPreparation(opts.signal);opts.onStage?.('keygen');
+        const record=await createEncryptedMlDsaKey({account:seedId,chainId:activeChainId,passphrase:getSessionPassphrase()});
+        initialMlDsa=expandMlDsaPublicKey(mlDsaHexToBytes(record.publicKey));
+        initialAddress=await predictProtectionAccountAddress({ownerAddress:address,protection:choice.mode,expandedPublicKey:initialMlDsa,salt:targetSalt,chainId:activeChainId});
+        copyMlDsaRecords(seedId,initialAddress,activeChainId);
+        setFactoryPredictedAddress(initialAddress);opts.onStage?.('prepared',{accountAddress:initialAddress});
+        await downloadCurrentBackup(initialAddress,activeChainId,[initialAddress,seedId]);
+        await promptVault({mode:'backup-confirm',purpose:'create',account:initialAddress,ids:[initialAddress,seedId],chainId:activeChainId});
+      }
+      if (usesWots(choice.mode) && !resumed) {
         opts.onStage?.('backup');
         await ensureWotsPrepared('enable',{account:seedId,ids:[seedId],freshVault:!!opts.startNew});
         const batchNumber=Math.max(0,...listWotsBatches([seedId],MAX_WOTS_BATCH,activeChainId).map(b=>b.batchNumber))+1;
@@ -1695,6 +1714,7 @@ export function WalletProvider({ children }) {
         ownerAddress: address,
         protection: choice.mode,
         merkleRoot: initialBatch?.merkleRoot,
+        expandedPublicKey: initialMlDsa,
         salt: targetSalt,
         chainId: activeChainId,
         onStage: opts?.onStage,
@@ -1827,7 +1847,7 @@ export function WalletProvider({ children }) {
     requireLiveAccount();
     if (!(await getSessionKeysSupport(smartAccountAddress, activeChainId))) throw new Error('Session keys are available on v2 deploy.');
     if (!revoke) validateSessionPolicy(policy, smartAccountAddress);
-    if (usesWots(activeValidator)) await ensureWotsPrepared('sign');
+    if (usesWots(activeValidator) || usesMlDsa(activeValidator)) await ensureWotsPrepared('sign');
     setIsActionLoading(true);
     setLastError('');
     try {
@@ -1857,6 +1877,36 @@ export function WalletProvider({ children }) {
     await refreshSessionKeysAction();
   };
 
+  const setMlDsaOwnerRecoveryAction = async (enabled,expectedValidator) => {
+    requireLiveAccount();
+    if(!usesMlDsa(activeValidator))throw new Error('ML-DSA protection must be active.');
+    await ensureWotsPrepared('sign');
+    setIsActionLoading(true);
+    try {
+      const result=await setMlDsaOwnerRecovery({walletClient,accountAddress:smartAccountAddress,ownerAddress:address,chainId:activeChainId,enabled,expectedValidator,onBeforeEcdsaSign:promptEcdsaSignExplain});
+      if(result.txHash)setLastTxHash(result.txHash);
+      if(result.userOpHash)setLastUserOpHash(result.userOpHash);
+      refetchSmartBalance?.();return result;
+    }finally{setIsActionLoading(false);}
+  };
+
+  const rotateMlDsaKeyAction = async () => {
+    requireLiveAccount();
+    if(!usesMlDsa(activeValidator)) throw new Error('ML-DSA protection must be active.');
+    await ensureWotsPrepared('sign');
+    setIsActionLoading(true);
+    try {
+      const record=await createEncryptedMlDsaKey({account:smartAccountAddress,chainId:activeChainId,passphrase:getSessionPassphrase()});
+      await downloadCurrentBackup(smartAccountAddress,activeChainId,wotsIds());
+      await promptVault({mode:'backup-confirm',purpose:'rotate',account:smartAccountAddress,ids:wotsIds(),chainId:activeChainId});
+      const result=await rotateMlDsaAccountKey({walletClient,accountAddress:smartAccountAddress,ownerAddress:address,chainId:activeChainId,expandedPublicKey:expandMlDsaPublicKey(mlDsaHexToBytes(record.publicKey)),onBeforeEcdsaSign:promptEcdsaSignExplain});
+      if(result.txHash)setLastTxHash(result.txHash);
+      if(result.userOpHash)setLastUserOpHash(result.userOpHash);
+      setWotsStoreEpoch(n=>n+1);refetchSmartBalance?.();
+      return result;
+    } finally {setIsActionLoading(false);}
+  };
+
   const proposeValidatorSwitchAction = async (newScheme = 'pq', usePaymaster = true) => {
     requireLiveAccount();
     const wantPq = usesWots(newScheme);
@@ -1873,13 +1923,22 @@ export function WalletProvider({ children }) {
     let prep = { downloadedBackup: false };
     if (wantPq) {
       prep = (await ensureWotsPrepared('enable')) || prep;
-    } else if (usesWots(activeValidator)) {
+    } else if (usesWots(activeValidator) || usesMlDsa(activeValidator)) {
       prep = (await ensureWotsPrepared('sign')) || prep;
     }
     setIsActionLoading(true);
     setLastError('');
     try {
       let pqBatch = null;
+      if (usesMlDsa(newScheme)) {
+        if (protocolVersion !== 3) throw new Error('ML-DSA requires a v3 account.');
+        if (!contractAddresses[newScheme==='mldsa'?'mlDsaValidator':'hybridMlDsaValidator']) throw new Error('ML-DSA is awaiting deployment on this network.');
+        await ensureWotsPrepared('enable');
+        const record=await createEncryptedMlDsaKey({account:smartAccountAddress,chainId:activeChainId,passphrase:getSessionPassphrase()});
+        pqBatch={expandedPublicKey:expandMlDsaPublicKey(mlDsaHexToBytes(record.publicKey))};
+        await downloadCurrentBackup(smartAccountAddress,activeChainId,wotsIds());
+        await promptVault({mode:'backup-confirm',purpose:'enable',account:smartAccountAddress,ids:wotsIds(),chainId:activeChainId});
+      }
       if (wantPq) {
         pqBatch = await prepareNextPqBatch({
           accountAddress: smartAccountAddress,
@@ -1934,7 +1993,7 @@ export function WalletProvider({ children }) {
 
   const executeValidatorSwitchAction = async (usePaymaster = true) => {
     requireLiveAccount();
-    if (usesWots(activeValidator)) {
+    if (usesWots(activeValidator) || usesMlDsa(activeValidator)) {
       await ensureWotsPrepared('sign');
     }
     setIsActionLoading(true);
@@ -1985,7 +2044,7 @@ export function WalletProvider({ children }) {
 
   const cancelValidatorSwitchAction = async (usePaymaster = true) => {
     requireLiveAccount();
-    if (usesWots(activeValidator)) {
+    if (usesWots(activeValidator) || usesMlDsa(activeValidator)) {
       await ensureWotsPrepared('sign');
     }
     setIsActionLoading(true);
@@ -2037,7 +2096,7 @@ export function WalletProvider({ children }) {
 
   const commitRecoveryRootAction = async (recoveryRoot, usePaymaster = true) => {
     requireLiveAccount();
-    if (usesWots(activeValidator)) {
+    if (usesWots(activeValidator) || usesMlDsa(activeValidator)) {
       await ensureWotsPrepared('sign');
     }
     setIsActionLoading(true);
@@ -2080,7 +2139,7 @@ export function WalletProvider({ children }) {
 
   const clearRecoveryRootAction = async (usePaymaster = true) => {
     requireLiveAccount();
-    if (usesWots(activeValidator)) {
+    if (usesWots(activeValidator) || usesMlDsa(activeValidator)) {
       await ensureWotsPrepared('sign');
     }
     setIsActionLoading(true);
@@ -2187,7 +2246,7 @@ export function WalletProvider({ children }) {
     let prep = { downloadedBackup: false };
     if (wantPq) {
       prep = (await ensureWotsPrepared('enable')) || prep;
-    } else if (usesWots(activeValidator)) {
+    } else if (usesWots(activeValidator) || usesMlDsa(activeValidator)) {
       prep = (await ensureWotsPrepared('sign')) || prep;
     }
     setIsActionLoading(true);
@@ -2630,7 +2689,7 @@ export function WalletProvider({ children }) {
     sessionKeyAddress = null,
   }) => {
     requireLiveAccount();
-    if (!sessionKeyAddress && usesWots(activeValidator)) {
+    if (!sessionKeyAddress && (usesWots(activeValidator) || usesMlDsa(activeValidator))) {
       await ensureWotsPrepared('sign');
     }
     setIsActionLoading(true);
@@ -2700,7 +2759,7 @@ export function WalletProvider({ children }) {
   const sendBatchTransferAction = async ({ rows, usePaymaster = true, sessionKeyAddress = null }) => {
     if (sessionKeyAddress) throw new Error('Session keys support single native transfers only.');
     requireLiveAccount();
-    if (usesWots(activeValidator)) await ensureWotsPrepared('sign');
+    if (usesWots(activeValidator) || usesMlDsa(activeValidator)) await ensureWotsPrepared('sign');
     setIsActionLoading(true);
     setLastError('');
     try {
@@ -2731,7 +2790,7 @@ export function WalletProvider({ children }) {
   const executeAccountCallsAction = async ({ calls, usePaymaster = true, sessionKeyAddress = null }) => {
     if (sessionKeyAddress) throw new Error('Use your primary key for swaps and approvals.');
     requireLiveAccount();
-    if (usesWots(activeValidator)) await ensureWotsPrepared('sign');
+    if (usesWots(activeValidator) || usesMlDsa(activeValidator)) await ensureWotsPrepared('sign');
     setIsActionLoading(true); setLastError('');
     try {
       const result = await executeAccountCalls({ walletClient, accountAddress: smartAccountAddress, ownerAddress: address,
@@ -2825,7 +2884,7 @@ export function WalletProvider({ children }) {
   const actionsRef = useRef({});
   actionsRef.current = {
     setSponsorSendsEnabled,
-    enablePasskeyUnlockAction, signAccountMessageAction, verifyAccountMessageAction,
+    enablePasskeyUnlockAction, setMlDsaOwnerRecoveryAction, rotateMlDsaKeyAction, signAccountMessageAction, verifyAccountMessageAction,
     sendBatchTransferAction,
     executeAccountCallsAction, revokeTokenApprovalAction,
     createSessionKeyAction, revokeSessionKeyAction, clearSessionKeyLocallyAction, refreshSessionKeysAction,
@@ -2876,7 +2935,7 @@ export function WalletProvider({ children }) {
       shortSmartAddress,
       isAccountDeployed,
       activeValidator,
-      isQuantumSafe: usesWots(activeValidator),
+      isQuantumSafe: usesWots(activeValidator) || usesMlDsa(activeValidator),
       signaturesLeft,
       locallyBurnedLeaves,
       messageSpentLeaves,
@@ -2984,7 +3043,7 @@ export function WalletProvider({ children }) {
       backupWotsKeyAction: call('backupWotsKeyAction'),
       changeWotsPassphraseAction: call('changeWotsPassphraseAction'),
       enablePasskeyUnlockAction: call('enablePasskeyUnlockAction'),
-      signAccountMessageAction: call('signAccountMessageAction'),
+      setMlDsaOwnerRecoveryAction: call('setMlDsaOwnerRecoveryAction'), rotateMlDsaKeyAction: call('rotateMlDsaKeyAction'), signAccountMessageAction: call('signAccountMessageAction'),
       verifyAccountMessageAction: call('verifyAccountMessageAction'),
       hasLocalEncryptedWots,
       wotsPassphraseHint,

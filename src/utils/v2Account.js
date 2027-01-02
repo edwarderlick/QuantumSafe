@@ -47,7 +47,7 @@ export function supportsSessionKeys(version, capability) {
 
 export function normalizePendingValidatorSwitch(
   raw,
-  { hashBasedValidator = '', ecdsaValidator = '', hybridValidator = '' } = {}
+  { hashBasedValidator = '', ecdsaValidator = '', hybridValidator = '', mlDsaValidator = '', hybridMlDsaValidator = '' } = {}
 ) {
   if (!raw) return null;
   const newValidator = Array.isArray(raw) ? raw[0] : raw.newValidator;
@@ -63,7 +63,11 @@ export function normalizePendingValidatorSwitch(
   }
 
   let targetScheme = 'unknown';
-  if (hybridValidator && sameAddr(newValidator, hybridValidator)) {
+  if (mlDsaValidator && sameAddr(newValidator, mlDsaValidator)) {
+    targetScheme = 'mldsa';
+  } else if (hybridMlDsaValidator && sameAddr(newValidator, hybridMlDsaValidator)) {
+    targetScheme = 'hybrid-mldsa';
+  } else if (hybridValidator && sameAddr(newValidator, hybridValidator)) {
     targetScheme = 'hybrid';
   } else if (hashBasedValidator && sameAddr(newValidator, hashBasedValidator)) {
     targetScheme = 'pq';

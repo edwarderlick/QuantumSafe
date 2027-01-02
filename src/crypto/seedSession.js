@@ -1,4 +1,6 @@
 import { invalidatePasskeys } from './passkeyVault.js';
+import { exportMlDsaRecords, validateMlDsaRecord, prepareMlDsaPassphraseChange } from './mlDsaVault.js';
+import { writeMlDsaRecord } from './seedStore.js';
 /** In-memory unlocked Winternitz OTS seeds. Cleared on lock, disconnect, idle, and tab close. */
 
 import {
@@ -209,6 +211,12 @@ export async function unlockWotsSession({
   const ids = candidateIds || [];
   const listed = listWotsBatches(ids, maxBatch, chainId);
   const encrypted = listed.filter((b) => b.encrypted);
+  const mlDsa = exportMlDsaRecords(ids, chainId);
+  if (!encrypted.length && mlDsa.length) {
+    for (const record of mlDsa) await validateMlDsaRecord(record, pass);
+    setSessionPassphrase(pass);
+    return { unlocked: mlDsa.length, failed: 0, passphraseHint: '' };
+  }
   if (encrypted.length === 0 && listed.some((b) => b.plaintext)) {
     const err = new Error('This browser still has an old unencrypted quantum key. Set a passphrase to protect it first.');
     err.code = 'SEED_NEEDS_MIGRATE';
@@ -439,7 +447,11 @@ export function buildWotsBackup({ account, candidateIds, chainId, maxBatch = MAX
       });
     }
   }
-  if (batches.length === 0) {
+  // After CREATE2 prediction, reusable keys are copied to the real account.
+  // Do not export temporary preparation identities as unrelated accounts.
+  const accountMlDsa = account ? exportMlDsaRecords([account], chainId) : [];
+  const mlDsaKeys = accountMlDsa.length ? accountMlDsa : exportMlDsaRecords(ids, chainId);
+  if (batches.length === 0 && !mlDsaKeys.length) {
     const err = new Error('There is no encrypted quantum key to back up yet.');
     err.code = 'WOTS_SEED_MISSING';
     throw err;
@@ -450,6 +462,7 @@ export function buildWotsBackup({ account, candidateIds, chainId, maxBatch = MAX
     account,
     chainId,
     batches,
+    mlDsaKeys,
     spentLeaves,
     addressBook: listContacts(account),
     customTokens: exportCustomTokenRegistry(account),
@@ -610,6 +623,12 @@ export async function restoreWotsBackup({
   }
   // Authenticate metadata before writing any restored seeds or spent records.
   const extras = await extrasFromBackup(doc, pass);
+  const mlDsaKeys = doc.mlDsaKeys || [];
+  // Authenticate every ML-DSA entry before writing any vault material.
+  for (const record of mlDsaKeys) {
+    if (!record.account || (allowed.size && !allowed.has(normAddr(record.account)))) throw Object.assign(new Error('This ML-DSA key belongs to a different account.'),{code:'BAD_BACKUP'});
+    await validateMlDsaRecord(record, pass);
+  }
   const pending = [];
   for (const item of doc.batches) {
     if (!item?.enc || !item.seedId) continue;
@@ -620,7 +639,7 @@ export async function restoreWotsBackup({
     }
     pending.push({ ...item, seed, merkleRoot });
   }
-  if (pending.length === 0) {
+  if (pending.length === 0 && !mlDsaKeys.length) {
     const err = new Error('This backup has no encrypted key inside.');
     err.code = 'BAD_BACKUP';
     throw err;
@@ -638,6 +657,7 @@ export async function restoreWotsBackup({
     }
   }
   const backupHint = sanitizePassphraseHint(doc.passphraseHint || '');
+  for (const {account: keyAccount, ...record} of mlDsaKeys) writeMlDsaRecord(keyAccount, doc.chainId, record, {replace});
   for (const item of pending) {
     const encToWrite = backupHint ? { ...item.enc, passphraseHint: backupHint } : item.enc;
     if (item.conflict) {
@@ -745,7 +765,8 @@ export async function changeWotsPassphrase({
   const mainSlots = listed.filter((b) => b.encrypted);
   const conflictSlots = listed.filter((b) => b.conflict);
   const conflict2Slots = listed.filter((b) => b.conflict2);
-  if (mainSlots.length === 0 && conflictSlots.length === 0 && conflict2Slots.length === 0) {
+  const mlDsaSlots = exportMlDsaRecords(ids, chainId);
+  if (mainSlots.length === 0 && conflictSlots.length === 0 && conflict2Slots.length === 0 && !mlDsaSlots.length) {
     const err = new Error('This browser does not have any encrypted quantum keys to re-encrypt.');
     err.code = 'WOTS_SEED_MISSING';
     throw err;
@@ -788,7 +809,8 @@ export async function changeWotsPassphrase({
       decrypted.push({ kind: 'conflict2', seedId: item.seedId, batchNumber: item.batchNumber, seed: checked.seed });
     }
   }
-  if (decrypted.length === 0) {
+  const changedMlDsa = await prepareMlDsaPassphraseChange({ids,chainId,currentPassphrase:curPass,newPassphrase,iterations});
+  if (decrypted.length === 0 && !changedMlDsa.length) {
     const err = new Error("That current passphrase does not match this browser's quantum key.");
     err.code = 'WRONG_PASSPHRASE';
     throw err;
@@ -804,6 +826,7 @@ export async function changeWotsPassphrase({
 
   // Invalidate before the first write; partial commits must not retain stale wrappers.
   invalidatePasskeys({ candidateIds: ids, chainId });
+  for (const {account,...record} of changedMlDsa) writeMlDsaRecord(account,chainId,record,{replace:true});
 
   // Phase 3: commit all re-encrypted blobs and update in-memory session.
   for (const entry of reEncrypted) {
@@ -826,7 +849,7 @@ export async function changeWotsPassphrase({
   touchWotsIdle();
   notify();
 
-  return { reencrypted: reEncrypted.length, passphraseHint: hint };
+  return { reencrypted: reEncrypted.length + changedMlDsa.length, passphraseHint: hint };
 }
 
 export function installWotsLockListeners() {

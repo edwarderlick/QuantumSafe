@@ -46,7 +46,7 @@ function InlineValidation({ id, tone = 'neutral', children, count }) {
 const COPY = {
   setup: {
     title: 'Protect your quantum key',
-    body: 'Choose a passphrase. It encrypts the one-time keys in this browser. You will need it to send and to restore a backup.',
+    body: 'Choose a passphrase. It encrypts your signing keys in this browser. You will need it to sign and to restore a backup.',
     submit: 'Encrypt and continue',
   },
   'change-passphrase': {
@@ -61,7 +61,7 @@ const COPY = {
   },
   unlock: {
     title: 'Unlock your quantum key',
-    body: 'Enter the passphrase for the encrypted Winternitz OTS keys in this browser.',
+    body: 'Enter the passphrase for the encrypted signing keys in this browser.',
     submit: 'Unlock',
   },
   'backup-confirm': {
@@ -71,7 +71,7 @@ const COPY = {
   },
   restore: {
     title: 'Restore a quantum key backup',
-    body: 'Choose the backup file you downloaded when you turned on Winternitz OTS for this account, and enter that passphrase. A backup from a newer account or another network will not match. New backups include the used-key record and merge it into this browser.',
+    body: 'Choose your encrypted QuantumSafe signing-key backup and enter its saved passphrase. The account and network must match. Saved one-time-key records are merged when present.',
     submit: 'Restore',
   },
   'restore-warn': {

@@ -8,7 +8,7 @@
     const s=liveState;if(getBridge()?.helpers?.accountLookupIdentity?.(s)?.missing){const leaves=$('#leaves');if(leaves)leaves.hidden=true;const text=$('#leafText');if(text)text.textContent='No account yet';const chip=$('#leafChip');if(chip)chip.textContent='No account yet';return;}const countReady=Number.isFinite(Number(s?.signaturesLeft))&&s.signaturesLeft!=null,loading=!!(s?.keyDataLoading||s?.accountGenerationLoading||s?.validatorLoading||(s?.isPq&&!countReady)),count=Number(s?.keysPerBatch)||8,left=countReady?Number(s.signaturesLeft):0;
     const leaves=$('#leaves'),text=$('#leafText'),chip=$('#leafChip');
     if(leaves){leaves.hidden=!loading&&!s?.isPq;leaves.innerHTML=Array.from({length:count},(_,i)=>'<i class="'+(!loading&&s?.isPq&&i<left?'on':'')+'"></i>').join('');}
-    if(text)text.textContent=loading?'Syncing keys':s?.isPq?left+' of '+count:'Owner wallet signing';
+    if(text)text.textContent=loading?'Syncing keys':s?.isPq?left+' of '+count:['mldsa','hybrid-mldsa'].includes(s?.activeValidator)?'Reusable ML-DSA signing key':'Owner wallet signing';
     if(chip)chip.textContent=loading?'Syncing protection':s?.isPq?left+'/'+count:s?.validatorLabel||'Signing protection';
   };
 
@@ -452,6 +452,9 @@
         } else if (st.mustCreate) {
           if (kl) kl.textContent = 'Next step';
           if (kn) kn.innerHTML = '<b>Deploy</b><span>your ERC-4337 smart account</span>';
+        } else if (['mldsa','hybrid-mldsa'].includes(st.activeValidator)) {
+          if (kl) kl.textContent = 'Signing protection';
+          if (kn) kn.innerHTML = '<b>'+(st.activeValidator==='hybrid-mldsa'?'Hybrid ML-DSA':'ML-DSA')+'</b><span>Reusable signing key</span>';
         } else if (st.isPq) {
           if (kl) kl.textContent = 'One-time signing keys';
           if (kn) kn.innerHTML = '<b>' + st.signaturesLeft + '</b><span>of ' + (st.keysPerBatch||16) + ' available</span>';

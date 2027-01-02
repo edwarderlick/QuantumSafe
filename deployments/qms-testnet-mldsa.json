@@ -1,0 +1,356 @@
+{
+  "chainId": 19480,
+  "deployer": "0xc3cF7A6fbbf39cb04353fb4ba2F13A76854e1bdf",
+  "rpc": "https://rpc.testnet.qms.finance",
+  "explorer": "https://testnet.qmsscan.io",
+  "status": "deployed-and-live-ui-tested",
+  "startedAt": "2027-01-01T17:11:09.239Z",
+  "plan": {
+    "chainId": 19480,
+    "deployer": "0xc3cF7A6fbbf39cb04353fb4ba2F13A76854e1bdf",
+    "balanceQms": "0.640483597243960648",
+    "pendingNonce": 54,
+    "gasPriceWei": "106062282",
+    "maximumDeploymentFeeQms": "0.003231728126643636",
+    "contracts": [
+      {
+        "name": "FireblocksHelper",
+        "address": "0x9d6660799088CBED59C9980598a0Be55176341Af",
+        "estimatedGas": "4754959",
+        "runtimeBytes": 21622,
+        "runtimeHash": "0x4afb4435879cdf8e50474c7aab2bc3a679caed432550ad6dba64f509309a817b"
+      },
+      {
+        "name": "MLDSA44Verifier",
+        "address": "0x63C3020B06D5E237E82E3aC13104ee3221f51A41",
+        "estimatedGas": "5238863",
+        "runtimeBytes": 24131,
+        "runtimeHash": "0x7c114aaa8bab41001ac7bbf87f7cbb102d2a4bdf5c1f73f01ad6c36663355736"
+      },
+      {
+        "name": "MLDSAValidator",
+        "address": "0x576c1cfE3a05BDD6c8b4e788fB3Ed22d19c3B2d7",
+        "estimatedGas": "809236",
+        "runtimeBytes": 3437,
+        "runtimeHash": "0xfcf62939b55fed15a01b57404c7b110fbfc965b118494096c429ce1d5d169aab"
+      },
+      {
+        "name": "HybridMLDSAValidator",
+        "address": "0x6214ae9781b769f908162B5Bcc014d57EE6Dea01",
+        "estimatedGas": "916213",
+        "runtimeBytes": 3928,
+        "runtimeHash": "0xc75b17f5f73946e993df718283614ffddc9ff8a1bf3f83ba20c76f01b561c3d1"
+      }
+    ]
+  },
+  "contracts": {
+    "FireblocksHelper": {
+      "address": "0x9d6660799088CBED59C9980598a0Be55176341Af",
+      "deployTxHash": "0x4b0ba99dd8307ad2d075be5cadb6caa8dc5f2546294de417c67ab7fb485aec72",
+      "status": "runtime-verified",
+      "runtimeHash": "0x4afb4435879cdf8e50474c7aab2bc3a679caed432550ad6dba64f509309a817b",
+      "runtimeBytes": 21622,
+      "blockNumber": 277496,
+      "gasUsed": "4716360",
+      "effectiveGasPriceWei": "212124564",
+      "verification": {
+        "status": "raw-runtime-only"
+      }
+    },
+    "MLDSA44Verifier": {
+      "address": "0x63C3020B06D5E237E82E3aC13104ee3221f51A41",
+      "deployTxHash": "0x43670eec6cfc342e949f8ea12c59d4a10740bc400b88928f56d405eef2f69994",
+      "status": "runtime-verified",
+      "runtimeHash": "0x7c114aaa8bab41001ac7bbf87f7cbb102d2a4bdf5c1f73f01ad6c36663355736",
+      "runtimeBytes": 24131,
+      "blockNumber": 277498,
+      "gasUsed": "5196454",
+      "effectiveGasPriceWei": "212124564",
+      "verification": {
+        "status": "verified",
+        "contractName": "MLDSA44Verifier",
+        "license": "MIT",
+        "url": "https://testnet.qmsscan.io/address/0x63C3020B06D5E237E82E3aC13104ee3221f51A41?tab=contract"
+      }
+    },
+    "MLDSAValidator": {
+      "address": "0x576c1cfE3a05BDD6c8b4e788fB3Ed22d19c3B2d7",
+      "deployTxHash": "0x6e19fca8bb65a1cf1dd26fa5c4ac997a283754e7ab5c6acd7b14721056a16303",
+      "status": "runtime-verified",
+      "runtimeHash": "0xfcf62939b55fed15a01b57404c7b110fbfc965b118494096c429ce1d5d169aab",
+      "runtimeBytes": 3437,
+      "blockNumber": 277500,
+      "gasUsed": "801706",
+      "effectiveGasPriceWei": "212124564",
+      "verification": {
+        "status": "verified",
+        "contractName": "MLDSAValidator",
+        "license": "MIT",
+        "url": "https://testnet.qmsscan.io/address/0x576c1cfE3a05BDD6c8b4e788fB3Ed22d19c3B2d7?tab=contract"
+      }
+    },
+    "HybridMLDSAValidator": {
+      "address": "0x6214ae9781b769f908162B5Bcc014d57EE6Dea01",
+      "deployTxHash": "0xbf836f23dc96f136bc2b4a9000ef7c4438d47f406bfb4bf42f23cc2dca3b98f8",
+      "status": "runtime-verified",
+      "runtimeHash": "0xc75b17f5f73946e993df718283614ffddc9ff8a1bf3f83ba20c76f01b561c3d1",
+      "runtimeBytes": 3928,
+      "blockNumber": 277501,
+      "gasUsed": "907841",
+      "effectiveGasPriceWei": "212124564",
+      "verification": {
+        "status": "verified",
+        "contractName": "HybridMLDSAValidator",
+        "license": "MIT",
+        "url": "https://testnet.qmsscan.io/address/0x6214ae9781b769f908162B5Bcc014d57EE6Dea01?tab=contract"
+      }
+    }
+  },
+  "tests": [
+    {
+      "action": "Create ML-DSA account",
+      "owner": "0x462a8cC49a74858250e457DD53b6F38D11e6579C",
+      "txHash": "0x02f2f4c80582c7bf0078a6271b453b077f99d8e05267f2205f88bd2b4d1a69a7",
+      "blockNumber": 277531,
+      "gasUsed": "7126404",
+      "effectiveGasPriceWei": "10000007",
+      "valueWei": "0"
+    },
+    {
+      "action": "Deposit QMS",
+      "owner": "0x462a8cC49a74858250e457DD53b6F38D11e6579C",
+      "txHash": "0xecb9a9818b05c48c0fe46aba1229e250c32e64a43f1b05c4384b2ba5eccad907",
+      "blockNumber": 277537,
+      "gasUsed": "21062",
+      "effectiveGasPriceWei": "10000007",
+      "valueWei": "20000000000000000"
+    },
+    {
+      "action": "ML-DSA transfer",
+      "owner": "0x462a8cC49a74858250e457DD53b6F38D11e6579C",
+      "txHash": "0x5091db15bf7f4e090df9e9400dbeb5ef8b245296822324ae7eadcb1618a9966e",
+      "blockNumber": 277558,
+      "gasUsed": "1412165",
+      "effectiveGasPriceWei": "10000007",
+      "valueWei": "0",
+      "account": "0xf581aa9A544Fc5Fd8D3FfBfEfae2D30AB826F849",
+      "userOpHash": "0x5d8a17f1f543352c1ac6f7830991a976dea437c51f451a2eafcff235232faf8f",
+      "nonce": "0",
+      "verificationGasLimit": "1500000",
+      "callGasLimit": "150000",
+      "preVerificationGas": "101872",
+      "actualUserOpGasUsed": "1420523",
+      "actualUserOpGasCostWei": "1420532943661",
+      "paymaster": null,
+      "innerSucceeded": true
+    },
+    {
+      "action": "Disable owner recovery",
+      "owner": "0x462a8cC49a74858250e457DD53b6F38D11e6579C",
+      "txHash": "0xeaefef00fb4cfca688856e72f2bcacad2cedd85900bd30484bf9e862c26a608c",
+      "blockNumber": 277566,
+      "gasUsed": "1373954",
+      "effectiveGasPriceWei": "10000007",
+      "valueWei": "0",
+      "account": "0xf581aa9A544Fc5Fd8D3FfBfEfae2D30AB826F849",
+      "userOpHash": "0x37b2aef7c281b0bd3809e0a209e770bda95ec73c03c653f53b02f24ee5da3762",
+      "nonce": "1",
+      "verificationGasLimit": "1500000",
+      "callGasLimit": "104841",
+      "preVerificationGas": "102896",
+      "actualUserOpGasUsed": "1400216",
+      "actualUserOpGasCostWei": "1400225801512",
+      "paymaster": null,
+      "innerSucceeded": true
+    },
+    {
+      "action": "Enable owner recovery",
+      "owner": "0x462a8cC49a74858250e457DD53b6F38D11e6579C",
+      "txHash": "0xc4ef404cb262c953bba0b2c3f46d89290731d87c97f79f7606c36f39194df376",
+      "blockNumber": 277575,
+      "gasUsed": "1346024",
+      "effectiveGasPriceWei": "10000007",
+      "valueWei": "0",
+      "account": "0xf581aa9A544Fc5Fd8D3FfBfEfae2D30AB826F849",
+      "userOpHash": "0x69f2988004fb96bf7a2ec508e9e720ed0140b01031afe732273ad790683bb678",
+      "nonce": "2",
+      "verificationGasLimit": "1500000",
+      "callGasLimit": "76656",
+      "preVerificationGas": "102896",
+      "actualUserOpGasUsed": "1377122",
+      "actualUserOpGasCostWei": "1377131639854",
+      "paymaster": null,
+      "innerSucceeded": true
+    },
+    {
+      "action": "Rotate ML-DSA key",
+      "owner": "0x462a8cC49a74858250e457DD53b6F38D11e6579C",
+      "txHash": "0xca410748dd76637f22b0007bd14f46733bd37ae8dc27c5d855b48d3929deb49d",
+      "blockNumber": 277583,
+      "gasUsed": "6134335",
+      "effectiveGasPriceWei": "10000007",
+      "valueWei": "0",
+      "account": "0xf581aa9A544Fc5Fd8D3FfBfEfae2D30AB826F849",
+      "userOpHash": "0x12d4b3df1bf1d1151a19467f2659ec2136a1ce2c69e835b81115308079cde2ca",
+      "nonce": "3",
+      "verificationGasLimit": "1500000",
+      "callGasLimit": "5833374",
+      "preVerificationGas": "432112",
+      "actualUserOpGasUsed": "6223465",
+      "actualUserOpGasCostWei": "6223508564255",
+      "paymaster": null,
+      "innerSucceeded": true
+    },
+    {
+      "action": "ML-DSA transfer after rotation",
+      "owner": "0x462a8cC49a74858250e457DD53b6F38D11e6579C",
+      "txHash": "0xcd5e6f8492d13612a8d6733aa6ab0bc004a52ebcbf89dd9b8518ebbfc62f6fe6",
+      "blockNumber": 277587,
+      "gasUsed": "1352722",
+      "effectiveGasPriceWei": "10000007",
+      "valueWei": "0",
+      "account": "0xf581aa9A544Fc5Fd8D3FfBfEfae2D30AB826F849",
+      "userOpHash": "0xc1f3ddbd916a2c80c006a9421f91a49c188848b00d5211e636d16d563c0b9fc9",
+      "nonce": "4",
+      "verificationGasLimit": "1500000",
+      "callGasLimit": "150000",
+      "preVerificationGas": "101872",
+      "actualUserOpGasUsed": "1378060",
+      "actualUserOpGasCostWei": "1378069646420",
+      "paymaster": null,
+      "innerSucceeded": true
+    },
+    {
+      "action": "Create Hybrid ML-DSA account",
+      "owner": "0x56DA38561306221defd6d8B7d429Afc98Ec3a774",
+      "txHash": "0x62ee707c77b8d35bd3337998f3a0a2f9e5ec1f380042efa5f9eb5c5aa7896795",
+      "blockNumber": 277588,
+      "gasUsed": "7126344",
+      "effectiveGasPriceWei": "10000007",
+      "valueWei": "0"
+    },
+    {
+      "action": "Deposit QMS",
+      "owner": "0x56DA38561306221defd6d8B7d429Afc98Ec3a774",
+      "txHash": "0x28d08388224960872547d5a38cda8271b1ea7cfb92fe8b7ae597d2ddb43a6b38",
+      "blockNumber": 277592,
+      "gasUsed": "21062",
+      "effectiveGasPriceWei": "10000007",
+      "valueWei": "20000000000000000"
+    },
+    {
+      "action": "Hybrid ML-DSA transfer",
+      "owner": "0x56DA38561306221defd6d8B7d429Afc98Ec3a774",
+      "txHash": "0x11b6756714ae011a5b3ec821d6615ce4fbcb4d0b7f5f3624719c09568ddc00a2",
+      "blockNumber": 280813,
+      "gasUsed": "1423055",
+      "effectiveGasPriceWei": "10000007",
+      "valueWei": "0",
+      "account": "0x2afc0173b2aD55f631056A9A7BD1936128F07244",
+      "userOpHash": "0x01a1527a88435d9ad64da093cfd5692281bf75294239ac94363332bdb8f1ea3e",
+      "nonce": "0",
+      "verificationGasLimit": "1600000",
+      "callGasLimit": "150000",
+      "preVerificationGas": "101872",
+      "actualUserOpGasUsed": "1430317",
+      "actualUserOpGasCostWei": "1430327012219",
+      "paymaster": null,
+      "innerSucceeded": true
+    },
+    {
+      "action": "ML-DSA transfer after fresh-browser restore",
+      "owner": "0x462a8cC49a74858250e457DD53b6F38D11e6579C",
+      "txHash": "0x9178bcebe2a4c76ebb30a0289627ffe59e151c6394cc541c44e4149612b377ba",
+      "blockNumber": 280828,
+      "gasUsed": "1352717",
+      "effectiveGasPriceWei": "10000007",
+      "valueWei": "0",
+      "account": "0xf581aa9A544Fc5Fd8D3FfBfEfae2D30AB826F849",
+      "userOpHash": "0x1147db358b432a3a6f3060381fd1d717f8d3344705f281cf20df2e31fe583b6f",
+      "nonce": "5",
+      "verificationGasLimit": "1500000",
+      "callGasLimit": "150000",
+      "preVerificationGas": "101872",
+      "actualUserOpGasUsed": "1378067",
+      "actualUserOpGasCostWei": "1378076646469",
+      "paymaster": null,
+      "innerSucceeded": true
+    }
+  ],
+  "completedAt": "2027-01-01T17:12:17.044Z",
+  "burners": [
+    {
+      "role": "ML-DSA",
+      "owner": "0x462a8cC49a74858250e457DD53b6F38D11e6579C",
+      "fundingQms": "0.1",
+      "status": "funded",
+      "fundingTxHash": "0x3d34492d835bdabb03046bbf7f28d49ddcc94c0798343440b3ddf67048b093e2",
+      "gasUsed": "21000",
+      "account": "0xf581aa9A544Fc5Fd8D3FfBfEfae2D30AB826F849"
+    },
+    {
+      "role": "Hybrid ML-DSA",
+      "owner": "0x56DA38561306221defd6d8B7d429Afc98Ec3a774",
+      "fundingQms": "0.1",
+      "status": "funded",
+      "fundingTxHash": "0x89b4859e427ee0a2b99f48fbb33bebc0dc75845d7f17062ac881e71c0f323307",
+      "gasUsed": "21000",
+      "account": "0x2afc0173b2aD55f631056A9A7BD1936128F07244"
+    }
+  ],
+  "proofs": {
+    "ownerRecovery": {
+      "account": "0xf581aa9A544Fc5Fd8D3FfBfEfae2D30AB826F849",
+      "owner": "0x462a8cC49a74858250e457DD53b6F38D11e6579C",
+      "enabled": false,
+      "reverted": true,
+      "revertSelector": "0xbd84c57a",
+      "expectedSelector": "0xbd84c57a",
+      "method": "eth_call on QMS Testnet",
+      "toggleTxHash": "0xeaefef00fb4cfca688856e72f2bcacad2cedd85900bd30484bf9e862c26a608c",
+      "events": [
+        {
+          "account": "0xf581aa9A544Fc5Fd8D3FfBfEfae2D30AB826F849",
+          "enabled": false
+        }
+      ]
+    },
+    "hybridFactors": {
+      "chainId": 19480,
+      "transferTxHash": "0x11b6756714ae011a5b3ec821d6615ce4fbcb4d0b7f5f3624719c09568ddc00a2",
+      "account": "0x2afc0173b2aD55f631056A9A7BD1936128F07244",
+      "digest": "0x6c796a59eab4e4bf7a843688ad1b16d42daef9c74091c3397c86c1c733819941",
+      "checks": {
+        "full": "0",
+        "mlDsaOnly": "1",
+        "ecdsaOnly": "1",
+        "missingEcdsaPadded": "1",
+        "missingMlDsaPadded": "1"
+      },
+      "method": "eth_call against deployed hybrid validator, original public UserOp signature"
+    },
+    "freshDiscovery": {
+      "account": "0xf581aa9A544Fc5Fd8D3FfBfEfae2D30AB826F849",
+      "activeValidator": "mldsa",
+      "deployed": true,
+      "hasLocalEncryptedKeys": false
+    },
+    "freshRestore": {
+      "account": "0xf581aa9A544Fc5Fd8D3FfBfEfae2D30AB826F849",
+      "hasLocalEncryptedKeys": true,
+      "title": "Transfer confirmed"
+    },
+    "message": {
+      "account": "0xf581aa9A544Fc5Fd8D3FfBfEfae2D30AB826F849",
+      "hash": "0x687d76f0720b32131327e67341dbfce1723928644aa9d19531a6edfc837f8840",
+      "magic": "0x1626ba7e",
+      "method": "eth_call",
+      "checkedBlock": "280833"
+    }
+  },
+  "keyRotation": {
+    "version": "2",
+    "ownerRecoveryEnabled": true
+  },
+  "liveTestCompletedAt": "2027-01-02T02:30:48.076Z"
+}

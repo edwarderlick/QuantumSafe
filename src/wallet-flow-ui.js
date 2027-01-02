@@ -1,7 +1,7 @@
 let signupMode = 'hybrid';
 let createPredictedAddress='';
 function keyBatchSize(s=current()){return Number(s?.keysPerBatch || (s?.protocolVersion===3?64:16));}
-function signupProtectionCards(){return '<div class="qs-signup-protection" role="group" aria-label="Initial signing protection">'+(helpers().securityEngines||[]).map(e=>'<button type="button" id="qsSignup_'+e.id+'" data-signup-mode="'+e.id+'" class="qs-signup-option'+(signupMode===e.id?' is-selected':'')+'" aria-pressed="'+String(signupMode===e.id)+'">'+emojiBadge(e.id,'qs-emoji-small')+'<span><b>'+esc(e.label)+'</b><small>'+esc(e.summary)+'</small></span>'+securityRating(e)+'</button>').join('')+'</div>';}
+function signupProtectionCards(){return '<div class="qs-signup-protection" role="group" aria-label="Initial signing protection">'+(helpers().securityEngines||[]).map(e=>'<button type="button" id="qsSignup_'+e.id+'" data-signup-mode="'+e.id+'" '+(['mldsa','hybrid-mldsa'].includes(e.id)&&!current()?.mlDsaAvailable?'disabled title="Awaiting testnet deployment" ':'')+'class="qs-signup-option'+(signupMode===e.id?' is-selected':'')+'" aria-pressed="'+String(signupMode===e.id)+'">'+emojiBadge(e.id,'qs-emoji-small')+'<span><b>'+esc(e.label)+'</b><small>'+esc(e.summary)+'</small></span>'+securityRating(e)+'</button>').join('')+'</div>';}
 // Shared live-flow UI. Injected inside initLiveWalletBridge by the wallet builder.
 const esc = htmlEscape;
 // The landing mark rotates into place, then its core resolves into one check.
@@ -29,6 +29,7 @@ const current = () => getBridge()?.state || liveState;
 const helpers = () => getBridge()?.helpers || {};
 const STATUS_EMOJI = Object.freeze({warning:'\u26a0\ufe0f',ecdsa:'\ud83d\udd11',pq:'\ud83d\udee1\ufe0f',hybrid:'\ud83d\udd10',timelock:'\u23f3',backup:'\ud83d\udcbe',success:'\u2705',funds:'\ud83d\udca7',info:'\u2139\ufe0f'});
 function emojiBadge(kind,extra=''){
+  if(kind==='mldsa')kind='pq';if(kind==='hybrid-mldsa')kind='hybrid';
   const name=Object.hasOwn(STATUS_EMOJI,kind)?kind:'info';
   return '<span class="qs-emoji-badge qs-emoji-'+name+(extra?' '+extra:'')+'" data-emoji="'+name+'" aria-hidden="true">'+STATUS_EMOJI[name]+'</span>';
 }
@@ -178,7 +179,7 @@ function showCompletion({title,copy,rows=[],txHash,primaryId='qsResultDone',prim
   $('#'+primaryId).onclick=()=>leaveCompletion(destination);
 }
 function securityCompletion(method,args,before,result){
-  const names={ecdsa:'ECDSA',pq:'W-OTS+',hybrid:'Hybrid'};
+  const names={ecdsa:'ECDSA',pq:'W-OTS+',hybrid:'Hybrid',mldsa:'ML-DSA','hybrid-mldsa':'Hybrid ML-DSA + wallet'};
   const previous=names[before?.activeValidator]||'Previous protection';
   const selected=names[args[0]||result?.targetScheme||before?.pendingValidatorSwitch?.targetScheme]||'Selected protection';
   if(method==='abandonPending')return{title:'Local record cleared',copy:'The saved transaction record was removed from this browser. This does not cancel a transaction already sent to the network.',rows:[['Saved record','Cleared'],['On-chain transaction','Unchanged']],status:'Local change'};
@@ -186,6 +187,8 @@ function securityCompletion(method,args,before,result){
   if(method==='switchValidator'||method==='executePendingSwitch')return{title:selected+' activated',copy:selected+' now protects your account. Your smart account address stays exactly the same.',rows:[['Previous protection',previous],['Active protection',selected],['Smart account','Same address']]};
   if(method==='cancelPendingSwitch')return{title:'Switch cancelled',copy:'Your pending protection switch was cancelled. '+previous+' stays active and your smart account address is unchanged.',rows:[['Active protection',previous],['Pending switch','Cancelled']]};
   if(method==='clearRecoveryRoot')return{title:'Recovery backup cleared',copy:'The previous recovery backup can no longer recover this account. You can set up a new independent backup in Security.',rows:[['Recovery','Cleared'],['Daily protection',previous]]};
+  if(method==='setMlDsaOwnerRecovery')return{title:args[0]?'Wallet recovery enabled':'Wallet recovery disabled',copy:args[0]?'Your wallet can propose key recovery after a 24-hour wait.':'Only your current signing key can authorize a new key. Keep its encrypted backup safe.',rows:[['Owner recovery',args[0]?'24-hour delay':'Disabled']]};
+  if(method==='rotateMlDsaKey')return{title:'ML-DSA key rotated',copy:'Your new key is active. Keep the encrypted backup you just saved. Previous keys can no longer sign for this account.',rows:[['Protection',previous],['Key','Reusable ML-DSA-44'],['Address','Unchanged']]};
   if(method==='reseedKeys')return{title:'Signing keys refreshed',copy:'Your new batch of '+keyBatchSize(before)+' one-time keys is ready. Save a fresh encrypted backup before your next send.',rows:[['Protection',previous],['New key batch',keyBatchSize(before)+' one-time keys'],['Next step','Save your backup']]};
   if(method==='revokeTokenApproval')return {title:'Approval revoked',copy:'The contract can no longer spend this token from your smart account. The approvals list is refreshing.',rows:[['Spender',shortAddr(args[0]?.spender||'')],['Allowance','0']]};
   if(method==='createSessionKey')return {title:'Spending key created',copy:result?.sessionRefreshFailed?'The key was authorized. Refresh Security to load its latest status.':'The limited spending key is authorized. Its secret stays in this tab.',rows:[['Per transfer',displayReviewAmt(tokenUnitsText(args[0]?.maxPerTx||0n,18),6)+' QMS'],['Budget',displayReviewAmt(tokenUnitsText(args[0]?.maxTotal||0n,18),6)+' QMS']]};
@@ -751,7 +754,7 @@ openOnboardingModal=function(preferred) {
     if(s.pendingCreate?.hash && !flowBusy){startDeploy();return;}
     showFlow('Create your smart account',
       '<p class="m-sub">Choose protection for your new v3 account. It is active immediately. Future switches take 24 hours.</p>'+signupProtectionCards()+
-      ownerChip()+setupFeeRow()+'<p class="qs-field-hint">'+(signupMode==='ecdsa'?'Your owner wallet signs. No additional key vault is needed.':'Save a passphrase and encrypted backup first. Your account starts with 64 one-time keys.')+'</p>',
+      ownerChip()+setupFeeRow()+'<p class="qs-field-hint">'+(signupMode==='ecdsa'?'Your owner wallet signs. No additional key vault is needed.':['mldsa','hybrid-mldsa'].includes(signupMode)?'Save your encrypted ML-DSA backup first. This key is reusable.':'Save a passphrase and encrypted backup first. Your account starts with 64 one-time keys.')+'</p>',
       actionButton('qsChangeOwner','Change owner wallet',false)+actionButton('qsDeployBtn',signupMode==='ecdsa'?'Create account':'Save keys and create'),
       'qs-square-shell qs-create-square');
     (helpers().securityEngines||[]).forEach(e=>{const b=$('#qsSignup_'+e.id);if(b)b.onclick=()=>{signupMode=e.id;openOnboardingModal('create');};});
@@ -948,17 +951,20 @@ function confirmSecurity(title,copy,method,args=[],buttonLabel='Continue') {
     showFlow('Add QMS to your smart account first','<p class="m-sub">Your smart account pays the network fee for this protection proposal. Receive QMS, then return to Security.</p>',actionButton('qsFundProtection','Receive QMS'));
     $('#qsFundProtection').onclick=()=>openReceive();return;
   }
+  const switchKeys=['mldsa','hybrid-mldsa'].includes(method==='switchValidator'?args[0]:method==='executePendingSwitch'?before.pendingValidatorSwitch?.targetScheme:null);
   const native=current()?.nativeSymbol||'QMS';
   const preview=method==='resendPending'?helpers().pendingTransferPreview?.(current()?.pendingUserOp,native):null;
   const recipient=preview?.hasTransfer?String(preview.recipient||''):'';
   const transferGrid=preview?.hasTransfer
     ?'<div class="fee-grid"><div><small>Amount</small><b>'+esc(preview.amount)+' '+esc(preview.symbol||native)+'</b></div><div class="qs-resend-recipient"><small>Recipient</small><span class="qs-resend-recipient-row"><b class="mono" title="'+esc(recipient)+'">'+esc(shortAddr(recipient))+'</b>'+copyAddressButton('qsCopyResendRecipient',recipient)+'</span></div></div>'
     :'<div class="fee-grid"><div><small>Amount</small><b>No transfer</b></div><div><small>Network fee</small><b>Additional QMS</b></div></div>';
-  showFlow(title,'<p class="m-sub">'+esc(copy)+'</p>'+transferGrid,
+  showFlow(title,'<p class="m-sub">'+esc(copy)+'</p>'+(switchKeys?'<section id="qsSwitchKeys" class="qs-switch-keys" aria-label="Spending keys"></section>':transferGrid),
     '<button class="btn ghost" data-close>Cancel</button>'+actionButton('qsSecurityConfirm',buttonLabel));
+  if(switchKeys)bindSwitchSpendingKeys(securityScope(before));
   if(recipient)bindCopy('qsCopyResendRecipient');
   $('#qsSecurityConfirm').onclick=async()=>{
-    if(flowBusy)return;
+    if(flowBusy||$('#qsSecurityConfirm')?.disabled)return;
+    if((switchKeys||method==='setMlDsaOwnerRecovery')&&securityScope(before)!==securityScope()){toast('Your wallet changed. Review this action again.');return;}
     flowBusy=true;
     const operationId=beginWalletOperation('security',title);
     lastTxHashUi='';
@@ -976,6 +982,7 @@ function confirmSecurity(title,copy,method,args=[],buttonLabel='Continue') {
       flowBusy=false;
       if(result===null){updateWalletOperation('error','',new Error('Request cancelled.'));if(!walletOperation?.hidden){toast('Request closed.');go('security');}return;}
       if(method!=='abandonPending'&&!result?.txHash)throw Error('No confirmed receipt was returned. Check Security before trying again.');
+      if(method==='setMlDsaOwnerRecovery')mlDsaRecoveryRead=null;
       showCompletion({...securityCompletion(method,args,before,result),txHash:method==='abandonPending'?null:result.txHash,primaryId:'qsReturnSecurity',primaryLabel:'Return to Security',destination:'security'});
       getBridge().actions.refresh();
     }catch(e){
@@ -2086,17 +2093,93 @@ function bindLiveSettingsTabs(){
     };
   });
 }
+let mlDsaRecoveryRead=null;
+function bindMlDsaRecovery(stage){
+  const root=$('#qsOwnerRecovery');if(!root)return;
+  const scope=securityScope(),mode=current()?.activeValidator;
+  const key=scope+':'+mode+':'+String(current()?.lastTxHash||'');
+  const paint=()=>{
+    if($('#qsOwnerRecovery')!==root||scope!==securityScope()||mode!==current()?.activeValidator)return;
+    const record=mlDsaRecoveryRead;
+    const ready=record?.key===key&&typeof record.enabled==='boolean';
+    root.innerHTML='<div class="qs-recovery-row"><span id="qsRecoveryLabel">Allow wallet to recover this key after 24 hours</span><button type="button" id="qsRecoveryToggle" role="switch" aria-labelledby="qsRecoveryLabel" aria-describedby="qsRecoveryWarning" aria-checked="'+(ready&&record.enabled?'true':'false')+'" '+(!ready||stage!=='ready'?'disabled':'')+'>'+(ready?record.enabled?'On':'Off':'Checking')+'</button></div><p id="qsRecoveryWarning">Turning this off is the strongest setting. If you lose your ML-DSA key and backup, nobody can recover it.</p>'+(record?.error?'<p role="status">'+esc(record.error)+'</p><button class="btn ghost" id="qsRetryRecovery">Retry</button>':'');
+    $('#qsRecoveryToggle').disabled=!ready||stage!=='ready';
+    $('#qsRecoveryToggle').setAttribute('aria-checked',ready&&record.enabled?'true':'false');
+    if(ready)$('#qsRecoveryToggle').onclick=()=>{
+      if(scope!==securityScope()||mode!==current()?.activeValidator){toast('Your wallet changed. Review this setting again.');return;}
+      const enabled=!record.enabled;
+      confirmSecurity(enabled?'Enable wallet recovery?':'Disable wallet recovery?',enabled?'Your current signing protection must approve this. Your owner wallet will then be able to propose a new key after 24 hours.':'This is the strongest setting. If you lose your ML-DSA key and backup, nobody can recover it. Any pending key recovery will be cancelled. Your current signing protection must approve this.','setMlDsaOwnerRecovery',[enabled,record.validator,scope],enabled?'Enable recovery':'Disable recovery');
+    };
+    if($('#qsRetryRecovery'))$('#qsRetryRecovery').onclick=()=>{mlDsaRecoveryRead=null;bindMlDsaRecovery(stage);};
+  };
+  if(mlDsaRecoveryRead?.key!==key||Date.now()-mlDsaRecoveryRead.at>15000){
+    const record={key,at:Date.now()};mlDsaRecoveryRead=record;
+    record.job=Promise.resolve().then(()=>{
+      if(!getBridge()?.actions.loadMlDsaOwnerRecovery)throw Error('Recovery setting unavailable.');
+      return getBridge().actions.loadMlDsaOwnerRecovery(scope);
+    }).then(result=>{
+      if(typeof result?.enabled!=='boolean'||!result.validator)throw Error('Recovery setting unavailable.');
+      Object.assign(record,result);
+    }).catch(error=>{record.error=liveError(error);});
+  }
+  paint();mlDsaRecoveryRead.job?.then(paint);
+}
+function bindSwitchSpendingKeys(scope){
+  const root=$('#qsSwitchKeys'),confirm=$('#qsSecurityConfirm');if(!root||!confirm)return;
+  let page=0,rows=[],busy=false,error='',checked=false;
+  const revoked=new Set();
+  const valid=()=>$('#qsSwitchKeys')===root&&scope===securityScope();
+  const paint=()=>{
+    if(!valid())return;
+    confirm.disabled=busy||!checked||!!error||rows.some(row=>row.readError);
+    root.innerHTML='<h3>Spending keys stay active</h3><p>Switching protection does not remove spending keys. Revoke any you no longer need.</p>'+(busy&&checked?'<p role="status">Approve revocation with your current protection.</p>':'')+(!checked?'<p role="status">Checking spending keys...</p>':rows.length?rows.slice(page*3,page*3+3).map((row,i)=>'<div class="qs-spending-reminder-row"><span class="mono" title="'+esc(row.keyAddress)+'">'+esc(shortAddr(row.keyAddress))+'<small>'+esc(row.status)+'</small></span><button type="button" class="btn ghost" id="qsSwitchRevoke'+i+'" '+(busy?'disabled':'')+'>Revoke</button></div>').join(''):'<p>No active spending keys.</p>')+(rows.length>3?'<div class="qs-recovery-row"><button class="btn ghost" id="qsKeysPrev" '+(page===0||busy?'disabled':'')+'>Previous</button><small>Page '+(page+1)+' of '+Math.ceil(rows.length/3)+'</small><button class="btn ghost" id="qsKeysNext" '+((page+1)*3>=rows.length||busy?'disabled':'')+'>Next</button></div>':'')+(error?'<p role="alert">'+esc(error)+'</p>':'')+'<button type="button" class="btn ghost" id="qsSwitchKeysRefresh" '+(busy?'disabled':'')+'>Refresh keys</button>';
+    rows.slice(page*3,page*3+3).forEach((row,i)=>{
+      $('#qsSwitchRevoke'+i).onclick=async()=>{
+        if(!valid()||busy)return;busy=true;error='';paint();
+        try{
+          const result=await getBridge().actions.revokeSessionKey(row.keyAddress,scope);
+          if(!result?.txHash)throw Error('No confirmed receipt. Check Activity before retrying.');
+          revoked.add(row.keyAddress.toLowerCase());
+          rows=rows.filter(key=>!revoked.has(key.keyAddress.toLowerCase()));
+          page=Math.min(page,Math.max(0,Math.ceil(rows.length/3)-1));
+        }catch(e){error=liveError(e);}finally{busy=false;paint();}
+      };
+    });
+    if($('#qsKeysPrev'))$('#qsKeysPrev').onclick=()=>{page--;paint();};
+    if($('#qsKeysNext'))$('#qsKeysNext').onclick=()=>{page++;paint();};
+    $('#qsSwitchKeysRefresh').onclick=load;
+  };
+  const load=async()=>{
+    if(!valid()||busy)return;busy=true;checked=false;error='';paint();
+    try{
+      if(!getBridge()?.actions.loadSwitchSpendingKeys)throw Error('Spending keys could not be checked. Retry before switching.');
+      const snapshot=await getBridge().actions.loadSwitchSpendingKeys(scope);
+      if(!snapshot||!Array.isArray(snapshot.keys))throw Error('Spending keys could not be checked. Retry before switching.');
+      const model=helpers().spendingKeysView({...current(),sessionKeysSupported:snapshot.supported,sessionKeys:snapshot.keys});
+      rows=model.rows.filter(key=>!revoked.has(key.keyAddress.toLowerCase()));page=0;checked=true;
+      if(rows.some(key=>key.readError))error='Some spending keys could not be verified. Refresh to retry.';
+    }catch(e){error=liveError(e);}finally{busy=false;paint();}
+  };
+  load();
+}
 function paintSigningProtectionState(s,stage,cards){
+  const reusable=['mldsa','hybrid-mldsa'].includes(s?.activeValidator);
   const unknown=s?.accountGenerationLoading===true||s?.validatorLoading===true;
   const pq=!!s?.isPq||['pq','hybrid'].includes(s?.activeValidator),loading=unknown||s?.keyDataLoading===true||(pq&&(s?.signaturesLeft==null||!Number.isFinite(Number(s.signaturesLeft))));
   const hero=$('.sec-hero'),meter=$('.sh-meter'),count=s?.keysPerBatch||(!unknown?keyBatchSize(s):null);
-  if(hero){const title=$('.fv',hero),copy=$('.fs',hero),heading=$('.fk',hero);if(title)title.textContent=unknown?'Checking protection':s?.validatorLabel||'Signing protection';if(copy)copy.textContent=unknown?'Reading your account and protection from QMS Testnet.':pq?'Each signature uses one key. Save a current backup and refresh before the last key.':'Your owner wallet signs. Protection switches take 24 hours.';if(heading)heading.innerHTML=emojiBadge(unknown?'info':s?.activeValidator==='hybrid'?'hybrid':pq?'pq':'ecdsa','qs-emoji-small')+'<span>Signing protection</span>';}
+  if(hero){const title=$('.fv',hero),copy=$('.fs',hero),heading=$('.fk',hero);if(title)title.textContent=unknown?'Checking protection':s?.validatorLabel||'Signing protection';if(copy)copy.textContent=unknown?'Reading your account and protection from QMS Testnet.':reusable?'Reusable post-quantum signing. Protection switches take 24 hours.':pq?'Each signature uses one key. Save a current backup and refresh before the last key.':'Your owner wallet signs. Protection switches take 24 hours.';if(heading)heading.innerHTML=emojiBadge(unknown?'info':reusable?s.activeValidator:s?.activeValidator==='hybrid'?'hybrid':pq?'pq':'ecdsa','qs-emoji-small')+'<span>Signing protection</span>';}
   if(meter){
     if(unknown||pq){meter.innerHTML='<div class="sh-num'+(loading?' qs-key-count-loading':'')+'"><b>'+(loading?'Syncing keys':esc(String(s?.signaturesLeft??0)))+'</b><span>'+(unknown?'Checking account generation':loading?'Reading your signing keys':'of '+count+' left')+'</span></div><div class="leaves'+(loading?' qs-leaves-loading':'')+'">'+Array.from({length:count||8},(_,i)=>'<i class="'+(!loading&&i<Number(s?.signaturesLeft)?'on':'')+'"></i>').join('')+'</div><button class="fbtn" id="reseedBtn" '+(loading||stage!=='ready'?'disabled':'')+'>Refresh signing keys</button>';}
+    else if(['mldsa','hybrid-mldsa'].includes(s?.activeValidator)) {
+      meter.innerHTML='<p class="qs-keys-guide">Your ML-DSA key is reusable. Messages and transactions do not consume one-time keys.</p>'+actionButton('qsRotateMlDsa','Rotate ML-DSA key',false)+'<div id="qsOwnerRecovery" class="qs-owner-recovery"></div>';
+      bindMlDsaRecovery(stage);
+      $('#qsRotateMlDsa').disabled=stage!=='ready';
+      $('#qsRotateMlDsa').onclick=()=>confirmSecurity('Rotate your ML-DSA key','Save the new encrypted backup first. Your current protection authorizes this rotation. Older keys stop signing after confirmation. The account pays the one-time public-key storage cost.','rotateMlDsaKey',[],'Prepare new key');
+    }
     else meter.innerHTML='<p class="qs-keys-guide">ECDSA uses your owner wallet. One-time keys are used by W-OTS+ and Hybrid.</p>';
   }
-  const keysCard=cards[1];if(keysCard){const kind=unknown?'loading':pq?'pq':'ecdsa';if(keysCard.dataset?.qsKeyKind!==kind||!keysCard.querySelector?.('#qsHowKeys')){
-    keysCard.innerHTML='<div class="h-row"><h3>How your keys work</h3><span class="tag n">'+(unknown?'Checking protection':pq?count+' keys per batch':'ECDSA')+'</span></div><div class="sec-how" id="qsHowKeys"><p>'+(unknown?'Your protection and signing keys are loading.':pq?'Each send, swap or batch uses one signing key. Refresh before your last key and save an encrypted backup.':'ECDSA does not consume one-time keys. Your owner wallet signs. W-OTS+ and Hybrid add one-time signing keys.')+'</p></div>';if(keysCard.dataset)keysCard.dataset.qsKeyKind=kind;
+  const keysCard=cards[1];if(keysCard){const kind=unknown?'loading':reusable?'mldsa':pq?'pq':'ecdsa';if(keysCard.dataset?.qsKeyKind!==kind||!keysCard.querySelector?.('#qsHowKeys')){
+    keysCard.innerHTML='<div class="h-row"><h3>How your keys work</h3><span class="tag n">'+(unknown?'Checking protection':reusable?'ML-DSA-44':pq?count+' keys per batch':'ECDSA')+'</span></div><div class="sec-how" id="qsHowKeys"><p>'+(unknown?'Your protection and signing keys are loading.':reusable?'Your ML-DSA-44 key can sign repeatedly. Keep its encrypted backup. Rotate it using your current protection. Wallet recovery is optional and requires a 24-hour delay when enabled.':pq?'Each send, swap or batch uses one signing key. Refresh before your last key and save an encrypted backup.':'ECDSA does not consume one-time keys. Your owner wallet signs. W-OTS+ and Hybrid add one-time signing keys.')+'</p></div>';if(keysCard.dataset)keysCard.dataset.qsKeyKind=kind;
   }}
 }
 let homePortfolioRefresh=null;
@@ -2470,7 +2553,7 @@ function securityOptionRow(engine,setup){
 function requestSecuritySwitch(engine){
   const action=helpers().securityProtectionAction?.(current(),engine);
   if(!action||action.disabled){openSecurityDetails(engine);return;}
-  confirmSecurity('Switch to '+validatorEngineLabel(engine),'Your current protection remains active for 24 hours. W-OTS+ and Hybrid require an encrypted backup and passphrase. Save the backup before proposing. Return to Security after the wait to activate the switch, or cancel the proposal. Your smart account address stays exactly the same.','switchValidator',[engine],'Prepare & propose');
+  confirmSecurity('Switch to '+validatorEngineLabel(engine),'Your current protection remains active for 24 hours. Post-quantum options require an encrypted backup and passphrase. Save the backup before proposing. Return to Security after the wait to activate the switch, or cancel the proposal. Your smart account address stays exactly the same.','switchValidator',[engine],'Prepare & propose');
 }
 function openSecurityDetails(id){
   const engine=helpers().securityEngines?.find(item=>item.id===id);if(!engine)return;
@@ -2486,7 +2569,7 @@ function openSecurityDetails(id){
   const button=$('#qsProtectionSwitch');button.dataset.engine=id;button.disabled=action.disabled;
   button.onclick=()=>{if(!button.disabled)requestSecuritySwitch(id);};
 }
-function validatorEngineLabel(engine){return ({pq:'W-OTS+',hybrid:'Hybrid',ecdsa:'ECDSA'})[engine]||'Validator';}
+function validatorEngineLabel(engine){return ({pq:'W-OTS+',hybrid:'Hybrid',ecdsa:'ECDSA',mldsa:'ML-DSA (post-quantum)','hybrid-mldsa':'Hybrid ML-DSA + wallet'})[engine]||'Validator';}
 function retryAccountLookup(button){
   clearDiscoveryToast();
   if(button){button.disabled=true;button.textContent='Checking account...';}

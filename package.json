@@ -12,14 +12,17 @@
     "test:startup": "node --test src/utils/navigation.test.js src/utils/walletStartup.test.js src/utils/actionPresentation.test.js",
     "test:wallet-details": "node --test src/wallet/detail-motion.test.js src/utils/premiumWalletUi.test.js src/utils/walletDialogFocus.test.js src/utils/walletProduction.test.js",
     "test:seed-vault": "node --test src/crypto/seedVault.test.js",
-    "test": "node --test src/utils/spentLeaves.test.js src/utils/pendingUserOp.test.js src/crypto/seedVault.test.js src/crypto/wots.test.js src/utils/walletGates.test.js src/utils/securityUi.test.js src/utils/transactionSafety.test.js src/utils/accountDeployment.test.js src/contracts/previousGenerations.test.js src/utils/navigation.test.js src/utils/paymasterEligibility.test.js src/utils/legacyMoved.test.js src/utils/userErrors.test.js src/utils/tokens.test.js src/utils/addressBook.test.js src/utils/pqState.test.js src/utils/v2Account.test.js src/utils/hybridValidator.test.js src/utils/sessionKeys.test.js src/utils/batchTransfer.test.js src/utils/eip1271.test.js src/crypto/passkeyVault.test.js src/utils/liveQa.test.js src/utils/qwap.test.js src/utils/formatCompactAmount.test.js src/utils/premiumWalletFlow.test.js src/utils/premiumWalletUi.test.js src/utils/walletDialogFocus.test.js src/utils/premiumWalletModes.test.js src/utils/injectedWallets.test.js src/utils/walletChain.test.js src/context/WalletProvider.test.js src/utils/brandLogos.test.js src/utils/premiumSecurityBridge.test.js src/utils/walletProduction.test.js src/utils/walletConnectDapp.test.js src/utils/spendingKeyForm.test.js src/utils/v3Protocol.test.js src/utils/qwapChart.test.js src/utils/qwapCustomChart.test.js src/utils/premiumMigration.test.js src/utils/premiumParity.test.js src/utils/premiumAccountState.test.js src/utils/newAccountEscape.test.js src/utils/fastAccountDiscovery.test.js src/utils/walletStartup.test.js src/utils/actionPresentation.test.js",
+    "test": "node --test src/utils/spentLeaves.test.js src/utils/pendingUserOp.test.js src/crypto/seedVault.test.js src/crypto/wots.test.js src/utils/walletGates.test.js src/utils/securityUi.test.js src/utils/transactionSafety.test.js src/utils/accountDeployment.test.js src/contracts/previousGenerations.test.js src/utils/navigation.test.js src/utils/paymasterEligibility.test.js src/utils/legacyMoved.test.js src/utils/userErrors.test.js src/utils/tokens.test.js src/utils/addressBook.test.js src/utils/pqState.test.js src/utils/v2Account.test.js src/utils/hybridValidator.test.js src/utils/sessionKeys.test.js src/utils/batchTransfer.test.js src/utils/eip1271.test.js src/crypto/passkeyVault.test.js src/utils/liveQa.test.js src/utils/qwap.test.js src/utils/formatCompactAmount.test.js src/utils/premiumWalletFlow.test.js src/utils/premiumWalletUi.test.js src/utils/walletDialogFocus.test.js src/utils/premiumWalletModes.test.js src/utils/injectedWallets.test.js src/utils/walletChain.test.js src/context/WalletProvider.test.js src/utils/brandLogos.test.js src/utils/premiumSecurityBridge.test.js src/utils/walletProduction.test.js src/utils/walletConnectDapp.test.js src/utils/spendingKeyForm.test.js src/utils/v3Protocol.test.js src/utils/qwapChart.test.js src/utils/qwapCustomChart.test.js src/utils/premiumMigration.test.js src/utils/premiumParity.test.js src/utils/premiumAccountState.test.js src/utils/newAccountEscape.test.js src/utils/fastAccountDiscovery.test.js src/utils/walletStartup.test.js src/utils/actionPresentation.test.js src/crypto/mlDsa.test.js src/utils/spendingKeyReminder.test.js",
     "wallet:build": "node scripts/build-wallet-html.mjs",
     "predev": "npm run wallet:build",
     "prebuild": "npm run wallet:build",
-    "test:v3-solidity": "forge test --root contracts/v3 -vv",
-    "pretest": "npm run wallet:build"
+    "test:v3-solidity": "node scripts/test-v3-solidity.mjs",
+    "pretest": "npm run wallet:build",
+    "test:mldsa": "node --test src/crypto/mlDsa.test.js"
   },
   "dependencies": {
+    "@noble/hashes": "2.5.1",
+    "@noble/post-quantum": "0.8.2",
     "@reown/walletkit": "^1.7.0",
     "@tanstack/react-query": "^5.105.3",
     "@walletconnect/core": "^2.26.1",

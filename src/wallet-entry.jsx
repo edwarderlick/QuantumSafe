@@ -1,7 +1,7 @@
 import {readBalanceSnapshot,writeBalanceSnapshot} from './utils/fastAccountDiscovery.js';
 import {readAccountRecords,keepAccountRecords,previousAccountRecords,newAccountGate,oldAccountExitPath,shouldShowV3UpgradeNotice,markV3UpgradeNoticeSeen} from './utils/newAccountEscape.js';
 import {discoverFactoryAccountRecords} from './utils/accountDiscovery.js';
-import {accountCtx,getActiveValidator,getRecoveryStateOnChain,discoverOwnerAccountRecords} from './contracts/accountService.js';
+import {accountCtx,getSwitchSpendingKeysSnapshot,getMlDsaOwnerRecovery,getActiveValidator,getRecoveryStateOnChain,discoverOwnerAccountRecords} from './contracts/accountService.js';
 import {getPreviousGenerations} from './contracts/addresses.js';
 import {detectValidatorMode} from './utils/hybridValidator.js';
 import {accountManifest} from './utils/premiumAccountState.js';
@@ -388,6 +388,7 @@ function WalletBridge() {
       ownerBalance: w.balance || '',
       ownerBalanceWei: w.ownerBalanceWei ?? null,
       ownerBalanceRaw: w.rawBalance ?? null,
+      mlDsaAvailable: !!w.contractAddresses?.mlDsaValidator && !!w.contractAddresses?.hybridMlDsaValidator,
       activeChainId: w.activeChainId,
       chainName: w.chainConfig?.name || 'QMS Testnet',
       nativeSymbol: nativeSym,
@@ -597,6 +598,12 @@ function WalletBridge() {
         saveActivity(cur.address,cur.smartAccountAddress,cur.activeChainId,mergeActivity(loadActivity(cur.address,cur.smartAccountAddress,cur.activeChainId),[{type:'revoke',title:'Revoked '+(token?.symbol||'token')+' approval',txHash:result.txHash,userOpHash:result.userOpHash,tokenAddress,spender,success:true,source:'local',ts:Date.now()}]));
         setRefreshTick(t=>t+1);return result;
       },
+      async loadSwitchSpendingKeys(scope){
+        const cur=walletRef.current;assertSpendingKeyAction({...cur,sessionKeysSupported:true},scope);
+        const result=await getSwitchSpendingKeysSnapshot(cur.smartAccountAddress,cur.activeChainId);
+        if(scope!==securityAccountScope(walletRef.current))throw new Error('Your wallet changed. Review spending keys again.');
+        return result;
+      },
       async refreshSessionKeys(){return walletRef.current.refreshSessionKeysAction();},
       async createSessionKey(policy,scope) {
         const cur = walletRef.current;
@@ -619,6 +626,18 @@ function WalletBridge() {
         setRefreshTick((t) => t + 1);
         return result;
       },
+      async loadMlDsaOwnerRecovery(scope) {
+        const cur=walletRef.current;
+        if(scope!==securityAccountScope(cur))throw new Error('Your wallet changed. Review this setting again.');
+        const result=await getMlDsaOwnerRecovery({accountAddress:cur.smartAccountAddress,chainId:cur.activeChainId});
+        if(scope!==securityAccountScope(walletRef.current))throw new Error('Your wallet changed. Review this setting again.');
+        return result;
+      },
+      async setMlDsaOwnerRecovery(enabled,validator,scope) {
+        if(scope!==securityAccountScope(walletRef.current))throw new Error('Your wallet changed. Review this setting again.');
+        return walletRef.current.setMlDsaOwnerRecoveryAction(enabled,validator);
+      },
+      async rotateMlDsaKey() { return walletRef.current.rotateMlDsaKeyAction(); },
       async signAccountMessage(message, confirmedPq) {
         return walletRef.current.signAccountMessageAction({
           message,
@@ -684,7 +703,7 @@ function WalletBridge() {
         const cur=walletRef.current,chainId=cur.activeChainId,owner=cur.address,account=accountAddress||cur.smartAccountAddress;
         if(!cur.isConnected||!account)throw Error('Connect your old account first.');
         const {client,addrs}=await accountCtx(account,chainId),validator=await getActiveValidator(account,chainId),activeValidator=detectValidatorMode(validator,addrs);
-        if(!['ecdsa','pq','hybrid'].includes(activeValidator))throw Error('Could not read this account protection. Retry before starting a new account.');
+        if(!['ecdsa','pq','hybrid','mldsa','hybrid-mldsa'].includes(activeValidator))throw Error('Could not read this account protection. Retry before starting a new account.');
         const [native,rows,recovery]=await Promise.all([client.getBalance({address:account}),Promise.all(listWalletTokens(chainId,account).filter(t=>t.address!=='native').map(async t=>({...t,balance:await client.readContract({address:t.address,abi:[{type:'function',name:'balanceOf',stateMutability:'view',inputs:[{name:'account',type:'address'}],outputs:[{name:'',type:'uint256'}]}],functionName:'balanceOf',args:[account]})}))),getRecoveryStateOnChain(account,chainId,usesWots(activeValidator)?validator:undefined,{includeLeaves:false})]);
         if(walletRef.current.address!==owner||walletRef.current.activeChainId!==chainId)throw Error('Wallet changed. Open the account again.');
         return {address:account,protocolVersion:addrs.protocolVersion||3,activeValidator,recoveryState:{...recovery.state,supported:recovery.supported},balances:[{sym:'QMS',exact:formatUnits(native,18)},...rows.filter(row=>row.address!=='native').map(row=>({sym:row.symbol,exact:formatUnits(BigInt(row.balance),row.decimals)}))]};

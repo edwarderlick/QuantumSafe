@@ -34,6 +34,9 @@ export const CHAINS_CONFIG = {
       ecdsaValidator: '0x69e001645d57da9e8422c90ac2041bd70cacce5a',
       hashBasedValidator: '0xe9fc870d131421e9f32d3cb48bbc397b73f07c65',
       hybridValidator: '0x35b2ff179177934c2734b5e2f42f0238d0260044',
+      // QMS Testnet deployment and runtime verification: ML-DSA-REPORT.md.
+      mlDsaValidator: '0x576c1cfE3a05BDD6c8b4e788fB3Ed22d19c3B2d7',
+      hybridMlDsaValidator: '0x6214ae9781b769f908162B5Bcc014d57EE6Dea01',
       basicPaymaster: '0x4a24c2f1e1bda0f767898749747bdd0c82f15413',
       accountFactory: '0x0f3df29caa2ceb10f3c5e078962339b0c053ec17',
       factoryDeployBlock: 247162,
@@ -309,5 +312,5 @@ export function generationForEntryPoint(chainId, entryPoint) {
 export function operationalEntryPoint(chainId, entryPoint) { return generationForEntryPoint(chainId, entryPoint)?.operational === true; }
 export function generationForValidator(chainId, validator) {
   const suites = [generationForEntryPoint(chainId, getContractAddresses(chainId).entryPoint), ...getPreviousGenerations(chainId)];
-  return suites.find(g => ['ecdsaValidator','hashBasedValidator','hybridValidator'].some(k => sameAddr(g[k],validator))) || null;
+  return suites.find(g => ['ecdsaValidator','hashBasedValidator','hybridValidator','mlDsaValidator','hybridMlDsaValidator'].some(k => sameAddr(g[k],validator))) || null;
 }

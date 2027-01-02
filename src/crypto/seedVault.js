@@ -185,6 +185,7 @@ export function makeBackupDocument({
   customTokens,
   walletExtrasEnc,
   passphraseHint,
+  mlDsaKeys = [],
 } = {}) {
   const doc = {
     type: BACKUP_TYPE,
@@ -196,6 +197,7 @@ export function makeBackupDocument({
     spentLeaves: Array.isArray(spentLeaves) ? spentLeaves : [],
   };
   const hint = sanitizePassphraseHint(passphraseHint);
+  if (mlDsaKeys.length) doc.mlDsaKeys = mlDsaKeys;
   if (hint) doc.passphraseHint = hint;
   if (walletExtrasEnc) doc.walletExtrasEnc = walletExtrasEnc;
   if (Array.isArray(addressBook)) doc.addressBook = addressBook;
@@ -215,7 +217,7 @@ export function parseBackupDocument(raw) {
       throw err;
     }
   }
-  if (!parsed || parsed.type !== BACKUP_TYPE || !Array.isArray(parsed.batches) || !parsed.batches.length) {
+  if (!parsed || parsed.type !== BACKUP_TYPE || !Array.isArray(parsed.batches) || (parsed.mlDsaKeys != null && (!Array.isArray(parsed.mlDsaKeys) || parsed.mlDsaKeys.length>256)) || (!parsed.batches.length && !parsed.mlDsaKeys?.length)) {
     const err = new Error('This file is not a Quantum Safe Winternitz OTS backup.');
     err.code = 'BAD_BACKUP';
     throw err;
@@ -224,6 +226,11 @@ export function parseBackupDocument(raw) {
 }
 
 export async function verifyBackupPassphrase(doc, passphrase) {
+  if (!doc.batches?.length && doc.mlDsaKeys?.length) {
+    const {validateMlDsaRecord} = await import('./mlDsaVault.js');
+    for (const record of doc.mlDsaKeys) await validateMlDsaRecord(record,passphrase);
+    return true;
+  }
   const first = doc.batches.find((b) => b?.enc);
   if (!first?.enc) {
     const err = new Error('This backup has no encrypted key inside.');
